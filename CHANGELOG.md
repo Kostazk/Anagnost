@@ -22,6 +22,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **Sites that let only a browser in.** Once one on a reading list has turned the app away, its
   pieces offer to open the page in the app's own browser, to be saved from there, in place of an Add
   that would fail. After a month it is tried again.
+- **Titles and writers of journal articles.** They are read from what a journal tells library
+  catalogues, or from how its page marks its writers, so where each of them works no longer sticks
+  to the name. More than three writers are no longer cut to three. What follows a title on some
+  pages (the proceedings it is in, who wrote it) goes when the page's own heading does without it.
+  A page from a reading list that does not say who wrote it has the list's word for that.
 
 ## 1.0.0 (2026-12-26)
 

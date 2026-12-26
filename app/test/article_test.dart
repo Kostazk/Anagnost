@@ -1246,6 +1246,60 @@ void main() {
     });
   });
 
+  group('a journal\'s page', () {
+    final body = [
+      for (var i = 0; i < 6; i++)
+        '<p>In month $i the tide at the harbour wall stood higher than any of the tables had allowed for, which nobody there could explain.</p>',
+    ].join();
+    final at = Uri.parse('https://library.example/doi/10.5555/1234567');
+    Article read(String head, String top) =>
+        extractArticle('<html><head>$head</head><body><main>$top<section><h2>Abstract</h2>$body</section></main></body></html>', url: at);
+
+    // Each writer opens a card, with the same said again and where they work.
+    String writer(String given, String family) {
+      final name = '<span property="givenName">$given</span> <span property="familyName">$family</span>';
+      return '<span property="author" typeof="Person"><a href="#">$name</a><div property="author" typeof="Person"><div property="name">$name</div>'
+          '<div property="affiliation" typeof="Organization"><span property="name">Harbour University</span></div><a href="/p">View Profile</a></div></span>';
+    }
+
+    test('names its writers without where they work, and is called what its heading says', () {
+      final got = read(
+        '<meta property="og:title" content="On Tides at Sea | Proceedings of the 2021 Conference on Harbours">'
+            '<meta property="og:site_name" content="Harbour Library">',
+        '<h1>On Tides at Sea: Can a Wall Be Too Low?</h1><div class="authors">${writer('Ada B.', 'Reed')}, ${writer('Tom', 'Vane-Marr')}</div>'
+            '<aside typeof="Article"><span property="author" typeof="Person"><span property="name">Someone Else</span></span></aside>',
+      );
+      expect((got.title, got.byline), ('On Tides at Sea: Can a Wall Be Too Low?', 'Ada B. Reed and Tom Vane-Marr'));
+    });
+
+    test('is called and signed as library catalogues are told', () {
+      String cited(List<String> names) =>
+          '<meta property="og:title" content="Harbour Papers 12"><meta name="citation_title" content="On Tides at Sea">'
+          '${[for (final n in names) '<meta name="citation_author" content="$n">'].join()}';
+      final two = read(cited(['Reed, Ada B.', 'Tom Vane']), '<h1>On Tides at Sea</h1>');
+      expect((two.title, two.byline), ('On Tides at Sea', 'Ada B. Reed and Tom Vane'));
+      final many = read(cited([for (final n in 'ABCDEFGH'.split('')) 'Longname-$n, Bartholomew']), '<h1>On Tides at Sea</h1>');
+      expect(many.byline, 'Bartholomew Longname-A and others');
+    });
+
+    test('keeps a title in two parts where its heading has both, or neither', () {
+      String titled(String title, String heading) => read('<meta property="og:title" content="$title">', '<h1>$heading</h1>').title;
+      expect(titled('Why the tide came – and stayed', 'Why the tide came – and stayed'), 'Why the tide came – and stayed');
+      expect(titled('The long read | Why the tide came', 'Why the tide came'), 'The long read | Why the tide came');
+      expect(titled('Why the tide came | Ada Reed', 'Why the tide came'), 'Why the tide came');
+      expect(titled('The tide | Ada Reed', 'The tide'), 'The tide | Ada Reed', reason: 'too short to tell');
+    });
+
+    test('that does not say who wrote it can be signed by who knows', () {
+      final got = read('<title>On Tides at Sea</title>', '');
+      expect(got.byline, isNull);
+      expect([for (final n in ['On tides at sea', 'On Tides at Sea: A Year', 'On Tides', 'The Sea']) got.isCalled(n)], [true, true, false, false]);
+      final signed = got.writtenBy('Ada Reed & Tom Vane');
+      expect((signed.byline, signed.text), ('Ada Reed & Tom Vane', got.text));
+      expect(spoken(bookOf(signed)), startsWith('On Tides at Sea\nBy Ada Reed & Tom Vane\n'));
+    });
+  });
+
   group('a paper made a page by LaTeXML, as on arXiv', () {
     final body = [
       for (var i = 0; i < 6; i++)
