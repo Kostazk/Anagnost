@@ -137,7 +137,7 @@ List<String> factsOf(ListShape shape, ReadingPiece piece) {
     null || 'must' || 'should' || 'optional' => null,
     _ => piece.label,
   };
-  final kind = piece.kind?.toLowerCase() == label?.toLowerCase() ? null : piece.kind?.toLowerCase();
+  final kind = piece.kind?.toLowerCase() == label?.toLowerCase() ? null : piece.kind;
   final when = piece.minutes == null ? piece.published?.split(RegExp('[;,(]')).first.trim() : null;
   String line({bool what = true, bool free = true, bool day = true, bool whom = true}) => [
         if (what && label != null) label,
@@ -181,7 +181,10 @@ List<String> factsOf(ListShape shape, ReadingPiece piece) {
     );
   }
   if (more.isNotEmpty) return (why: why, about: null, fits: more);
-  return (why: why, about: note.isEmpty ? null : 'The theme', fits: note);
+  // Of a list that says of its works why each matters, one without that has
+  // nothing there: the note on its theme is about the others.
+  if (note.isEmpty || list.pieces.any((p) => p.whyItMatters != null)) return (why: why, about: null, fits: '');
+  return (why: why, about: 'The theme', fits: note);
 }
 
 /// "The conversation this week:", which the card says itself.

@@ -136,7 +136,7 @@ void main() {
     expect(facts(ListShape.units, {'label': 'Academic', 'venue': 'FAccT', 'published': '2021', 'paywalled': false}),
         ['Academic · FAccT, 2021 · free to read', 'FAccT, 2021 · free to read', 'FAccT, 2021', 'FAccT']);
     expect(
-        facts(ListShape.themes, {'label': 'Must', 'kind': 'Book', 'byline': 'Ada Reed', 'published': '2018; German 2016', 'venue': 'Press'})
+        facts(ListShape.themes, {'label': 'Must', 'kind': 'book', 'byline': 'Ada Reed', 'published': '2018; German 2016', 'venue': 'Press'})
             .first,
         'Ada Reed · book, 2018 · must-read');
     expect(facts(ListShape.themes, {'label': 'Should', 'byline': 'A, B, C and D', 'published': '2014'}).first, 'A and others, 2014');
@@ -161,9 +161,22 @@ void main() {
     const said = (why: 'It argues.', about: 'Why it matters', fits: 'It won a prize.');
     expect(words({'whyItMatters': 'It won a prize.'}, 'It argues.'), said);
     expect(words({}, 'It argues.\n\nWhy it matters: It won a prize.\n\nWay in: A review'), said);
+    // Twice, the second time under another name and in small letters: once.
+    final twice = _list({}, [
+      _item('a', '', {'whyItMatters': 'It won a prize.', 'wayIn': 'A review'}, 'It argues.\n\nSignals: it won a prize.\n\nWay in: A review'),
+    ]).pieces.single;
+    expect(twice.why, 'It argues.\n\nSignals: it won a prize.\n\nWay in: A review');
+    expect(twice.reasons, ['It argues.']);
     // The next paragraph has no name, and is given none.
     expect(words({}, 'It argues.\n\nIt won a prize.\n\nWay in: A review'), (why: 'It argues.', about: null, fits: 'It won a prize.'));
     expect(words({}, 'It argues.'), (why: 'It argues.', about: null, fits: ''));
+    expect(words({}, 'It argues.', note: 'On money.'), (why: 'It argues.', about: 'The theme', fits: 'On money.'));
+    final some = _list({'m': 'Money', 'n': 'Nature'}, [
+      _item('a', 'm', {'whyItMatters': 'It won a prize.'}, 'It argues.'),
+      _item('b', 'n', const {}, 'It counts.'),
+    ]);
+    final without = nextOn(some, taken: (p) => p.id == 'a')!;
+    expect(wordsOf(some, without), (why: 'It counts.', about: null, fits: ''), reason: 'the others say why they matter');
   });
 
   test('a way in is what is added, and a book with one can be', () {
