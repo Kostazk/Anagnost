@@ -530,6 +530,7 @@ class ReadingLists extends ChangeNotifier {
           store,
           place,
           title: p.title,
+          writers: p.byline,
           downloadImages: images != ArticleImages.off,
           mayDownloadImages: images == ArticleImages.wifi ? _onWifi : null,
           words: PhonePictureReader(store.root),

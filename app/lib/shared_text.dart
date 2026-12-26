@@ -181,12 +181,14 @@ Future<SharedOutcome> readShared(
 /// less. Added without asking: it was chosen there. Throws as [readShared]
 /// does. With a [browser], from the page as it is shown there, which the
 /// reader looks over first ([preview]): its site is known to let nothing else
-/// in, and is not asked.
+/// in, and is not asked. [writers]: who wrote what is called [title], for a
+/// page of that name that does not say.
 Future<SharedOutcome> readKept(
   LibraryStore store,
   Uri link, {
   Future<String?> Function()? copy,
   String? title,
+  String? writers,
   CharsetDecoder? legacy,
   bool downloadImages = false,
   Future<bool> Function()? mayDownloadImages,
@@ -196,6 +198,7 @@ Future<SharedOutcome> readKept(
 }) {
   var shown = false;
   final run = _queue.then((_) => _readLink(store, link, words: words, subject: title, legacy: legacy ?? _platformCharset, copy: copy,
+      writers: writers,
       shut: browser != null,
       browser: browser,
       preview: preview == null
@@ -464,6 +467,7 @@ Future<SharedOutcome> _readLink(
   FoundVia? via,
   PictureReader? words,
   void Function(String said)? progress,
+  String? writers,
   bool shut = false,
 }) async {
   // One asked for again is known, under this address or another of its own.
@@ -594,6 +598,10 @@ Future<SharedOutcome> _readLink(
   for (;;) {
     final found = article;
     if (found != null) {
+      // Who wrote it is known, though its page did not say.
+      if (writers != null && subject != null && found.byline == null && found.video == null && found.isCalled(subject)) {
+        article = found.writtenBy(writers);
+      }
       final again = await held(found.url);
       if (again != null) return here(again);
     }

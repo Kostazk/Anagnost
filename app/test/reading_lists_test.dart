@@ -288,6 +288,24 @@ void main() {
     expect(lists.adding(three)?.problem, contains('not found'));
   });
 
+  test('who wrote it is taken from the list where its page does not say', () async {
+    site.files['/unsigned'] =
+        '<html><head><title>On Tides at Sea</title></head><body><article><h1>On Tides at Sea</h1>${paragraphs(12)}</article></body></html>';
+    site.files['/review'] = site.files['/unsigned']!;
+    site.put('weekly', 'The weekly', {
+      'First week': [
+        site.piece('1', '/unsigned', title: 'On Tides at Sea: A Year of Them'),
+        // A page about a book is not by who wrote the book.
+        site.piece('2', '/review', title: 'The Harbour Wall'),
+      ],
+    });
+    await lists.connect(store, '${site.base}/weekly.json');
+    final weekly = lists.lists.single;
+    await lists.add(store, weekly, weekly.list.pieces);
+    final by = {for (final e in await books()) e.id: e.authorLine};
+    expect([for (final p in weekly.list.pieces) by[lists.entryIdOf(p)]], ['Ada Reed', '']);
+  });
+
   test('those whose turn has not come can be left out', () async {
     await lists.connect(store, '${site.base}/weekly.json');
     final weekly = lists.lists.single;

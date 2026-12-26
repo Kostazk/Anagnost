@@ -91,6 +91,23 @@ class Article {
         about: [if (about != null) about!, more].join('\n'),
       );
 
+  /// This one, written by [writers], as its page did not say.
+  Article writtenBy(String writers) => Article(
+        title: title, site: site, url: url, text: text, byline: writers, published: published,
+        html: html.replaceFirst('</h1>\n', '</h1>\n<p>By ${_escape(writers)}</p>\n'),
+        language: language, expectedWords: expectedWords, images: images, spare: spare, icons: icons,
+        webView: webView, paywall: paywall, whole: whole, scholarly: scholarly, video: video, about: about,
+      );
+
+  /// Whether [name] is its title, or one of the two goes on where the other
+  /// ends ("On Tides at Sea", "On Tides at Sea: A Year of Them").
+  bool isCalled(String name) {
+    final (a, b) = (_norm(title), _norm(name));
+    if (a == b) return a.isNotEmpty;
+    final (short, long, words) = a.length < b.length ? (a, b, title) : (b, a, name);
+    return countWords(words) > 2 && long.startsWith(short);
+  }
+
   /// The article's words, a paragraph a line.
   final String text;
 
@@ -572,9 +589,7 @@ void _tidyPaper(HtmlNode doc, {required bool titled}) {
     final name = _clean('$line').replaceAll(RegExp(r'^[\W\d_]+|[^\p{L}.)]+$', unicode: true), '');
     if (countWords(name) > 1 && name.length <= 60 && !name.contains('@')) names.add(name);
   }
-  if (names.isNotEmpty) {
-    final all = names.length == 1 ? names.single : '${names.take(names.length - 1).join(', ')} and ${names.last}';
-    final by = all.length <= 90 ? all : '${names.first} and others';
+  if (_allNames(names) case final by?) {
     doc.children.insert(0, HtmlNode.element('meta', {'name': 'author', 'content': by})..parent = doc);
     for (final e in doc.elements.where((e) => isA(e, 'ltx_authors')).toList()) {
       e.remove();
@@ -2974,7 +2989,10 @@ class _Meta {
     final metas = <String, String>{};
     String? pageTitle;
     String? htmlLanguage;
-    String? firstH1;
+    final headings = <String>[];
+    // Everyone a library's catalogue is told of, in the two ways of telling.
+    final cited = <String>[];
+    final creators = <String>[];
     final ld = <Map<String, Object?>>[];
     final bylineNodes = <HtmlNode>[];
     String? domByline;
@@ -2984,13 +3002,16 @@ class _Meta {
         case 'meta':
           final key = (e.attr('property') ?? e.attr('name') ?? e.attr('itemprop') ?? '').trim().toLowerCase();
           final content = e.attr('content')?.trim();
-          if (key.isNotEmpty && content != null && content.isNotEmpty) metas.putIfAbsent(key, () => content);
+          if (key.isEmpty || content == null || content.isEmpty) break;
+          metas.putIfAbsent(key, () => content);
+          if (key == 'citation_author') cited.add(_namedForward(content));
+          if (key == 'dc.creator' || key == 'dcterms.creator') creators.add(_namedForward(content));
         case 'html':
           htmlLanguage = e.attr('lang') ?? e.attr('xml:lang');
         case 'title':
           pageTitle ??= _clean(e.textContent);
         case 'h1':
-          firstH1 ??= _clean(e.textContent);
+          headings.add(_clean(e.textContent));
         case 'script':
           if ((e.attr('type') ?? '').toLowerCase().contains('ld+json')) ld.addAll(_linkedData(e.textContent));
         case 'time':
@@ -3034,26 +3055,30 @@ class _Meta {
     // page their own name as og:title).
     var title = host;
     for (final option in [
+      metas['citation_title'],
       metas['og:title'],
       metas['twitter:title'],
       article['headline'] is String ? article['headline'] as String : null,
       pageTitle,
-      firstH1,
+      headings.firstOrNull,
       fallbackTitle,
     ]) {
       final t = _withoutSite(_withoutSite(_clean(option ?? ''), inFull, host), site, host);
       if (t.isNotEmpty && _norm(t) != _norm(site) && _norm(t) != _norm(host)) {
-        title = t;
+        title = _asHeaded(t, headings);
         break;
       }
     }
     if (title.length > 200) title = '${title.substring(0, 199).trimRight()}…';
 
-    final byline = _cleanByline(_ldAuthors(article['author'])) ??
+    final byline = _cleanByline(_allNames(cited)) ??
+        _cleanByline(_ldAuthors(article['author'])) ??
         _cleanByline(_notAddress(metas['author'])) ??
         _cleanByline(_notAddress(metas['article:author'])) ??
         _cleanByline(metas['parsely-author'] ?? metas['sailthru.author']) ??
         _cleanByline(metas['byl']) ??
+        _cleanByline(_allNames(creators)) ??
+        _cleanByline(_allNames(_markedWriters(doc))) ??
         domByline;
 
     final date = _dayOf(article['datePublished'] is String ? article['datePublished'] as String : null) ??
@@ -3277,14 +3302,85 @@ String? _ldName(Object? v) {
 }
 
 /// "Jane Doe", "Jane Doe and John Roe", "Jane Doe, John Roe and Ann Poe".
-String? _ldAuthors(Object? v) {
-  final names = [
-    for (final a in v is List ? v : [v])
-      if (_ldName(a) case final n? when _notAddress(n) != null && _clean(n).isNotEmpty) _clean(n),
-  ].take(3).toList();
-  if (names.isEmpty) return null;
-  if (names.length == 1) return names.single;
-  return '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+String? _ldAuthors(Object? v) => _allNames([
+      for (final a in v is List ? v : [v])
+        if (_ldName(a) case final n? when _notAddress(n) != null && _clean(n).isNotEmpty) _clean(n),
+    ]);
+
+/// Everyone of [names]: "Ada Reed, Tom Vane and Ines Marr"; of more than fit
+/// on a line, the first "and others". Null for none.
+String? _allNames(List<String> names) {
+  final own = {for (final n in names) _norm(n): n}.values.toList();
+  if (own.isEmpty) return null;
+  final all = own.length == 1 ? own.single : '${own.take(own.length - 1).join(', ')} and ${own.last}';
+  return own.length == 1 || all.length <= 90 ? all : '${own.first} and others';
+}
+
+/// "Reed, Ada" as "Ada Reed": catalogues have the family's name first.
+String _namedForward(String name) {
+  final parts = _clean(name).split(RegExp(r'\s*,\s*'));
+  return parts.length == 2 && parts.every((p) => p.isNotEmpty && countWords(p) <= 4) ? '${parts[1]} ${parts[0]}' : _clean(name);
+}
+
+/// What schema.org calls [e], as a page may mark its own words with it:
+/// `itemprop="author"`, or `property="author"`.
+Set<String> _markedAs(HtmlNode e) => {
+      for (final w in '${e.attr('itemprop') ?? ''} ${e.attr('property') ?? ''}'.split(RegExp(r'\s+'))) w.split(':').last,
+    };
+
+/// The names of those a page marks as its writers, where it marks the names
+/// too. Journals keep where each works, and links to more of them, beside.
+List<String> _markedWriters(HtmlNode doc) {
+  HtmlNode? thingOf(HtmlNode e) {
+    for (HtmlNode? p = e.parent; p != null && p.isElement; p = p.parent) {
+      if (p.attrs.containsKey('itemscope') || p.attrs.containsKey('typeof')) return p;
+    }
+    return null;
+  }
+
+  final names = <String>[];
+  HtmlNode? thing;
+  for (final e in doc.elements) {
+    if (!_markedAs(e).contains('author') || _inComments(e)) continue;
+    // Not the writers of what else the page tells of.
+    final of = thingOf(e);
+    if (names.isNotEmpty && !identical(of, thing)) continue;
+    String? said(String as) {
+      for (final d in e.elements) {
+        if (_markedAs(d).contains(as) && (identical(thingOf(d), e) || identical(thingOf(d), of))) {
+          final t = _clean(d.attr('content') ?? d.textContent);
+          if (t.isNotEmpty) return t;
+        }
+      }
+      return null;
+    }
+
+    final name = [said('givenName'), said('familyName')].nonNulls.join(' ');
+    final full = name.contains(' ') ? name : said('name');
+    if (full == null || full.length > 60 || _notAddress(full) == null || _noName.hasMatch(full)) continue;
+    if (names.isEmpty) thing = of;
+    names.add(full);
+  }
+  return names;
+}
+
+/// [title] as the page's own heading has it, where it goes on to say what the
+/// article is in: "On Tides: A Year of Them" for "On Tides | Proceedings of
+/// the 2021 Conference on Harbours".
+String _asHeaded(String title, List<String> headings) {
+  for (final separator in _betweenNames.allMatches(title).toList().reversed) {
+    final name = title.substring(0, separator.start).trim();
+    final rest = _norm(title.substring(separator.end));
+    if (countWords(name) < 3) return title;
+    if (headings.any((h) => _norm(h).contains(rest))) continue;
+    for (final h in headings) {
+      if (!h.toLowerCase().startsWith(name.toLowerCase())) continue;
+      final more = h.substring(name.length);
+      // As the title is written: a heading may be all in capitals.
+      if (more.isEmpty || (h.length <= 200 && RegExp(r'^\s*[:?!–—-]').hasMatch(more))) return '$name$more';
+    }
+  }
+  return title;
 }
 
 // ------------------------------------------------------------ walls, checks
