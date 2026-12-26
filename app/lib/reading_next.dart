@@ -13,6 +13,7 @@ typedef NextPiece = ({ReadingSection section, ReadingPiece piece, int number, in
 
 final _weekOf = RegExp(r'\bweek of (.+)$', caseSensitive: false);
 final _numbered = RegExp(r'^(\p{L}+) (\d{1,3})\b\s*[:.–—-]?\s*(.*)$', unicode: true);
+final _named = RegExp(r'^(\p{L}+):', unicode: true);
 
 ListShape shapeOf(ReadingList list) {
   final names = [for (final s in list.sections) if (s.id.isNotEmpty && s.title.isNotEmpty) s.title];
@@ -169,7 +170,8 @@ List<String> factsOf(ListShape shape, ReadingPiece piece) {
   if (piece.whyItMatters case final matters?) return (why: why, about: 'Why it matters', fits: matters);
   final note = section.note.replaceAll(RegExp(r'\s+'), ' ');
   if (note.isNotEmpty && (shape == ListShape.weeks || shape == ListShape.units)) {
-    final unit = _numbered.firstMatch(section.title)?[1]?.toLowerCase();
+    // "Unit 3: Stone", or "Interlude: a wave" between two of them.
+    final unit = (_numbered.firstMatch(section.title) ?? _named.firstMatch(section.title))?[1]?.toLowerCase();
     return (
       why: why,
       about: shape != ListShape.weeks
