@@ -15,6 +15,7 @@ import 'ocr.dart' show ScannedPdf;
 import 'picture_words.dart';
 import 'prefs.dart';
 import 'reading_list.dart';
+import 'reading_next.dart';
 import 'safe_file.dart';
 import 'shared_text.dart';
 import 'sources/net.dart';
@@ -104,6 +105,14 @@ class ReadingLists extends ChangeNotifier {
   /// its address.
   final _added = <String, String>{};
 
+  /// Where the reader is on each list: by its address and then by section,
+  /// the last piece taken from there, the latest last (see [nextOn]).
+  final _places = <String, Map<String, String>>{};
+
+  /// The addresses of those opened in the browser from where the next piece of
+  /// a list is offered: they are not to be added, and were taken all the same.
+  final _elsewhere = <String>{};
+
   /// The pages and the sites that let only a browser in, and when they said so.
   final _shut = <String, DateTime>{};
 
@@ -135,6 +144,12 @@ class ReadingLists extends ChangeNotifier {
             if (value is String) '$key': value,
         });
       }
+      if (raw['places'] case final Map<Object?, Object?> places) {
+        for (final MapEntry(:key, :value) in places.entries) {
+          if (value is Map) _places['$key'] = {for (final e in value.entries) '${e.key}': '${e.value}'};
+        }
+      }
+      if (raw['elsewhere'] case final List<Object?> gone) _elsewhere.addAll(gone.whereType<String>());
       if (raw['shut'] case final Map<Object?, Object?> shut) {
         for (final MapEntry(:key, :value) in shut.entries) {
           if (DateTime.tryParse('$value') case final then?) _shut['$key'] = then;
@@ -189,6 +204,8 @@ class ReadingLists extends ChangeNotifier {
               },
         ],
         'added': _added,
+        if (_places.isNotEmpty) 'places': _places,
+        if (_elsewhere.isNotEmpty) 'elsewhere': [..._elsewhere],
         if (_shut.isNotEmpty) 'shut': {for (final MapEntry(:key, :value) in _shut.entries) key: value.toIso8601String()},
       }),
     );
@@ -246,10 +263,15 @@ class ReadingLists extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Forget them. What was added from them stays.
+  /// Forget them, and what was taken from them and is gone. What was added
+  /// from them stays.
   Future<void> disconnect(LibraryStore store) async {
     await open(store);
     stop();
+    final there = {for (final e in (await store.index(all: true)).entries) e.id};
+    _added.removeWhere((_, id) => !there.contains(id));
+    _places.clear();
+    _elsewhere.clear();
     address = null;
     lists = const [];
     _names = const [];
@@ -385,35 +407,45 @@ class ReadingLists extends ChangeNotifier {
         _ => friendlyError(e),
       };
 
-  /// What is new on them, in a line to say so, and which has it; null when
-  /// nothing is.
-  ({String title, String about, Uri list})? get news {
-    final with_ = [for (final l in lists) if (l.fresh.isNotEmpty) l];
-    if (with_.isEmpty) return null;
-    final count = with_.fold(0, (n, l) => n + l.fresh.length);
-    final pieces = count == 1 ? '1 new piece' : '$count new pieces';
-    if (with_.length > 1) {
-      return (title: 'New on your reading lists', about: '$pieces, on ${with_.length} of them', list: with_.first.address);
-    }
-    final l = with_.single;
-    if (count > 1 && count == l.list.pieces.length) {
-      return (title: l.list.title, about: 'A new reading list · $count pieces', list: l.address);
-    }
-    final where = [
-      for (final s in l.list.sections)
-        if (s.title.isNotEmpty && s.pieces.any((p) => l.fresh.contains(p.id))) s.title,
-    ];
-    return where.length == 1
-        ? (title: where.single, about: '${l.list.title} · $pieces', list: l.address)
-        : (title: l.list.title, about: pieces, list: l.address);
-  }
-
   /// What is new on the list at [at], or on every one, has been looked at.
   Future<void> seen([Uri? at]) async {
     bool isOf(KeptList l) => l.fresh.isNotEmpty && (at == null || l.address == at);
     if (!lists.any(isOf)) return;
     lists = [for (final l in lists) isOf(l) ? l._but(fresh: const {}) : l];
     _index();
+    notifyListeners();
+    await _keep();
+  }
+
+  // ------------------------------------------------------------ what is next
+
+  /// What to read next from [l]; null when there is nothing left on it. [has]
+  /// tells what is in the library. One added and removed since was taken.
+  NextPiece? nextOf(KeptList l, bool Function(String id) has) =>
+      nextOn(l.list, taken: _taken(has), places: _places['${l.address}'] ?? const {});
+
+  /// Whether [l] has a week that has not been gone through.
+  bool weekWaits(KeptList l, bool Function(String id) has) =>
+      weekToRead(l.list, taken: _taken(has), places: _places['${l.address}'] ?? const {});
+
+  bool Function(ReadingPiece) _taken(bool Function(String id) has) => (p) {
+        final at = normalUrl(p.url);
+        return _added.containsKey(at) || _elsewhere.contains(at) || has(articleIdOf(p.url));
+      };
+
+  void _placeAt(KeptList of, ReadingPiece p) {
+    final section = of.list.sections.where((s) => s.pieces.any((o) => o.id == p.id)).firstOrNull;
+    if (section == null) return;
+    (_places['${of.address}'] ??= {})
+      ..remove(section.id)
+      ..[section.id] = p.id;
+  }
+
+  /// [piece], of [of], was opened in the browser, to be read there: the next is
+  /// what comes after it.
+  Future<void> readElsewhere(KeptList of, ReadingPiece piece) async {
+    _elsewhere.add(normalUrl(piece.url));
+    _placeAt(of, piece);
     notifyListeners();
     await _keep();
   }
@@ -497,6 +529,7 @@ class ReadingLists extends ChangeNotifier {
           ..remove(p.site);
       }
       _added[at] = entry.id;
+      _placeAt(of, p);
       _pieces[entry.id] = (of, p);
       if (p.why.isNotEmpty) await _note(store, entry.id, _reason(of, p));
       _adding.remove(at);

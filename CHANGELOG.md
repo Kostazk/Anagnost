@@ -12,9 +12,12 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   where, how long it is, why it is worth reading and who else says so. Paste its address once in
   Settings, under Reading lists. A piece is added with a tap, or a whole week together, and nothing
   is added by itself; what is in your library already is marked. Why it was on the list stays on the
-  article's own page. When a new week comes, a line over To read says so until you have looked. What
-  must be paid for, and books, open in your browser. The lists are kept for when there is no
-  connection. They are JSON feeds, or an OPML file that names several.
+  article's own page. What must be paid for, and books, open in your browser. The lists are kept for
+  when there is no connection. They are JSON feeds, or an OPML file that names several.
+- **From your lists.** At the end of To read is a card for each list, side by side, with what to read
+  next from it: where on the list it is, why it is there, and what the week, the unit or the work is
+  about. A tap opens the list at that piece, the button adds it, and the card goes on to the one after
+  it. A new week comes first until you have gone through it, beginning with something short.
 - **Whole papers from arXiv.** A paper on a reading list whose address is arXiv's page about it
   comes whole, as a page or else as its PDF, and not as its abstract alone. Any arXiv paper read as
   a page now has its title and its writers right, without their addresses and stray commands read

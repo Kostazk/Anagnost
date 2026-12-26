@@ -7,6 +7,7 @@ import 'book_actions.dart';
 import 'book_screen.dart';
 import 'book_tint.dart';
 import 'library_store.dart';
+import 'motion.dart' show ChangeGlow;
 import 'reading_list.dart';
 import 'reading_lists.dart';
 import 'shared_text.dart' show ArticleAction;
@@ -17,12 +18,15 @@ import 'ui.dart';
 /// that is new open, or the first, the others a tap away. A piece is added to
 /// the library from here, or opened in the browser.
 class ReadingListsScreen extends StatefulWidget {
-  const ReadingListsScreen({super.key, required this.store, this.at, this.lists});
+  const ReadingListsScreen({super.key, required this.store, this.at, this.piece, this.lists});
 
   final LibraryStore store;
 
   /// The list to show; the first with something new, or the first, without.
   final Uri? at;
+
+  /// The piece of it to come to, by its id.
+  final String? piece;
 
   /// A test's own.
   final ReadingLists? lists;
@@ -43,7 +47,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
   /// The sections opened or shut by hand.
   final _open = <(Uri, String), bool>{};
 
-  /// The first section with something new, to come to.
+  /// The piece asked for, or the first section with something new, to come to.
   final _toCome = GlobalKey();
 
   /// The library, by id: what is in it already is marked.
@@ -68,11 +72,19 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
     await _lists.open(widget.store);
     await _readShelf();
     if (!mounted) return;
-    setState(() => _opened = true);
+    setState(() {
+      _opened = true;
+      if (_shown case final l?) {
+        for (final s in l.list.sections) {
+          if (s.pieces.any((p) => p.id == widget.piece)) _open[(l.address, s.id)] = true;
+        }
+      }
+    });
     _look();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final to = _toCome.currentContext;
-      if (to != null && to.mounted) unawaited(Scrollable.ensureVisible(to));
+      // A piece with a little of what is over it, to see that there is more.
+      if (to != null && to.mounted) unawaited(Scrollable.ensureVisible(to, alignment: widget.piece == null ? 0 : 0.12));
     });
   }
 
@@ -229,7 +241,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
         const SizedBox(height: Gap.s),
         for (final (i, s) in sections.indexed)
           _Section(
-            key: i == first && i > 0 ? _toCome : ValueKey((l.address, s.id)),
+            key: i == first && i > 0 && widget.piece == null ? _toCome : ValueKey((l.address, s.id)),
             screen: this,
             of: l,
             section: s,
@@ -253,15 +265,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
 
   void _add(KeptList of, Iterable<ReadingPiece> pieces) => unawaited(_lists.add(widget.store, of, pieces));
 
-  /// Shows the page of [p] in the app's own browser, to be saved from there.
-  void _seen(KeptList of, ReadingPiece p) => unawaited(_lists.addSeen(
-        widget.store,
-        of,
-        p,
-        browser: openArticleBrowser,
-        preview: (article, problem, url) =>
-            mounted ? showArticlePreview(context, article, problem, url) : Future.value(ArticleAction.cancel),
-      ));
+  void _seen(KeptList of, ReadingPiece p) => unawaited(addFromBrowser(context, widget.store, _lists, of, p));
 
   /// The page [entry] has in the library.
   void _show(LibraryEntry entry) => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
@@ -272,6 +276,18 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
         ),
       )));
 }
+
+/// Shows the page of [piece] in the app's own browser, to be saved from there.
+Future<void> addFromBrowser(
+        BuildContext context, LibraryStore store, ReadingLists lists, KeptList of, ReadingPiece piece) =>
+    lists.addSeen(
+      store,
+      of,
+      piece,
+      browser: openArticleBrowser,
+      preview: (article, problem, url) =>
+          context.mounted ? showArticlePreview(context, article, problem, url) : Future.value(ArticleAction.cancel),
+    );
 
 /// The name of one of the lists, to pick it by.
 class _Name extends StatelessWidget {
@@ -416,7 +432,13 @@ class _Section extends StatelessWidget {
                         ),
                       ),
                     for (final p in pieces)
-                      _Piece(screen: screen, of: of, piece: p, fresh: news < pieces.length && fresh.contains(p.id)),
+                      _Piece(
+                        key: p.id == screen.widget.piece && of.address == screen.widget.at ? screen._toCome : null,
+                        screen: screen,
+                        of: of,
+                        piece: p,
+                        fresh: news < pieces.length && fresh.contains(p.id),
+                      ),
                     const SizedBox(height: Gap.l),
                   ],
                 ),
@@ -449,7 +471,7 @@ ButtonStyle _outlined(BuildContext context) {
 /// One thing to read, on a card of its own: what it is, why it is here, and
 /// what can be done.
 class _Piece extends StatelessWidget {
-  const _Piece({required this.screen, required this.of, required this.piece, required this.fresh});
+  const _Piece({super.key, required this.screen, required this.of, required this.piece, required this.fresh});
 
   final _ReadingListsScreenState screen;
   final KeptList of;
@@ -568,7 +590,14 @@ class _Piece extends StatelessWidget {
             _Go(
               label: entry != null || shut || (p.readable && adding?.problem == null) ? p.site : 'Open ${p.site}',
               strong: !p.readable || (!shut && adding?.problem != null),
-              onTap: () => unawaited(openOriginal(context, '${p.url}')),
+              onTap: () {
+                unawaited(openOriginal(context, '${p.url}'));
+                // One that is not to be had here is read there: the next comes
+                // after it.
+                if (entry == null && !shut && (!p.readable || adding?.problem != null)) {
+                  unawaited(screen._lists.readElsewhere(of, p));
+                }
+              },
             ),
           ],
         ),
@@ -576,11 +605,18 @@ class _Piece extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: Material(
-        color: Skin.capsuleOn(context),
-        shape: Skin.cardShape(context, Radii.row),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(padding: const EdgeInsets.fromLTRB(Gap.l, 14, Gap.l, 9), child: card),
+      // The one that was asked for is lit for a moment, to be told from the
+      // others.
+      child: ChangeGlow(
+        value: p.id,
+        first: key == screen._toCome,
+        radius: Radii.row,
+        child: Material(
+          color: Skin.capsuleOn(context),
+          shape: Skin.cardShape(context, Radii.row),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: const EdgeInsets.fromLTRB(Gap.l, 14, Gap.l, 9), child: card),
+        ),
       ),
     );
   }
@@ -734,71 +770,6 @@ class _FoldedTextState extends State<FoldedText> {
           ],
         );
       });
-}
-
-/// Over what is to read: a new week has come, or a new list. A tap shows it;
-/// it goes once it has been looked at, or is put away.
-class NewOnListsLine extends StatelessWidget {
-  const NewOnListsLine({super.key, required this.store, this.lists});
-
-  final LibraryStore store;
-  final ReadingLists? lists;
-
-  @override
-  Widget build(BuildContext context) {
-    final from = lists ?? ReadingLists.instance;
-    return ListenableBuilder(
-      listenable: from,
-      builder: (context, _) => growIn(context, switch (from.news) {
-        null => null,
-        (:final title, :final about, :final list) => Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.s),
-            child: Material(
-              color: Skin.capsuleOn(context),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(Radii.row),
-                side: BorderSide(color: Skin.outlineOn(context)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => ReadingListsScreen(store: store, at: list, lists: lists),
-                ))),
-                child: Padding(
-                  padding: const EdgeInsets.only(left: Gap.l),
-                  child: Row(
-                    children: [
-                      Icon(Icons.checklist_rounded, size: 22, color: Skin.accentInkOf(context)),
-                      const SizedBox(width: Gap.m),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context))),
-                              Text(about, style: Skin.label(context, size: 13.5)),
-                            ],
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Put away',
-                        icon: Icon(Icons.close_rounded, size: 20, color: Skin.inkSoftOn(context)),
-                        onPressed: () => unawaited(from.seen()),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-      }),
-    );
-  }
 }
 
 /// On the page of an article that is on one of the lists: why it is.

@@ -21,6 +21,7 @@ import 'book_tint.dart';
 import 'categories_screen.dart';
 import 'duplicates.dart';
 import 'folders.dart' show Folders, PickedFolder;
+import 'from_your_lists.dart';
 import 'greek_text.dart';
 import 'import_screen.dart';
 import 'instapaper.dart';
@@ -41,7 +42,6 @@ import 'organise.dart';
 import 'organise_sheets.dart';
 import 'prefs.dart';
 import 'reader_screen.dart';
-import 'reading_lists_screen.dart' show NewOnListsLine;
 import 'secret_shelf.dart';
 import 'settings_screen.dart';
 import 'picture_words.dart';
@@ -1692,7 +1692,20 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       body = const SizedBox.shrink();
     } else if (entries.isEmpty && _importing == null) {
       mode = 'empty';
-      body = Center(child: SingleChildScrollView(child: _emptyLibrary(context)));
+      body = Center(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              _emptyLibrary(context),
+              // Somewhere to begin, for one who has reading lists.
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                child: FromYourLists(store: _store, has: const {}),
+              ),
+            ],
+          ),
+        ),
+      );
     } else if (searching) {
       mode = 'search';
       // By title (a renamed book's own too) and author, and by a tag or
@@ -1774,7 +1787,16 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                   final c = pages[p];
                   final books = _sorted(c.booksIn(idx).where((e) => shows(c, e)));
                   final since = _introduced.putIfAbsent('${c.id}/${_prefs.gridView}', DateTime.now);
-                  if (books.isEmpty) return _underNews(c, _emptyPage(context, c, filtered: !filter.isEmpty));
+                  // Where new articles are, and after all of them, what is
+                  // next on the reading lists.
+                  final fromLists = filter.isEmpty &&
+                          (c.stage == ReadState.unread || (c.stage == null && c.shelf != null && isArticlesShelf(c.shelf!)))
+                      ? FromYourLists(store: _store, has: {for (final e in idx.entries) e.id})
+                      : null;
+                  if (books.isEmpty) {
+                    return _emptyPage(context, c,
+                        filtered: !filter.isEmpty, after: fromLists, bottomPad: showDock ? 120 : Gap.xl);
+                  }
                   final articles = c.shelf != null && isArticlesShelf(c.shelf!);
                   final groups = _groupsOf(c, books);
                   final open = groups.where((g) => (c.id, g.id) == _openGroup).firstOrNull;
@@ -1782,10 +1804,11 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                       shelf: open == null ? c.id : '${c.id}-${open.id}',
                       header: open == null
                           ? null
-                          : _GroupTitle(open.name,
+                          : GroupTitle(open.name,
                               count: open.books.length, onBack: () => setState(() => _openGroup = null)),
                       groups: open == null ? groups : const [],
                       onAll: (g) => setState(() => _openGroup = (c.id, g.id)),
+                      after: open == null ? fromLists : null,
                       bottomPad: showDock ? 120 : Gap.xl,
                       since: since,
                       groupDone: articles,
@@ -1793,7 +1816,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                       // Mostly articles: tiles of their size.
                       small: articles || (c.stage != null && books.where(_isArticle).length * 2 >= books.length));
                   if (c.stage != ReadState.finished || (topics.isEmpty && doneBooks == 0 && anthology == 0)) {
-                    return _underNews(c, page);
+                    return page;
                   }
                   return PulledDown(
                       // One picked stays in sight, so it can be let go.
@@ -2001,16 +2024,6 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     )));
   }
 
-  /// [page], the shelf [c], with what is new on the reading lists over it
-  /// when it is where new articles are.
-  Widget _underNews(ShelfPage c, Widget page) =>
-      c.stage == ReadState.unread || (c.stage == null && c.shelf != null && isArticlesShelf(c.shelf!))
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [NewOnListsLine(store: _store), Expanded(child: page)],
-            )
-          : page;
-
   /// Something that unfolds below the header ([child]) or folds away (null).
   Widget _unfold(BuildContext context, Widget? child) => AnimatedSwitcher(
         duration: Motion.of(context, Motion.standard),
@@ -2023,7 +2036,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   /// The books as covers or rows. With [since], the first rows ease in (see
   /// [Entrance]). [shelf] keeps each shelf's place apart (a category, or the
   /// search), and kept when a book comes or goes. In [groups], the first few
-  /// of each show, and [onAll] opens one whole.
+  /// of each show, and [onAll] opens one whole. [after] comes under them all,
+  /// from edge to edge.
   Widget _books(
     BuildContext context,
     List<LibraryEntry> books, {
@@ -2036,7 +2050,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     bool pulls = false,
     List<SaveGroup> groups = const [],
     ValueChanged<SaveGroup>? onAll,
+    Widget? after,
   }) {
+    final foot = after == null ? bottomPad : Gap.m;
+    final last = [
+      if (after != null)
+        SliverPadding(padding: EdgeInsets.only(bottom: bottomPad + Gap.m), sliver: SliverToBoxAdapter(child: after)),
+    ];
     final landscape = MediaQuery.orientationOf(context) == Orientation.landscape;
     final narrow = MediaQuery.sizeOf(context).width < 600;
     // Each tile is keyed by its book and found again by it, so when books
@@ -2134,7 +2154,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: Gap.page),
                 sliver: SliverToBoxAdapter(
-                  child: _GroupTitle(
+                  child: GroupTitle(
                     g.name,
                     key: ValueKey('group-${g.id}'),
                     count: g.books.length,
@@ -2142,8 +2162,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                   ),
                 ),
               ),
-              tiles(g.id == 'now' ? g.books : g.books.take(row).toList(), i == groups.length - 1 ? bottomPad : Gap.m),
+              tiles(g.id == 'now' ? g.books : g.books.take(row).toList(), i == groups.length - 1 ? foot : Gap.m),
             ],
+            ...last,
           ],
         );
       });
@@ -2167,15 +2188,16 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
               padding: EdgeInsets.fromLTRB(Gap.page, Gap.s, Gap.page, Gap.xs),
               sliver: SliverToBoxAdapter(child: SectionTitle('To read')),
             ),
-          tiles(unfinished, done.isEmpty ? bottomPad : Gap.l),
+          tiles(unfinished, done.isEmpty ? foot : Gap.l),
         ],
         if (done.isNotEmpty) ...[
           const SliverPadding(
             padding: EdgeInsets.fromLTRB(Gap.page, Gap.s, Gap.page, Gap.xs),
             sliver: SliverToBoxAdapter(child: SectionTitle('Done')),
           ),
-          tiles(done, bottomPad),
+          tiles(done, foot),
         ],
+        ...last,
       ],
     );
   }
@@ -2422,9 +2444,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     ],
   );
 
-  Widget _emptyPage(BuildContext context, ShelfPage page, {bool filtered = false}) => ListView(
-    padding: const EdgeInsets.fromLTRB(Gap.page, Gap.xxl, Gap.page, 0),
-    children: [
+  Widget _emptyPage(BuildContext context, ShelfPage page, {bool filtered = false, Widget? after, double bottomPad = 0}) {
+    final words = [
       Text(
           filtered
               ? 'Nothing on ${page.name} to show'
@@ -2456,8 +2477,15 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
           textAlign: TextAlign.center,
           style: Skin.label(context, size: 14, color: Skin.inkFaintOn(context)),
         ),
-    ],
-  );
+    ];
+    return ListView(
+      padding: EdgeInsets.only(top: Gap.xxl, bottom: bottomPad + Gap.m),
+      children: [
+        for (final w in words) Padding(padding: const EdgeInsets.symmetric(horizontal: Gap.page), child: w),
+        if (after != null) Padding(padding: const EdgeInsets.only(top: Gap.xxl), child: after),
+      ],
+    );
+  }
 
   Widget _importCard(BuildContext context, _Importing job) => ValueListenableBuilder<(int, int)>(
         valueListenable: job.progress,
@@ -2706,57 +2734,6 @@ class _CategoryTabsState extends State<_CategoryTabs> {
           ),
         ),
       )),
-    );
-  }
-}
-
-/// The name over a group of To read or Started: with [onAll], a tap opens
-/// all of it; with [onBack], it is open, and a tap closes it.
-class _GroupTitle extends StatelessWidget {
-  const _GroupTitle(this.name, {super.key, required this.count, this.onAll, this.onBack});
-
-  final String name;
-  final int count;
-  final VoidCallback? onAll;
-  final VoidCallback? onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final soft = Skin.inkSoftOn(context);
-    final act = onBack ?? onAll;
-    final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Row(
-        children: [
-          if (onBack != null) ...[
-            Icon(Icons.arrow_back_rounded, size: 20, color: soft),
-            const SizedBox(width: Gap.s),
-          ],
-          Expanded(child: Text(name, style: Skin.heading(context, size: 20))),
-          if (onAll != null) ...[
-            Text('All $count', style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
-            Icon(Icons.chevron_right_rounded, size: 20, color: soft),
-          ] else if (onBack != null)
-            Text('$count', style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
-        ],
-      ),
-    );
-    if (act == null) return Semantics(header: true, child: row);
-    return Semantics(
-      button: true,
-      header: true,
-      hint: onBack == null ? null : 'Back to all the groups',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.row),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            act();
-          },
-          child: row,
-        ),
-      ),
     );
   }
 }

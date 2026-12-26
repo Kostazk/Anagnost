@@ -49,12 +49,18 @@ void main() {
   });
 
   Future<List<LibraryEntry>> books() => store.list(all: true);
+  /// What is new on each, by its title.
+  Map<String, Set<String>> fresh(ReadingLists of) => {
+        for (final l in of.lists)
+          if (l.fresh.isNotEmpty) l.list.title: l.fresh,
+      };
   Matcher refused(String words) => throwsA(isA<ListProblem>().having((p) => p.message, 'message', contains(words)));
 
   test('the lists a file names are read, and nothing on them is news at first', () async {
     await lists.connect(store, ' ${site.base}/all.opml\n');
     expect([for (final l in lists.lists) l.list.title], ['The weekly', 'A course']);
-    expect((lists.news, lists.problem), (null, null));
+    expect(fresh(lists), isEmpty);
+    expect(lists.problem, isNull);
     expect(await books(), isEmpty, reason: 'nothing is added by itself');
 
     // Kept: the app opened again has them before it has asked for anything.
@@ -80,7 +86,7 @@ void main() {
       'First week': [site.piece('a', '/news'), site.piece('b', '/medium')],
     });
     await lists.refresh(store);
-    expect(lists.news?.title, 'Second week');
+    expect(fresh(lists), {'The weekly': {'e'}});
   });
 
   test('what is not a list is refused, and the lists there are stay', () async {
@@ -96,45 +102,45 @@ void main() {
   test('a new week is news until it has been looked at', () async {
     await lists.connect(store, '${site.base}/all.opml');
     await lists.refresh(store);
-    expect(lists.news, isNull);
+    expect(fresh(lists), isEmpty);
     site.put('weekly', 'The weekly', {
       'Second week': [site.piece('e', '/short'), site.piece('f', '/shut')],
       'First week': [site.piece('a', '/news'), site.piece('b', '/medium')],
     });
     await lists.refresh(store);
-    expect(lists.news, (title: 'Second week', about: 'The weekly · 2 new pieces', list: Uri.parse('${site.base}/weekly.json')));
+    expect(fresh(lists), {'The weekly': {'e', 'f'}});
 
     // Still so when the app is opened again, and nothing has changed since.
     final again = ReadingLists.forTests();
     await again.refresh(store);
-    expect(again.news?.title, 'Second week');
+    expect(fresh(again), {'The weekly': {'e', 'f'}});
     await again.seen(Uri.parse('${site.base}/course.json'));
-    expect(again.news?.title, 'Second week', reason: 'another list was looked at');
+    expect(fresh(again), {'The weekly': {'e', 'f'}}, reason: 'another list was looked at');
     await again.seen(Uri.parse('${site.base}/weekly.json'));
-    expect(again.news, isNull);
+    expect(fresh(again), isEmpty);
     await again.refresh(store);
-    expect(again.news, isNull);
+    expect(fresh(again), isEmpty);
   });
 
-  test('news of more than a week is said as such, and so is a new list', () async {
+  test('all of a new list is new, and what came late to an old one', () async {
     await lists.connect(store, '${site.base}/all.opml');
     site
       ..put('bees', 'On bees', {'All': [for (var i = 0; i < 3; i++) site.piece('$i', '/bees/$i')]})
       ..name(['weekly', 'course', 'bees']);
     await lists.refresh(store);
-    expect((lists.news?.title, lists.news?.about), ('On bees', 'A new reading list · 3 pieces'));
+    expect(fresh(lists), {'On bees': {'0', '1', '2'}});
     site.put('weekly', 'The weekly', {
       'First week': [site.piece('a', '/news'), site.piece('b', '/medium'), site.piece('late', '/short')],
     });
     await lists.refresh(store);
-    expect((lists.news?.title, lists.news?.about), ('New on your reading lists', '4 new pieces, on 2 of them'));
+    expect(fresh(lists), {'On bees': {'0', '1', '2'}, 'The weekly': {'late'}});
     await lists.seen(Uri.parse('${site.base}/bees.json'));
-    expect((lists.news?.title, lists.news?.about), ('First week', 'The weekly · 1 new piece'));
+    expect(fresh(lists), {'The weekly': {'late'}});
     // One no longer named is gone, with its news.
     site.name(['course']);
     await lists.refresh(store);
     expect([for (final l in lists.lists) l.list.title], ['A course']);
-    expect(lists.news, isNull);
+    expect(fresh(lists), isEmpty);
   });
 
   test('one that cannot be read is kept as it was', () async {
@@ -174,6 +180,40 @@ void main() {
     expect(again.reasonOf(store, entry.id)?.why, 'It is short.');
     // With its book's folder, so with a backup.
     expect(File('${store.bookDir(entry.id)}/why.json').existsSync(), isTrue);
+  });
+
+  test('what is next goes on from the last one taken, also after a restart', () async {
+    site.put('course', 'A course', {
+      'Unit 1': [for (final n in 'cdefg'.split('')) site.piece(n, '/$n')],
+      'Unit 2': [site.piece('h', '/h')],
+    });
+    site.files['/d'] = site.files['/news']!;
+    await lists.connect(store, '${site.base}/all.opml');
+    Future<String?> next(ReadingLists of) async {
+      final there = {for (final e in await books()) e.id};
+      return of.nextOf(of.lists.last, there.contains)?.piece.id;
+    }
+
+    expect(await next(lists), 'c');
+    final [_, d, e, ...] = [...lists.lists.last.list.pieces];
+    await lists.add(store, lists.lists.last, [d]);
+    expect(lists.adding(d), isNull);
+    expect(await next(lists), 'e');
+    // One that is read in the browser is not added, and is done with.
+    await lists.readElsewhere(lists.lists.last, e);
+    expect(await next(lists), 'f');
+    await safeWritesSettled();
+    final again = ReadingLists.forTests();
+    await again.open(store);
+    expect(await next(again), 'f');
+
+    // One added and then removed was taken all the same, until the lists are
+    // forgotten and asked for anew.
+    await store.remove((await books()).single.id);
+    expect(again.nextOf(again.lists.last, (_) => false)?.piece.id, 'f');
+    await again.disconnect(store);
+    await again.connect(store, '${site.base}/all.opml');
+    expect(again.nextOf(again.lists.last, (_) => false)?.piece.id, 'c');
   });
 
   test('one that came another way is known by its address', () async {

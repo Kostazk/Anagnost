@@ -44,6 +44,9 @@ class ReadingPiece {
     this.published,
     this.minutes,
     this.label,
+    this.kind,
+    this.whyItMatters,
+    this.wayIn,
     this.paywalled,
     this.optional = false,
     this.endorsed = false,
@@ -67,6 +70,14 @@ class ReadingPiece {
   /// What the list calls it: "Essay", "Must".
   final String? label;
 
+  /// What it is ("book"), when its label says something else.
+  final String? kind;
+
+  /// What it has done since, and what there is to begin it with, when [url]
+  /// is that and not the thing itself. Both are in [why] too.
+  final String? whyItMatters;
+  final String? wayIn;
+
   /// Whether it has to be paid for; null when the list does not say.
   final bool? paywalled;
   final bool optional;
@@ -81,23 +92,42 @@ class ReadingPiece {
 
   /// Whether its page has it to be read. One that must be paid for does not,
   /// and a book's is most often its publisher's: those are for the browser.
-  bool get readable => paywalled != true && label?.toLowerCase() != 'book';
+  bool get readable => paywalled != true && (wayIn != null || ![label, kind].any((k) => k?.toLowerCase() == 'book'));
+
+  /// The paragraphs of [why], but for those that are [whyItMatters] and
+  /// [wayIn].
+  List<String> get reasons => [
+        for (final p in why.split(RegExp(r'\n+')))
+          if (p.isNotEmpty && !p.startsWith(_wayIn) && _said(p, _matters) != whyItMatters) p,
+      ];
 }
+
+final _wayIn = RegExp(r'^way in:\s*', caseSensitive: false);
+final _matters = RegExp(r'^why it matters:\s*', caseSensitive: false);
+
+/// [paragraph] without the [name] it begins with.
+String _said(String paragraph, RegExp name) => paragraph.replaceFirst(name, '');
 
 /// A part of a list: a week, a unit; one with no title for what is in none.
 class ReadingSection {
-  const ReadingSection({required this.id, this.title = '', this.note = '', this.pieces = const []});
+  const ReadingSection({required this.id, this.title = '', this.shortTitle, this.note = '', this.pieces = const []});
 
   final String id;
   final String title;
+
+  /// Its name where there is little room.
+  final String? shortTitle;
   final String note;
   final List<ReadingPiece> pieces;
 }
 
 class ReadingList extends ReadingFile {
-  ReadingList({required this.title, this.description = '', this.sections = const []});
+  ReadingList({required this.title, this.shortTitle, this.description = '', this.sections = const []});
 
   final String title;
+
+  /// Its name where there is little room.
+  final String? shortTitle;
   final String description;
 
   /// In the order the list shows them.
@@ -158,11 +188,12 @@ ReadingList listOfJson(Object? json, Uri from) {
   final more = _map(json['_anagnost']);
   final bySection = <String, List<ReadingPiece>>{};
   final loose = <ReadingPiece>[];
-  final sections = <String, ({String title, String note})>{};
+  final sections = <String, ({String title, String? short, String note})>{};
   for (final s in _list(more['sections'])) {
     final id = _line(_map(s)['id']);
     if (id == null) continue;
-    sections.putIfAbsent(id, () => (title: _line(_map(s)['title']) ?? '', note: _words(_map(s)['note'])));
+    sections.putIfAbsent(
+        id, () => (title: _line(_map(s)['title']) ?? '', short: _line(_map(s)['shortTitle']), note: _words(_map(s)['note'])));
   }
   final ids = <String>{};
   for (final item in json['items'] as List) {
@@ -173,11 +204,12 @@ ReadingList listOfJson(Object? json, Uri from) {
   }
   return ReadingList(
     title: _line(json['title']) ?? from.host,
+    shortTitle: _line(more['shortTitle']),
     description: _words(json['description']),
     sections: [
       for (final MapEntry(key: id, value: s) in sections.entries)
         if (bySection.containsKey(id) || s.note.isNotEmpty)
-          ReadingSection(id: id, title: s.title, note: s.note, pieces: bySection[id] ?? const []),
+          ReadingSection(id: id, title: s.title, shortTitle: s.short, note: s.note, pieces: bySection[id] ?? const []),
       if (loose.isNotEmpty) ReadingSection(id: '', title: sections.isEmpty ? '' : 'Others', pieces: loose),
     ],
   );
@@ -188,12 +220,24 @@ ReadingPiece? _piece(Map<Object?, Object?> item, Uri from) {
   final url = _web(item['url'], from) ?? _web(item['external_url'], from) ?? _web(item['id'], null);
   if (url == null) return null;
   final more = _map(item['_anagnost']);
-  final why = switch (item) {
+  var why = switch (item) {
     {'summary': final String s} when s.trim().isNotEmpty => _words(s),
     {'content_text': final String s} when s.trim().isNotEmpty => _words(s),
     {'content_html': final String s} => _words(plainTextOf(parseHtml(s))),
     _ => '',
   };
+  // A list may say each by itself, or in a paragraph that begins with its
+  // name. What is said by itself is made a paragraph as well: the page of the
+  // lists and that of the article show them all.
+  String? part(String key, RegExp name, String as) {
+    final own = _line(more[key]);
+    if (own == null) return why.split('\n').where((p) => p.startsWith(name)).map((p) => _said(p, name)).firstOrNull;
+    if (!why.contains(own)) why = [if (why.isNotEmpty) why, '$as$own'].join('\n\n');
+    return own;
+  }
+
+  final matters = part('whyItMatters', _matters, '');
+  final wayIn = part('wayIn', _wayIn, 'Way in: ');
   final minutes = more['minutes'];
   final label = _line(more['label']);
   return ReadingPiece(
@@ -207,6 +251,9 @@ ReadingPiece? _piece(Map<Object?, Object?> item, Uri from) {
     minutes: minutes is num && minutes > 0 && minutes < 10000 ? minutes.round() : null,
     // Its keeper's own code ("strand c") says nothing to a reader.
     label: label == null || label.length > 24 || RegExp(r'\b[A-Za-z]\b').hasMatch(label) ? null : label,
+    kind: _line(more['kind']),
+    whyItMatters: matters,
+    wayIn: wayIn,
     paywalled: more['paywalled'] is bool ? more['paywalled'] as bool : null,
     optional: more['optional'] == true,
     endorsed: more['endorsed'] == true,

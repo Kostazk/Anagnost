@@ -45,7 +45,7 @@ browser may install apps. After that the app says when there is a newer one.
   chapters as headings. Hold a sentence to watch from there.
 - **From your computer**, through a free Instapaper account and its browser button.
 - **Reading lists** kept online, by you or by others: a weekly digest, a syllabus. You see why each piece
-  is on it, and add what you want.
+  is on it, and add what you want. What is next on each waits at the end of To read.
 - **Books and documents** as well: EPUB, PDF, Word, Kindle files without DRM, comics and more.
 
 ### Reads it to you
