@@ -157,6 +157,7 @@ void main() {
         (why: 'Short.', about: 'This week', fits: 'With the story told, all turned.'));
     expect(words({}, 'Short.', section: 'Unit 1: Wind', note: 'What it is for.'),
         (why: 'Short.', about: 'The unit', fits: 'What it is for.'));
+    expect(wordsOf(course, (_Reader(course)..take('d')).next!).about, 'The interlude');
     // By itself, or in a paragraph that says its name.
     const said = (why: 'It argues.', about: 'Why it matters', fits: 'It won a prize.');
     expect(words({'whyItMatters': 'It won a prize.'}, 'It argues.'), said);
