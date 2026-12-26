@@ -39,6 +39,10 @@ String _feed(String title, List<String> sections, List<Map<String, Object?>> ite
       'items': items,
     });
 
+/// What is folded says so at the end of its words.
+final _more = find.textContaining(RegExp(r'(^|\s)More$'));
+final _less = find.textContaining(RegExp(r'(^|\s)Less$'));
+
 void main() {
   late Directory tmp;
   late LibraryStore store;
@@ -107,13 +111,13 @@ void main() {
           'minutes': 45,
           'label': 'Essay',
           'endorsed': true,
-          'endorsedBy': 'Taught on two courses.',
+          'endorsedBy': 'Taught, on two courses: Walls at Uni. It won a prize as well.',
           'evidence': [
             {'title': 'The course at Uni', 'url': 'https://uni.example/course'},
           ],
         }),
         _piece('b', 'Second week', title: 'On money', more: {'paywalled': true, 'optional': true}),
-        _piece('c', 'Second week', title: 'On tides'),
+        _piece('c', 'Second week', title: 'On tides', more: {'endorsed': true}),
         _piece('d', 'First week', title: 'On gulls'),
       ]),
     });
@@ -122,7 +126,7 @@ void main() {
     expect(find.text('About The weekly.'), findsOneWidget);
     expect(find.text('On walls'), findsOneWidget);
     expect(find.text('Harbour News · Fall 2026 · 45 min'), findsOneWidget);
-    expect(find.text('ENDORSED'), findsOneWidget);
+    expect(find.text('Endorsed elsewhere.'), findsOneWidget);
     expect(find.text('ESSAY'), findsOneWidget);
     expect(find.text('NEW'), findsNothing);
     // The one that is paid for is for the browser.
@@ -132,11 +136,13 @@ void main() {
     expect(find.text('Add all 2'), findsOneWidget);
     expect(find.text('a.example'), findsOneWidget);
 
-    // Why it is there, and who says so, a tap away.
-    expect(find.textContaining('Taught on two courses'), findsNothing);
-    await tester.tap(find.text('More'));
+    // Who else says so in a few words; which courses, a tap away.
+    expect(find.text('Taught, on two courses'), findsOneWidget);
+    expect(find.text('The course at Uni'), findsNothing);
+    await tester.tap(_more);
     await settle(tester);
-    expect(find.text('Endorsed: Taught on two courses.'), findsOneWidget);
+    expect(find.text('Taught, on two courses'), findsNothing);
+    expect(find.text('Taught, on two courses: Walls at Uni. It won a prize as well.'), findsOneWidget);
     expect(find.text('The course at Uni'), findsOneWidget);
 
     expect(find.text('On gulls'), findsNothing);
@@ -264,11 +270,11 @@ void main() {
         ]),
       ),
     );
-    expect(find.text('More'), findsOneWidget);
+    expect(_more, findsOneWidget);
     final before = tester.getSize(find.byKey(const Key('long'))).height;
-    await tester.tap(find.text('More'));
+    await tester.tap(_more);
     await settle(tester);
-    expect(find.text('Less'), findsOneWidget);
+    expect(_less, findsOneWidget);
     expect(tester.getSize(find.byKey(const Key('long'))).height, greaterThan(before));
     expect(find.byType(SectionTitle), findsNothing);
   });
