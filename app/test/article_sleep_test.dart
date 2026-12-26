@@ -35,8 +35,10 @@ class _Model implements ArticleModelSession {
   Future<int> tokens(String text) async => countWords(text) * 3;
 
   @override
-  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema, {int most = 384}) async {
+  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema,
+      {int most = 384, void Function(double part)? progress}) async {
     final asked = schema['properties']! as Map;
+    progress?.call(0.5);
     if (!asked.containsKey('summary')) return {'tags': <String>['Science']};
     this.asked.add(system);
     given.add(body);
@@ -71,11 +73,26 @@ class _Shut implements ArticleModelSession {
   Future<int> tokens(String text) => model.tokens(text);
 
   @override
-  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema, {int most = 384}) =>
-      model.complete(system, body, schema, most: most);
+  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema,
+          {int most = 384, void Function(double part)? progress}) =>
+      model.complete(system, body, schema, most: most, progress: progress);
 
   @override
   Future<void> close() async => closed();
+}
+
+/// What the notification was given to show.
+class _Shown implements KeepAlivePlatform {
+  final notices = <KeepAliveNotice>[];
+
+  @override
+  Future<bool> show(KeepAliveNotice notice) async {
+    notices.add(notice);
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {}
 }
 
 void main() {
@@ -125,6 +142,52 @@ void main() {
     return [for (var c = 0; c < l.chapters.length; c++) l.chapterTitle(c)];
   }
 
+  test("the notification's bar is of all that wait, and only goes forward", () async {
+    final other = await store.importMade(
+      id: 'fedcba9876543210',
+      name: 'Other.html',
+      bytes: Uint8List.fromList(utf8.encode('<html><body><p>${'Other words to read here. ' * 20}</p></body></html>')),
+    );
+    await File('${tmp.path}/article-queue.json').writeAsString(jsonEncode({
+      for (final id in [entry.id, other.id]) id: {'begun': 0, 'byHand': true},
+    }));
+    final shown = _Shown();
+    final jobs = ArticleMetadataJobs.forTests(
+      ({required bool tags}) async => _Model([], (_) async {}),
+      keep: LongJobs.forTests(shown, inFront: () => true, exempt: () async => true),
+    );
+    await jobs.resume(store);
+
+    final notices = shown.notices;
+    expect({for (final n in notices) n.total}, {100}, reason: 'a bar with an end, from the start');
+    final done = [for (final n in notices) n.done];
+    expect(done, [...done]..sort());
+    expect(done.first, 0);
+    expect(done.last, inInclusiveRange(90, 99));
+    expect(done.toSet().length, greaterThan(10));
+    expect({for (final n in notices) n.title}, {'Summarising articles'});
+    final said = [for (final n in notices) n.text];
+    expect(said, containsAll(['1 of 2 · Choosing tags…', '1 of 2 · Reading part 3 of 4…', '2 of 2 · Writing the summary…']));
+    // By their lengths: the long one is most of it.
+    expect(notices[said.indexOf('2 of 2 · Writing the summary…')].done, greaterThan(70));
+  });
+
+  test('one alone is not counted, and a page shows how far it is', () async {
+    final shown = _Shown();
+    final jobs = ArticleMetadataJobs.forTests(
+      ({required bool tags}) async => _Model([], (_) async {}),
+      keep: LongJobs.forTests(shown, inFront: () => true, exempt: () async => true),
+    );
+    final parts = <double>[];
+    jobs.part.addListener(() => parts.add(jobs.part.value));
+    await jobs.summarise(store, entry);
+    expect({for (final n in shown.notices) n.title}, {'Summarising an article'});
+    expect([for (final n in shown.notices) n.text], contains('Reading part 1 of 4…'));
+    expect(parts.removeLast(), 0, reason: 'nothing is being written now');
+    expect(parts, [...parts]..sort());
+    expect(parts.last, inInclusiveRange(0.9, 1.0));
+  });
+
   test('one whose model the phone stopped waits, and goes on when Anagnost is back', () async {
     final read = <int>[];
     var stopped = false;
@@ -135,17 +198,22 @@ void main() {
           }
         }));
     var over = false;
+    final parts = <double>[];
+    jobs.part.addListener(() => parts.add(jobs.part.value));
     unawaited(jobs.summarise(store, entry).then((_) => over = true));
     await until(() => stopped && jobs.activeId == null);
     expect(jobs.isWaiting(entry.id), isTrue);
     expect(jobs.failedId, isNull);
     expect(over, isFalse);
+    expect(jobs.part.value, greaterThan(0.4), reason: 'two parts of four are kept');
 
     await until(() {
       LongJobs.instance.cameToFront();
       return over;
     });
     expect(read, [1, 2, 3, 4], reason: 'none read twice');
+    expect(parts.removeLast(), 0);
+    expect(parts, [...parts]..sort(), reason: 'the bar did not start again');
     expect((await jobs.read(store, entry.id))!.summary, 'All of it.');
     expect(await chapters(), ['Heading 1', 'Heading 2', 'Heading 3', 'Heading 4']);
     expect(jobs.isWaiting(entry.id), isFalse);

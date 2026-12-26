@@ -552,20 +552,35 @@ class ArticleProgress {
       );
 }
 
+/// About what one article takes, in words read: choosing its tags is quick
+/// and the same for all; its summary is by its length, a part at a time.
+int articleWork(int words, {required bool summary}) =>
+    _tagWork + (summary ? _loadWork + words + _writeWork * (words / _partWords).ceil() + (words > _partWords ? _joinWork : 0) : 0);
+
+const _tagWork = 150;
+const _loadWork = 300;
+const _writeWork = 300;
+const _joinWork = 500;
+const _partWords = 1800;
+
 /// One job at a time, independent of the screen that launched it. The model
 /// is released after each job. Drafts are stored with their source book. An
 /// article waits its turn in a list kept with the library, so one the app
 /// was closed on goes on at the next start, from the part it was at.
 class ArticleMetadataJobs extends ChangeNotifier {
-  ArticleMetadataJobs._() : _stand = null;
+  ArticleMetadataJobs._()
+      : _stand = null,
+        _keep = LongJobs.instance;
 
-  /// One of a test's own, [_stand] opening what stands in for the models.
+  /// One of a test's own, [_stand] opening what stands in for the models,
+  /// and [keep] showing the notification.
   @visibleForTesting
-  ArticleMetadataJobs.forTests(this._stand);
+  ArticleMetadataJobs.forTests(this._stand, {LongJobs? keep}) : _keep = keep ?? LongJobs.instance;
 
   static final instance = ArticleMetadataJobs._();
 
   final Future<ArticleModelSession> Function({required bool tags})? _stand;
+  final LongJobs _keep;
   String? activeId;
   String? failedId;
   String? error;
@@ -602,6 +617,18 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// next opened, or something is added or asked for.
   bool _stopped = false;
 
+  /// What each of those that wait takes, by [articleWork], for the
+  /// notification's bar: it is of them all, not of one.
+  final _work = <String, int>{};
+  int _ended = 0;
+  int _endedWork = 0;
+
+  /// How far the one being worked on is, from 0 to 1, for its page. It
+  /// never goes back.
+  ValueListenable<double> get part => _part;
+  final _part = ValueNotifier<double>(0);
+  String? _partOf;
+
   static const _keepKey = 'summary';
 
   /// The model works for minutes, which Android would freeze as soon as the
@@ -610,7 +637,10 @@ class ArticleMetadataJobs extends ChangeNotifier {
   KeepAliveJob _keepJob(LibraryStore store) => KeepAliveJob(
         key: _keepKey,
         kind: KeepAliveKind.summary,
-        text: phase,
+        title: _where.title,
+        text: _where.text,
+        done: _where.percent,
+        total: 100,
         onStop: () {
           _stopped = true;
           cancel();
@@ -627,8 +657,46 @@ class ArticleMetadataJobs extends ChangeNotifier {
 
   @override
   void notifyListeners() {
-    if (activeId != null) LongJobs.instance.update(_keepKey, text: phase);
+    _tell();
     super.notifyListeners();
+  }
+
+  void _tell() {
+    if (activeId == null) return;
+    final (:title, :text, :percent) = _where;
+    _keep.update(_keepKey, title: title, text: text, done: percent, total: 100);
+  }
+
+  /// How far it all is: "2 of 5 · Reading part 3 of 6…", and a percentage.
+  /// One added meanwhile makes it less.
+  ({String title, String text, int percent}) get _where {
+    final left = {..._waiting.keys, ..._untagged, if (activeId case final id?) id};
+    final now = _work[activeId] ?? 0;
+    final all = left.fold(_endedWork, (n, id) => n + (_work[id] ?? _tagWork));
+    final of = _ended + left.length;
+    return (
+      title: of > 1 ? 'Summarising articles' : KeepAliveKind.summary.title,
+      text: of > 1 ? '${_ended + 1} of $of · $phase' : phase,
+      percent: all == 0 ? 0 : (100 * (_endedWork + now * _part.value) / all).floor().clamp(0, 99),
+    );
+  }
+
+  /// The one being worked on is at [part] of it.
+  void _at(double part) {
+    if (part <= _part.value) return;
+    _part.value = math.min(1, part);
+    _tell();
+  }
+
+  /// How far each of those that wait is to go, as far as it is not known.
+  void _weigh(LibraryStore store, Iterable<LibraryEntry> entries) {
+    for (final e in entries) {
+      if (_work.containsKey(e.id)) continue;
+      if (_waiting.containsKey(e.id)) {
+        final whole = _byHand.contains(e.id) || e.wordCount >= articleSummaryWords;
+        _work[e.id] = articleWork(e.wordCount, summary: whole || store.wantsTitle(e));
+      }
+    }
   }
 
   bool isWaiting(String id) => id != activeId && _waiting.containsKey(id);
@@ -713,6 +781,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       if (had != null && had.summary.isNotEmpty && !had.edited) _byHand.add(entry.id);
     }
     _waiting.putIfAbsent(entry.id, () => 0);
+    _weigh(store, [entry]);
     await _keepQueue(store);
     notifyListeners();
     await _pump(store);
@@ -734,6 +803,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       ..[entry.id] = 0
       ..addAll(others);
     _byHand.add(entry.id);
+    if (activeId != entry.id) _work.remove(entry.id);
+    _weigh(store, [entry]);
     _onHold = false;
     _stopped = false;
     failedId = null;
@@ -762,7 +833,9 @@ class ArticleMetadataJobs extends ChangeNotifier {
         while (_waiting.isNotEmpty && goesOn()) {
           final id = _waiting.keys.first;
           final begun = _waiting[id]!;
-          final entry = (await store.index()).entries.where((e) => e.id == id).firstOrNull;
+          final entries = (await store.index()).entries;
+          _weigh(store, entries);
+          final entry = entries.where((e) => e.id == id).firstOrNull;
           final byHand = _byHand.contains(id);
           // One with its tags alone was stopped before its summary.
           if (entry == null || begun >= _tries || (!byHand && ((await read(store, id))?.summary.isNotEmpty ?? false))) {
@@ -791,6 +864,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
             failedId = id;
             error = '$gone';
           }
+          _count(id);
           await _leave(store, id);
         }
         while (_untagged.isNotEmpty && _waiting.isEmpty && goesOn()) {
@@ -808,15 +882,27 @@ class ArticleMetadataJobs extends ChangeNotifier {
             _untagged.add(id);
             if (++stopped >= _tries) break;
             await _backInFront();
+          } else {
+            _count(id);
           }
         }
         // One added while the tags were caught up on.
       } while (_waiting.isNotEmpty && goesOn());
     } finally {
       _pumping = false;
+      _ended = _endedWork = 0;
+      _work.clear();
+      _part.value = 0;
       if (activeId == null) _letSleep();
       notifyListeners();
     }
+  }
+
+  /// [id] has had its turn, in this run.
+  void _count(String id) {
+    _ended++;
+    _endedWork += _work.remove(id) ?? _tagWork;
+    _part.value = 0;
   }
 
   /// [id] is done with, written or not.
@@ -826,14 +912,14 @@ class ArticleMetadataJobs extends ChangeNotifier {
     await _keepQueue(store);
   }
 
-  void _letSleep() => LongJobs.instance.end(_keepKey);
+  void _letSleep() => _keep.end(_keepKey);
 
   /// TomeVoice next in front (now, if it is): with it away, the phone would
   /// only stop the model again.
   Future<void> _backInFront() {
     _letSleep();
     final back = Completer<void>();
-    LongJobs.instance.whenInFront(back.complete);
+    _keep.whenInFront(back.complete);
     return back.future;
   }
 
@@ -914,8 +1000,12 @@ class ArticleMetadataJobs extends ChangeNotifier {
     failedId = null;
     error = null;
     _cancelled = false;
+    // One the phone stopped goes on from where it was.
+    if (_partOf != entry.id) _part.value = 0;
+    _partOf = entry.id;
+    if (tagsOnly) _work[entry.id] = _tagWork;
     phase = 'Loading the local model…';
-    LongJobs.instance.begin(_keepJob(store), hint: byHand);
+    _keep.begin(_keepJob(store), hint: byHand);
     notifyListeners();
     // Removed while it is read: there is nothing to write it for.
     Future<void> stopIfRemoved() async {
@@ -940,6 +1030,15 @@ class ArticleMetadataJobs extends ChangeNotifier {
       final of = '${long ? 'long' : 'short'} ${sha256.convert(utf8.encode(text))}';
       final before = tagsOnly ? null : await _progress(store, entry.id, of);
       var tags = before?.tags;
+      // Where each step of it begins, and how much of it all is reading.
+      final work = _work[entry.id] ?? _tagWork;
+      final tagged = _tagWork / work;
+      final begun = math.min(1.0, (_tagWork + _loadWork) / work);
+      final joining = _joinWork / math.max(_joinWork * 2, work - _tagWork - _loadWork);
+      if (tags != null) _at(tagged);
+      if (before != null && before.readings > 1) {
+        _at(begun + (1 - begun) * (1 - joining) * before.summaries.length / before.readings);
+      }
       final tagger = await _has(LocalArticleModel.tags);
       if (tags == null && (tagger || !(summarises && long))) {
         final session = await _open(tagger ? LocalArticleModel.tags : LocalArticleModel.summaries);
@@ -948,9 +1047,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
         phase = 'Choosing tags…';
         notifyListeners();
         final picked = await session.complete(
-            articleTagPrompt(choices), articleOpening(title, text), articleTagSchema(choices), most: 64);
+            articleTagPrompt(choices), articleOpening(title, text), articleTagSchema(choices),
+            most: 64, progress: (part) => _at(tagged * (0.3 + 0.7 * part)));
         tags = articleTags(picked['tags'], choices, title);
         if (_cancelled) return;
+        _at(tagged);
         await _applyTags(store, entry, tags, small: tagger);
         await session.close();
         _session = null;
@@ -989,6 +1090,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
       final headings = <String>[...?done?.headings];
       final summaries = <String>[...?done?.summaries];
       var draft = done?.draft;
+      // Each part by its length; what is left is for joining them.
+      final read = readings.length == 1 ? 1.0 : 1 - (1 - begun) * joining;
+      final lengths = [for (final r in readings) r.text.length];
+      final length = math.max(1, lengths.fold(0, (n, l) => n + l));
+      double upTo(int i, [double part = 0]) =>
+          begun + (read - begun) * (lengths.take(i).fold(0, (n, l) => n + l) + (part == 0 ? 0 : lengths[i] * part)) / length;
+      _at(upTo(summaries.length));
       for (var i = summaries.length; i < readings.length; i++) {
         if (_cancelled) return;
         final now = readings[i];
@@ -1009,9 +1117,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
           title,
           text,
           most: (heads == 0 ? 384 : 512) + (quoted ? 40 : 0),
+          progress: (part) => _at(upTo(i, part)),
         );
         headings.addAll(draft.headings);
         summaries.add(draft.summary);
+        _at(upTo(summaries.length));
         await _keepProgress(
           store,
           entry.id,
@@ -1028,6 +1138,9 @@ class ArticleMetadataJobs extends ChangeNotifier {
       while (summaries.length > 1) {
         if (_cancelled) return;
         final groups = await _split(session, summaries.join('\n\n'));
+        // With more than one there is another round to come.
+        final from = math.max(_part.value, read);
+        final round = (1 - from) * (groups.length > 1 ? 0.7 : 1);
         final next = <String>[];
         phase = 'Combining the article summary…';
         notifyListeners();
@@ -1042,6 +1155,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
             language,
             title,
             text,
+            progress: (part) => _at(from + round * (next.length + part) / groups.length),
           );
           next.add(draft.summary);
         }
@@ -1205,16 +1319,19 @@ class ArticleMetadataJobs extends ChangeNotifier {
     String title,
     String article, {
     int most = 384,
+    void Function(double part)? progress,
   }) async {
-    Future<ArticleDraft> ask(String prompt) async => ArticleDraft.fromJson(
-          await session.complete(prompt, articleMetadataBody(text, language: language, title: title), schema, most: most),
+    // Asked again now and then, for its names: the end is kept for that.
+    Future<ArticleDraft> ask(String prompt, {double from = 0, double to = 0.9}) async => ArticleDraft.fromJson(
+          await session.complete(prompt, articleMetadataBody(text, language: language, title: title), schema,
+              most: most, progress: (part) => progress?.call(from + (to - from) * part)),
           allowedTags: labels,
         );
     final whole = '$title\n\n$article';
     final draft = await ask(prompt);
     final made = madeUpNames(whole, title: draft.title, summary: draft.summary);
     if (_cancelled) return draft;
-    return onlyItsNames(made.isEmpty ? draft : await ask('$prompt ${articleNamesPrompt(made)}'), whole);
+    return onlyItsNames(made.isEmpty ? draft : await ask('$prompt ${articleNamesPrompt(made)}', from: 0.9, to: 1), whole);
   }
 
   /// [parts] of an article, marked with their numbers, as many together as
