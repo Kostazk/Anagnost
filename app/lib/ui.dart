@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestResult, PipelineOwner, RenderLeaderLayer, RenderProxyBox;
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'greek_text.dart';
 import 'scene.dart';
@@ -2210,6 +2211,59 @@ class ScreenTopBar extends StatelessWidget {
           ),
           ...actions,
         ],
+      ),
+    );
+  }
+}
+
+/// The name over a group of To read or Started: with [onAll], a tap opens
+/// all of it ([all] says so, or how many there are); with [onBack], it is
+/// open, and a tap closes it.
+class GroupTitle extends StatelessWidget {
+  const GroupTitle(this.name, {super.key, this.count = 0, this.all, this.onAll, this.onBack});
+
+  final String name;
+  final int count;
+  final String? all;
+  final VoidCallback? onAll;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final soft = Skin.inkSoftOn(context);
+    final act = onBack ?? onAll;
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        children: [
+          if (onBack != null) ...[
+            Icon(Icons.arrow_back_rounded, size: 20, color: soft),
+            const SizedBox(width: Gap.s),
+          ],
+          Expanded(child: Text(name, style: Skin.heading(context, size: 20))),
+          if (onAll != null) ...[
+            Text(all ?? 'All $count', style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
+            Icon(Icons.chevron_right_rounded, size: 20, color: soft),
+          ] else if (onBack != null)
+            Text('$count', style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
+        ],
+      ),
+    );
+    if (act == null) return Semantics(header: true, child: row);
+    return Semantics(
+      button: true,
+      header: true,
+      hint: onBack == null ? null : 'Back to all the groups',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.row),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            act();
+          },
+          child: row,
+        ),
       ),
     );
   }

@@ -1,5 +1,4 @@
-// The page of the reading lists, the line over what is to read, and the
-// reason on an article's own page. The lists are put in the library's folder
+// The page of the reading lists, and the reason on an article's own page. The lists are put in the library's folder
 // as they are kept, so nothing is asked for here.
 
 import 'dart:convert';
@@ -154,7 +153,7 @@ void main() {
     expect(find.text('On walls'), findsNothing);
   });
 
-  testWidgets('it opens on what is new, which is news no more', (tester) async {
+  testWidgets('it comes to what is new, which is marked', (tester) async {
     keep(
       {
         'weekly': _feed('The weekly', ['First week'], [_piece('a', 'First week')]),
@@ -168,20 +167,32 @@ void main() {
         'course': ['c'],
       },
     );
-    await show(tester, Scaffold(body: Column(children: [NewOnListsLine(store: store, lists: lists)])));
-    expect(find.text('Digest'), findsOneWidget);
-    expect(find.text('A course · 1 new piece'), findsOneWidget);
-    await tester.tap(find.text('Digest'));
-    await settle(tester);
+    await show(tester, ReadingListsScreen(store: store, lists: lists));
     expect(find.text('A new one'), findsOneWidget);
     expect(find.text('An old one'), findsNothing);
     // Its part of the list is marked, and it is, among others that are not.
     expect(find.text('NEW'), findsNWidgets(2));
-    expect(lists.news, isNull);
+    expect(lists.lists.last.fresh, isEmpty, reason: 'it has been looked at');
     // The other list, a tap away.
     await tester.tap(find.text('The weekly'));
     await settle(tester);
     expect(find.text('Piece a'), findsOneWidget);
+  });
+
+  testWidgets('it opens at the piece that was asked for', (tester) async {
+    keep({
+      'course': _feed('A course', ['Unit 1', 'Unit 2'], [
+        for (var i = 0; i < 12; i++) _piece('a$i', 'Unit 1', why: _long),
+        for (var i = 0; i < 12; i++) _piece('b$i', 'Unit 2', why: _long),
+      ]),
+      'weekly': _feed('The weekly', ['First week'], [_piece('w', 'First week')]),
+    });
+    await show(
+      tester,
+      ReadingListsScreen(store: store, lists: lists, at: Uri.parse('https://lists.example/course.json'), piece: 'b7'),
+    );
+    final top = tester.getTopLeft(find.text('Piece b7')).dy;
+    expect(top, inInclusiveRange(100, 500), reason: 'near the top, with a little of what is over it');
   });
 
   testWidgets('when they cannot be read again, what there was stays, with its date', (tester) async {
@@ -216,22 +227,6 @@ void main() {
     expect(find.textContaining('b.example lets only a browser in'), findsOneWidget);
     // The phone's own browser is still a tap away.
     expect(find.text('b.example'), findsOneWidget);
-  });
-
-  testWidgets('the line goes when it is put away', (tester) async {
-    keep(
-      {
-        'weekly': _feed('The weekly', ['First week'], [_piece('a', 'First week'), _piece('b', 'First week')]),
-      },
-      fresh: {
-        'weekly': ['b'],
-      },
-    );
-    await show(tester, Scaffold(body: Column(children: [NewOnListsLine(store: store, lists: lists)])));
-    expect(find.text('First week'), findsOneWidget);
-    await tester.tap(find.byTooltip('Put away'));
-    await settle(tester);
-    expect(find.text('First week'), findsNothing);
   });
 
   testWidgets('what is in the library is marked, and its page says why it is on the list', (tester) async {

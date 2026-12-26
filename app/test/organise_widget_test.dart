@@ -17,6 +17,7 @@ import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/organise_sheets.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/reading_lists.dart';
 import 'package:tomevoice_spike/theme.dart';
 import 'package:tomevoice_spike/skeleton.dart';
 
@@ -395,6 +396,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Short'), findsOneWidget, reason: 'its name closes it too');
       await finish(tester);
+    });
+
+    group('the reading lists', () {
+      /// A list with one piece on it, as it is kept. The app reads them as it
+      /// starts, but not in a test.
+      Future<void> withList(WidgetTester tester, Future<void> Function() then) async {
+        File('${tmp.path}/reading_lists.json').writeAsStringSync(jsonEncode({
+          'address': 'https://lists.example/a.json',
+          'checked': DateTime.now().toIso8601String(),
+          'names': const <Object>[],
+          'lists': [
+            {
+              'address': 'https://lists.example/a.json',
+              'body': jsonEncode({
+                'title': 'A course',
+                'items': [
+                  {'id': 'a', 'url': 'https://a.example/a', 'title': 'On wind'},
+                ],
+              }),
+            },
+          ],
+        }));
+        final kept = LibraryStore(tmp);
+        await tester.runAsync(() => ReadingLists.instance.open(kept));
+        await then();
+        // Until the app has started whole, or a timer of its is left behind.
+        await io(tester);
+        await finish(tester);
+        await tester.runAsync(() => ReadingLists.instance.disconnect(kept));
+      }
+
+      Future<void> toCards(WidgetTester tester) =>
+          io(tester, until: () => find.text('From your lists').evaluate().isNotEmpty);
+      final essays = [
+        for (var i = 1; i <= 5; i++) book('Essay $i', shelf: 'articles', site: 'Aeon', source: 'html', words: 4000),
+      ];
+      for (final grouped in [false, true]) {
+        testWidgets('what is next on them is after all of To read${grouped ? ', in its groups' : ''}', (tester) async {
+          await withList(tester, () async {
+            await pumpShelf(tester, [
+              if (grouped) book('A Thread', shelf: 'articles', site: 'X', source: 'html', words: 400),
+              ...essays,
+            ], byProgress: true);
+            await toCards(tester);
+            expect(tester.getTopLeft(find.text('From your lists')).dy,
+                greaterThan(tester.getBottomLeft(find.byType(BookRow).last).dy));
+            expect(find.text('On wind'), findsOneWidget);
+            if (!grouped) return;
+            await tester.tap(find.text('All 5'));
+            await tester.pumpAndSettle();
+            expect(find.text('From your lists'), findsNothing, reason: 'one group is open');
+          });
+        });
+      }
+
+      testWidgets('and is there when nothing waits, but not with what is started', (tester) async {
+        await withList(tester, () async {
+          await pumpShelf(tester, [book('Begun', shelf: 'articles', progress: 0.4)], byProgress: true);
+          expect(find.text('From your lists'), findsNothing);
+          await goTo(tester, 'To read');
+          await toCards(tester);
+          expect(find.byType(BookRow), findsNothing);
+        });
+      });
     });
 
     testWidgets('one moved to the papers takes the rest from its site along, and Undo brings them back', (tester) async {

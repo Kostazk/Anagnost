@@ -172,13 +172,21 @@ A list of things to read is a file someone keeps online: a [JSON Feed](https://w
 each, and an OPML file that names several ([`reading_list.dart`](../app/lib/reading_list.dart)). Both are plain
 formats that other readers take too, so a list is not made for this app alone. What a list can say beyond a
 feed is under `_anagnost`, and every bit of it is optional: its sections in their order, and for each piece the
-section it is in, where and when it came out, how long it is, whether it must be paid for or can be skipped, and
-who speaks for it.
+section it is in, where and when it came out, how long it is, whether it must be paid for or can be skipped, who
+speaks for it, what it has done since (`whyItMatters`) and what there is to begin a book with (`wayIn`). A list and
+a section can have a `shortTitle`, for where there is little room.
 
 The lists are asked for as the app opens, at most every few hours, and only what has changed is sent
 ([`reading_lists.dart`](../app/lib/reading_lists.dart)). The last good copy of each is kept, so one that is broken
 or out of reach is still there to read from. Nothing on them enters the library by itself. A piece that is added
 is read from its own page, as a shared link is, and why it was on the list is kept beside it.
+
+At the end of To read each list has a card with what comes next on it
+([`reading_next.dart`](../app/lib/reading_next.dart)). How a list is laid out is told by the names of its sections:
+weeks ("Week of 26 December"), numbered units, or themes. A week begins with a short piece, then what others speak
+for, and ends with what can be skipped; units go in their own order; of themes, what is marked as a must comes before
+the rest. The card goes on from the last piece you took, wherever that was, so passing over one needs no button, and
+what was passed over comes round again at the end. What a list does not say is left out, not guessed at.
 
 Lists of papers most often give arXiv's page about a paper, which has its abstract only. The whole of it is asked
 for instead: the page arXiv makes of nearly every paper, or its PDF when there is none, with three seconds between
