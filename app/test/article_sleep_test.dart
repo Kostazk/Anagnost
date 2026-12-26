@@ -227,7 +227,8 @@ void main() {
       bytes: Uint8List.fromList(utf8.encode('<html><body><p>${'Other words to read here. ' * 20}</p></body></html>')),
     );
     final read = <int>[];
-    final closed = Completer<Never>();
+    // Closed between two parts, there is nobody it would tell.
+    final closed = Completer<Never>()..future.ignore();
     var shut = 0;
     final jobs = ArticleMetadataJobs.forTests(({required bool tags}) async => _Shut(_Model(read, (part) async {
           if (part == 2) await closed.future;
@@ -374,7 +375,8 @@ void main() {
       bytes: Uint8List.fromList(utf8.encode('<html><body><p>${'Other words to read here. ' * 20}</p></body></html>')),
     );
     final read = <int>[];
-    final closed = Completer<Never>();
+    // Closed between two parts, there is nobody it would tell.
+    final closed = Completer<Never>()..future.ignore();
     final jobs = ArticleMetadataJobs.forTests(({required bool tags}) async => _Shut(_Model(read, (part) async {
           if (part == 2 && !closed.isCompleted) await closed.future;
         }), () {
