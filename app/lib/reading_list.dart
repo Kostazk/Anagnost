@@ -98,12 +98,16 @@ class ReadingPiece {
   /// [wayIn].
   List<String> get reasons => [
         for (final p in why.split(RegExp(r'\n+')))
-          if (p.isNotEmpty && !p.startsWith(_wayIn) && _said(p, _matters) != whyItMatters) p,
+          if (p.isNotEmpty && !p.startsWith(_wayIn) && !_says(p, whyItMatters)) p,
       ];
 }
 
 final _wayIn = RegExp(r'^way in:\s*', caseSensitive: false);
 final _matters = RegExp(r'^why it matters:\s*', caseSensitive: false);
+
+/// Whether [paragraph] is [words], after a name of its own or none.
+bool _says(String paragraph, String? words) =>
+    words != null && paragraph.toLowerCase().endsWith(words.toLowerCase());
 
 /// [paragraph] without the [name] it begins with.
 String _said(String paragraph, RegExp name) => paragraph.replaceFirst(name, '');
@@ -230,9 +234,9 @@ ReadingPiece? _piece(Map<Object?, Object?> item, Uri from) {
   // name. What is said by itself is made a paragraph as well: the page of the
   // lists and that of the article show them all.
   String? part(String key, RegExp name, String as) {
-    final own = _line(more[key]);
+    final own = _line(more[key], most: 4000);
     if (own == null) return why.split('\n').where((p) => p.startsWith(name)).map((p) => _said(p, name)).firstOrNull;
-    if (!why.contains(own)) why = [if (why.isNotEmpty) why, '$as$own'].join('\n\n');
+    if (!why.split('\n').any((p) => _says(p, own))) why = [if (why.isNotEmpty) why, '$as$own'].join('\n\n');
     return own;
   }
 
@@ -299,10 +303,10 @@ List<Object?> _list(Object? o) => o is List ? o : const [];
 final _unseen = RegExp('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]');
 
 /// [value] on one line; null when there is nothing on it.
-String? _line(Object? value) {
+String? _line(Object? value, {int most = 400}) {
   if (value is! String) return null;
   final s = value.replaceAll(_unseen, '').replaceAll(RegExp(r'\s+'), ' ').trim();
-  return s.isEmpty ? null : (s.length > 400 ? '${s.substring(0, 400).trimRight()}…' : s);
+  return s.isEmpty ? null : (s.length > most ? '${s.substring(0, most).trimRight()}…' : s);
 }
 
 /// [value] in its paragraphs. A feed of whole articles has their beginnings.
