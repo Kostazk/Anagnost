@@ -366,7 +366,7 @@ class _Section extends StatelessWidget {
                         children: [
                           if (news > 0)
                             const Padding(padding: EdgeInsets.only(bottom: 5), child: TagChip('New', accent: true)),
-                          Text.rich(titleWithDashes(section.title, Skin.heading(context, size: 20))),
+                          Text.rich(titleWithDashes(section.title, Skin.heading(context, size: 22))),
                         ],
                       ),
                     ),
@@ -408,18 +408,16 @@ class _Section extends StatelessWidget {
                     else if (toAdd.length > 1)
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          style: _flush,
+                        child: OutlinedButton.icon(
+                          style: _outlined(context),
                           onPressed: () => screen._add(of, toAdd),
                           icon: const Icon(Icons.playlist_add_rounded, size: 20),
                           label: Text('Add all ${toAdd.length}'),
                         ),
                       ),
-                    for (final (i, p) in pieces.indexed) ...[
-                      if (i > 0) Divider(height: 1, thickness: 1, color: Skin.outlineOn(context)),
+                    for (final p in pieces)
                       _Piece(screen: screen, of: of, piece: p, fresh: news < pieces.length && fresh.contains(p.id)),
-                    ],
-                    const SizedBox(height: Gap.m),
+                    const SizedBox(height: Gap.l),
                   ],
                 ),
         ),
@@ -435,7 +433,21 @@ final _flush = TextButton.styleFrom(
   minimumSize: const Size(48, 44),
 );
 
-/// One thing to read: what it is, why it is here, and what can be done.
+/// A button for something to be done here, by its outline: a list has many,
+/// and filled ones would be all one saw of it.
+ButtonStyle _outlined(BuildContext context) {
+  final accent = Skin.accentInkOf(context);
+  return OutlinedButton.styleFrom(
+    foregroundColor: accent,
+    side: BorderSide(color: accent.withValues(alpha: 0.5)),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    minimumSize: const Size(48, 38),
+    textStyle: Skin.ui(size: 14.5, weight: FontWeight.w700),
+  );
+}
+
+/// One thing to read, on a card of its own: what it is, why it is here, and
+/// what can be done.
 class _Piece extends StatelessWidget {
   const _Piece({required this.screen, required this.of, required this.piece, required this.fresh});
 
@@ -462,8 +474,13 @@ class _Piece extends StatelessWidget {
       if (p.label case final label?) TagChip(label),
       if (p.optional) const TagChip('Optional'),
       if (p.paywalled ?? false) const TagChip('Paywalled'),
-      if (p.endorsed) const TagChip('Endorsed'),
     ];
+    // Who else says so: what it opens on ("Taught, on two courses"), and all
+    // of it, with where it is said, beside the rest of why.
+    final said = p.endorsed || p.endorsedBy != null ? p.endorsedBy ?? 'Endorsed elsewhere.' : null;
+    final words = p.why.isNotEmpty || said == null ? p.why : p.endorsedBy == null ? said : 'Endorsed: $said';
+    final brief = p.why.isEmpty ? null : said?.split(_clauseEnd).first;
+    final folds = brief != null && (brief.length + 1 < said!.length || p.evidence.isNotEmpty);
     final facts = [p.venue, p.published, if (p.minutes case final m?) '$m min'].nonNulls.join(' · ');
     final short = entry != null &&
         entry.site != null &&
@@ -471,98 +488,137 @@ class _Piece extends StatelessWidget {
         entry.video == null &&
         entry.wordCount < _few &&
         (p.minutes ?? 10) * 200 > entry.wordCount * 2;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Gap.m),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (chips.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Wrap(spacing: 5, runSpacing: 5, children: chips),
-            ),
-          Text(p.title, style: Skin.ui(size: 16.5, weight: FontWeight.w600, color: Skin.inkOn(context)).copyWith(height: 1.3)),
-          if (p.byline case final by?) Text(by, style: soft.copyWith(color: Skin.inkOn(context), height: 1.4)),
-          if (facts.isNotEmpty) Text(facts, style: soft.copyWith(height: 1.4)),
-          if (p.why.isNotEmpty || p.endorsedBy != null || p.evidence.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: FoldedText(
-                p.why.isEmpty ? _spoken(p) : p.why,
-                lines: 3,
-                style: Skin.ui(size: 14.5, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.45),
-                more: [
-                  if (p.why.isNotEmpty && p.endorsedBy != null)
-                    Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(_spoken(p), style: soft.copyWith(height: 1.45))),
-                  for (final e in p.evidence)
-                    _Go(label: e.title, onTap: () => unawaited(openOriginal(context, '${e.url}'))),
-                ],
-              ),
-            ),
-          if (short || shut || adding?.problem != null)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.s),
-              child: Text(
-                adding?.problem ??
-                    (shut
-                        ? '${p.site} lets only a browser in. Open the page here, then tap “Extract article”.'
-                        : 'Its page gave ${entry!.wordCount} words: perhaps only a summary of it.'),
-                style: soft.copyWith(color: shut && adding == null ? null : Skin.cautionOn(context), height: 1.4),
-              ),
-            ),
-          const SizedBox(height: Gap.xs),
-          Wrap(
-            spacing: Gap.l,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (entry != null)
-                TextButton.icon(
-                  style: _flush,
-                  onPressed: () => screen._show(entry),
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: Text(entry.finished ? 'Finished' : 'In your library'),
-                )
-              else if (adding != null && adding.problem == null)
-                TextButton.icon(
-                  style: _flush,
-                  onPressed: null,
-                  icon: adding.now
-                      ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.schedule_rounded, size: 18),
-                  label: Text(adding.now ? 'Adding…' : 'Waiting'),
-                )
-              else if (shut)
-                TextButton.icon(
-                  style: _flush,
-                  onPressed: () => screen._seen(of, p),
-                  icon: const Icon(Icons.web_rounded, size: 18),
-                  label: const Text('Open the page'),
-                )
-              else if (p.readable)
-                TextButton.icon(
-                  style: _flush,
-                  onPressed: () => screen._add(of, [p]),
-                  icon: Icon(adding == null ? Icons.add_rounded : Icons.refresh_rounded, size: 18),
-                  label: Text(adding == null ? 'Add' : 'Try again'),
-                ),
-              // Always there, and says where it goes: what an article is on
-              // the list for may be another's page about it.
-              _Go(
-                label: entry != null || shut || (p.readable && adding?.problem == null) ? p.site : 'Open ${p.site}',
-                strong: !p.readable || (!shut && adding?.problem != null),
-                onTap: () => unawaited(openOriginal(context, '${p.url}')),
-              ),
-            ],
+    final card = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (chips.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 7),
+            child: Wrap(spacing: 5, runSpacing: 5, children: chips),
           ),
-        ],
+        Text.rich(titleWithDashes(p.title, Skin.title(context, size: 19).copyWith(height: 1.18))),
+        const SizedBox(height: 5),
+        if (p.byline case final by?) Text(by, style: soft.copyWith(color: Skin.inkOn(context), height: 1.4)),
+        if (facts.isNotEmpty) Text(facts, style: soft.copyWith(height: 1.4)),
+        if (words.isNotEmpty || p.evidence.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: FoldedText(
+              words,
+              lines: 3,
+              style: Skin.ui(size: 14.5, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.45),
+              less: folds ? _Endorsed(brief) : null,
+              more: [
+                if (folds) _Endorsed(said, whole: true),
+                for (final e in p.evidence)
+                  _Go(label: e.title, onTap: () => unawaited(openOriginal(context, '${e.url}'))),
+              ],
+            ),
+          ),
+        if (brief != null && !folds) _Endorsed(brief),
+        if (short || shut || adding?.problem != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.s),
+            child: Text(
+              adding?.problem ??
+                  (shut
+                      ? '${p.site} lets only a browser in. Open the page here, then tap “Extract article”.'
+                      : 'Its page gave ${entry!.wordCount} words: perhaps only a summary of it.'),
+              style: soft.copyWith(color: shut && adding == null ? null : Skin.cautionOn(context), height: 1.4),
+            ),
+          ),
+        const SizedBox(height: Gap.s),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: Gap.l,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (entry != null)
+              TextButton.icon(
+                style: _flush,
+                onPressed: () => screen._show(entry),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(entry.finished ? 'Finished' : 'In your library'),
+              )
+            else if (adding != null && adding.problem == null)
+              TextButton.icon(
+                style: _flush,
+                onPressed: null,
+                icon: adding.now
+                    ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.schedule_rounded, size: 18),
+                label: Text(adding.now ? 'Adding…' : 'Waiting'),
+              )
+            else if (shut)
+              OutlinedButton.icon(
+                style: _outlined(context),
+                onPressed: () => screen._seen(of, p),
+                icon: const Icon(Icons.web_rounded, size: 18),
+                label: const Text('Open the page'),
+              )
+            else if (p.readable)
+              OutlinedButton.icon(
+                style: _outlined(context),
+                onPressed: () => screen._add(of, [p]),
+                icon: Icon(adding == null ? Icons.add_rounded : Icons.refresh_rounded, size: 18),
+                label: Text(adding == null ? 'Add' : 'Try again'),
+              ),
+            // Always there, and says where it goes: what an article is on
+            // the list for may be another's page about it.
+            _Go(
+              label: entry != null || shut || (p.readable && adding?.problem == null) ? p.site : 'Open ${p.site}',
+              strong: !p.readable || (!shut && adding?.problem != null),
+              onTap: () => unawaited(openOriginal(context, '${p.url}')),
+            ),
+          ],
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: Skin.capsuleOn(context),
+        shape: Skin.cardShape(context, Radii.row),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: const EdgeInsets.fromLTRB(Gap.l, 14, Gap.l, 9), child: card),
       ),
     );
   }
 
-  static String _spoken(ReadingPiece p) => p.endorsedBy == null ? 'Endorsed elsewhere.' : 'Endorsed: ${p.endorsedBy}';
+  static final _clauseEnd = RegExp(r'(?<=\p{L}{3})[.;:](?=\s|$)', unicode: true);
 }
 
-/// A page that opens in the browser.
+/// Who else says that a piece is worth reading.
+class _Endorsed extends StatelessWidget {
+  const _Endorsed(this.said, {this.whole = false});
+
+  final String said;
+  final bool whole;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: Gap.s),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(Icons.workspace_premium_outlined,
+                  size: 17, color: Skin.accentInkOf(context), semanticLabel: 'Endorsed'),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(said,
+                  maxLines: whole ? null : 2,
+                  overflow: whole ? null : TextOverflow.ellipsis,
+                  style: Skin.ui(size: 13.5, weight: FontWeight.w500, color: Skin.inkOn(context)).copyWith(height: 1.4)),
+            ),
+          ],
+        ),
+      );
+}
+
+/// A page that opens in the browser. [strong]: that is what there is to do.
 class _Go extends StatelessWidget {
   const _Go({required this.label, required this.onTap, this.strong = false});
 
@@ -572,7 +628,18 @@ class _Go extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = strong ? Skin.accentInkOf(context) : Skin.inkSoftOn(context);
+    final color = Skin.inkSoftOn(context);
+    if (strong) {
+      return Tooltip(
+        message: 'Open in your browser',
+        child: OutlinedButton.icon(
+          style: _outlined(context),
+          onPressed: onTap,
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
     return Tooltip(
       message: 'Open in your browser',
       child: InkWell(
@@ -581,7 +648,7 @@ class _Go extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 1),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -589,7 +656,7 @@ class _Go extends StatelessWidget {
                   child: Text(label,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Skin.ui(size: strong ? 15 : 14, weight: strong ? FontWeight.w700 : FontWeight.w500, color: color)),
+                      style: Skin.ui(size: 13.5, weight: FontWeight.w500, color: color)),
                 ),
                 const SizedBox(width: 5),
                 Icon(Icons.open_in_new_rounded, size: 15, color: color),
@@ -602,14 +669,16 @@ class _Go extends StatelessWidget {
   }
 }
 
-/// The first [lines] of [text]; a tap shows the rest, and [more].
+/// The first [lines] of [text]; a tap shows the rest, and [more], for which
+/// [less] stands till then.
 class FoldedText extends StatefulWidget {
-  const FoldedText(this.text, {super.key, required this.lines, required this.style, this.more = const []});
+  const FoldedText(this.text, {super.key, required this.lines, required this.style, this.more = const [], this.less});
 
   final String text;
   final int lines;
   final TextStyle style;
   final List<Widget> more;
+  final Widget? less;
 
   @override
   State<FoldedText> createState() => _FoldedTextState();
@@ -620,21 +689,28 @@ class _FoldedTextState extends State<FoldedText> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: widget.style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: widget.lines,
-        )..layout(maxWidth: box.maxWidth);
-        final folds = painter.didExceedMaxLines || widget.more.isNotEmpty;
+        TextPainter lay(TextSpan span, int? lines) => TextPainter(
+              text: span,
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: lines,
+            )..layout(maxWidth: box.maxWidth);
+        final tap = Skin.ui(size: 14, weight: FontWeight.w700, color: Skin.accentInkOf(context));
+        final painter = lay(TextSpan(text: widget.text, style: widget.style), widget.lines);
+        final long = painter.didExceedMaxLines;
+        // What is shown ends in time to say, on its last line, that there is
+        // more.
+        var shown = widget.text;
+        if (long && !_open) {
+          final said = lay(TextSpan(text: '…  More', style: tap), 1);
+          final last = painter.computeLineMetrics().last;
+          final end = painter.getPositionForOffset(Offset(box.maxWidth - said.width - 4, last.baseline - 2)).offset;
+          said.dispose();
+          final words = shown.substring(0, end);
+          shown = '${words.substring(0, words.lastIndexOf(' ').clamp(0, end)).replaceAll(RegExp(r'[\s,;:–—-]+$'), '')}…';
+        }
         painter.dispose();
-        final words = Text(
-          widget.text,
-          style: widget.style,
-          maxLines: _open || !folds ? null : widget.lines,
-          overflow: _open || !folds ? null : TextOverflow.ellipsis,
-        );
-        if (!folds) return words;
+        if (!long && widget.more.isEmpty) return Text(widget.text, style: widget.style);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -642,14 +718,14 @@ class _FoldedTextState extends State<FoldedText> {
               borderRadius: BorderRadius.circular(Radii.chip),
               onTap: () => setState(() => _open = !_open),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  words,
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                    child: Text(_open ? 'Less' : 'More',
-                        style: Skin.ui(size: 14, weight: FontWeight.w600, color: Skin.accentInkOf(context))),
-                  ),
+                  Text.rich(TextSpan(
+                    text: shown,
+                    style: widget.style,
+                    children: [if (shown.isNotEmpty) const TextSpan(text: ' '), TextSpan(text: _open ? 'Less' : 'More', style: tap)],
+                  )),
+                  if (widget.less case final less? when !_open) less,
                 ],
               ),
             ),
