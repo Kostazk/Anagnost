@@ -81,10 +81,15 @@ class ArticleTranslations extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The notification's line and its bar.
+  void _tell(String id) => LongJobs.instance.update(_keepKey, text: phaseOf(id), done: _percent, total: 100);
+
   Future<void> _all(LibraryStore store) async {
     LongJobs.instance.begin(KeepAliveJob(
       key: _keepKey,
       kind: KeepAliveKind.translation,
+      text: 'Translating…',
+      total: 100,
       onStop: _stopAll,
       onHold: _stopAll,
     ));
@@ -94,6 +99,7 @@ class ArticleTranslations extends ChangeNotifier {
         final id = it.id;
         _active = id;
         _percent = 0;
+        _tell(id);
         notifyListeners();
         try {
           final entry = (await store.index(all: true)).entries.where((e) => e.id == id).firstOrNull;
@@ -149,7 +155,7 @@ class ArticleTranslations extends ChangeNotifier {
       if (!await Directory(store.bookDir(id)).exists()) return true;
       await store.keepTranslation(id, ArticleTranslation(from: from, to: to, said: said));
       _percent = (100 * sent / all).round().clamp(1, 99);
-      LongJobs.instance.update(_keepKey, text: phaseOf(id));
+      _tell(id);
       notifyListeners();
     }
     if (!wanted()) return false;

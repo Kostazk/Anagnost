@@ -27,6 +27,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   to the name. More than three writers are no longer cut to three. What follows a title on some
   pages (the proceedings it is in, who wrote it) goes when the page's own heading does without it.
   A page from a reading list that does not say who wrote it has the list's word for that.
+- **A summary's progress.** The notification's bar shows how far the summaries are, where it only
+  slid to and fro before. It is one bar for all the articles that wait, each by its length, with
+  which of them it is at ("2 of 5"), and it moves as the model reads and writes. The bar on an
+  article's own page does the same for that article. One the phone stopped goes on from where it
+  was, and a translation's notification has a bar that moves too.
 
 ## 1.0.0 (2026-12-26)
 

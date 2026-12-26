@@ -181,7 +181,10 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
           ],
           if (working) ...[
             const SizedBox(height: Gap.s),
-            const LinearProgressIndicator(),
+            ValueListenableBuilder(
+              valueListenable: _jobs.part,
+              builder: (_, part, __) => LinearProgressIndicator(value: part),
+            ),
             const SizedBox(height: Gap.s),
             Text(_jobs.phase, style: faint),
             quiet('Cancel', _jobs.cancel),

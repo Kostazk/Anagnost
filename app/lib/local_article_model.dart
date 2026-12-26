@@ -277,8 +277,67 @@ Future<T> withinAwake<T>(
 /// What the article jobs ask: a model on the phone, or a test's own.
 abstract interface class ArticleModelSession {
   Future<int> tokens(String text);
-  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema, {int most});
+
+  /// The model's answer, in the shape of [schema] and of [most] tokens at
+  /// most. [progress] is told how far it is, from 0 to 1.
+  Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema,
+      {int most, void Function(double part)? progress});
   Future<void> close();
+}
+
+/// A model's answer as it comes, an event at a time: first how much of what
+/// it was given it has read, then the words it writes.
+class ModelAnswer {
+  ModelAnswer({required this.most, this.progress});
+
+  final int most;
+  final void Function(double part)? progress;
+  final _said = StringBuffer();
+  String? _ended;
+  int _read = 0;
+  int _toRead = 0;
+  int _written = 0;
+
+  /// On a phone a word takes about this many times as long to write as to
+  /// read.
+  static const _writing = 5;
+
+  void hear(Map<String, dynamic> event) {
+    if (event['error'] case final Object error) {
+      throw StateError('Local inference failed (${error is Map ? error['message'] : error}).');
+    }
+    if (event['prompt_progress'] case {'processed': final num read, 'total': final num all}) {
+      _read = read.toInt();
+      _toRead = all.toInt();
+    }
+    for (final choice in event['choices'] as List? ?? const []) {
+      final now = choice as Map;
+      if ((now['delta'] as Map?)?['content'] case final String words when words.isNotEmpty) {
+        _said.write(words);
+        _written++;
+        _read = _toRead;
+      }
+      if (now['finish_reason'] case final String why) _ended = why;
+    }
+    progress?.call(part);
+  }
+
+  /// How far it is, from 0 to 1. How long the answer will be is not known:
+  /// most are half of what they may be, and the end is not said to be there
+  /// before it is.
+  double get part {
+    if (_ended != null) return 1;
+    final writing = _writing * most / 2;
+    final all = _toRead + writing;
+    return min(0.97, (_read + min(_writing * _written, writing)) / all);
+  }
+
+  Map<String, dynamic> whole() {
+    // Cut off: whoever was writing it is no longer there.
+    if (_ended == null) throw const LocalModelGone();
+    if (_ended != 'stop') throw StateError('The model did not finish its answer.');
+    return Map<String, dynamic>.from(jsonDecode('$_said') as Map);
+  }
 }
 
 /// One private, short-lived inference process. The API key protects its
@@ -388,12 +447,13 @@ class LocalArticleSession implements ArticleModelSession {
 
   Future<Map<String, dynamic>> _post(
     String route,
-    Map<String, Object?> data,
-  ) async {
+    Map<String, Object?> data, {
+    void Function(Map<String, dynamic> event)? heard,
+  }) async {
     if (_exited) throw const LocalModelGone();
     final (int, String) answer;
     try {
-      answer = await withinAwake(_send(route, data), const Duration(minutes: 10), halted: () => _halted);
+      answer = await withinAwake(_send(route, data, heard), const Duration(minutes: 10), halted: () => _halted);
     } on IOException {
       throw const LocalModelGone();
     } on TimeoutException {
@@ -406,13 +466,21 @@ class LocalArticleSession implements ArticleModelSession {
     return Map<String, dynamic>.from(jsonDecode(text) as Map);
   }
 
-  Future<(int, String)> _send(String route, Map<String, Object?> data) async {
+  Future<(int, String)> _send(String route, Map<String, Object?> data, void Function(Map<String, dynamic>)? heard) async {
     final request = await _client.postUrl(_endpoint.resolve(route));
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_key');
     request.headers.contentType = ContentType.json;
     request.write(jsonEncode(data));
     final response = await request.close();
-    return (response.statusCode, await response.transform(utf8.decoder).join());
+    final said = response.transform(utf8.decoder);
+    if (heard == null || response.statusCode != HttpStatus.ok) return (response.statusCode, await said.join());
+    // Told as it goes: an event a line, and an empty line between.
+    await for (final line in said.transform(const LineSplitter())) {
+      if (!line.startsWith('data:')) continue;
+      final event = line.substring(5).trim();
+      if (event != '[DONE]') heard(Map<String, dynamic>.from(jsonDecode(event) as Map));
+    }
+    return (response.statusCode, '{}');
   }
 
   @override
@@ -427,8 +495,10 @@ class LocalArticleSession implements ArticleModelSession {
     String body,
     Map<String, Object?> schema, {
     int most = 384,
+    void Function(double part)? progress,
   }) async {
-    final response = await _post('/v1/chat/completions', {
+    final answer = ModelAnswer(most: most, progress: progress);
+    await _post('/v1/chat/completions', {
       'messages': [
         {'role': 'system', 'content': system},
         {'role': 'user', 'content': body},
@@ -436,20 +506,14 @@ class LocalArticleSession implements ArticleModelSession {
       'max_tokens': most,
       'temperature': 0,
       'seed': 42,
-      'stream': false,
+      'stream': true,
+      'return_progress': true,
       'cache_prompt': false,
       'chat_template_kwargs': {'enable_thinking': false},
       'reasoning_effort': 'none',
       'response_format': {'type': 'json_schema', 'schema': schema},
-    });
-    final choice = (response['choices'] as List).single as Map;
-    if (choice['finish_reason'] != 'stop') {
-      throw StateError('The model did not finish its answer.');
-    }
-    final message = choice['message'] as Map;
-    return Map<String, dynamic>.from(
-      jsonDecode(message['content'] as String) as Map,
-    );
+    }, heard: answer.hear);
+    return answer.whole();
   }
 
   @override
