@@ -84,6 +84,8 @@ updates.json            web novels' new-chapter checks and their results; chapte
                         leaves for the app
 downloads.json          the chapter download queue, so it carries on after a restart
 article-queue.json      the articles waiting for a summary, and how often each was begun
+article-summaries.json  of the last 30 summaries that came by themselves, how long the article was
+                        and whether it was cancelled
 article-pictures.json   the articles with no picture whose page was asked again for one
 keep_alive.json         2.3.0: the long jobs a run left going (downloads, memory builds) to
                         pick up on the next start, and whether the battery hint was given

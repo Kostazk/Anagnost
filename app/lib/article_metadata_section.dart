@@ -187,10 +187,11 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
             ),
             const SizedBox(height: Gap.s),
             Text(_jobs.phase, style: faint),
-            quiet('Cancel', _jobs.cancel),
+            quiet('Cancel', _leaveOut),
           ] else if (waiting) ...[
             const SizedBox(height: Gap.xs),
             Text('Waiting for its turn.', style: faint),
+            quiet('Cancel', _leaveOut),
           ] else if (!written && _initialised && (wanted || problem != null))
             _writer.ready
                 ? quiet('Summarise', _generate)
@@ -206,4 +207,5 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
   }
 
   void _generate() => unawaited(_jobs.summarise(widget.store, widget.entry));
+  void _leaveOut() => unawaited(_jobs.leaveOut(widget.store, widget.entry.id));
 }
