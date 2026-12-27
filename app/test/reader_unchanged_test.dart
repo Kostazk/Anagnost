@@ -1984,6 +1984,60 @@ void main() {
       expect(lastOn('keepScreenOn'), isFalse);
     });
 
+    testWidgets('back in a new window, it is told again what the page asked of the last one', (tester) async {
+      ListeningPrefs.memory
+        ..keepScreenOn = true
+        ..fullScreen = true
+        ..pages = true
+        ..pageTurn = 'none'
+        ..volumeKeys = true;
+      await open(tester, numbered());
+      ListeningPrefs.memory.save();
+      await tester.pumpAndSettle();
+      const asked = ['keepScreenOn', 'readerFullScreen', 'volumeKeysTurnPages'];
+      for (final what in asked) {
+        expect(lastOn(what), isTrue, reason: what);
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      _calls.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      for (final what in asked) {
+        expect(lastOn(what), isTrue, reason: '$what, again');
+      }
+      await finish(tester);
+      for (final what in asked) {
+        expect(lastOn(what), isFalse, reason: '$what, closed');
+      }
+    });
+
+    testWidgets('an article opened from another keeps the screen on as the first one goes', (tester) async {
+      final nav = await shelf(tester);
+      // With a library, as in the app: each page reads the settings itself.
+      final store = LibraryStore(_tmp);
+      Future<void> read(ReadingLayout layout) async {
+        nav.popUntil((r) => r.isFirst);
+        unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => ReaderScreen(layout: layout, store: store))));
+        await tester.pumpAndSettle();
+      }
+
+      await read(numbered());
+      ListeningPrefs.memory
+        ..keepScreenOn = true
+        ..fullScreen = true
+        ..save();
+      await tester.pumpAndSettle();
+      await read(numbered(paragraphs: 4));
+      expect(find.byType(ReaderScreen), findsOneWidget, reason: 'the first one has gone');
+      expect(lastOn('keepScreenOn'), isTrue);
+      expect(lastOn('readerFullScreen'), isTrue);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(lastOn('keepScreenOn'), isFalse);
+      expect(lastOn('readerFullScreen'), isFalse);
+      await finish(tester);
+    });
+
     testWidgets('the place is saved when the app goes to the background', (tester) async {
       final store = LibraryStore(_tmp);
       final layout = numbered();

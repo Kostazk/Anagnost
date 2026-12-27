@@ -535,6 +535,30 @@ class ReaderScreen extends StatefulWidget {
   State<ReaderScreen> createState() => _ReaderScreenState();
 }
 
+/// Something pages ask of the app's window while they are open: the screen
+/// kept on, full screen, the volume keys. There is one window for them all,
+/// and an article opened from another (a widget, the notification) is there
+/// before the last one's page has gone. So it is given back when no open page
+/// asks for it any more: the page that went took it from the one that came.
+class _WindowWish {
+  _WindowWish(this._tell);
+
+  final Future<void> Function(bool on) _tell;
+  final _pages = <Object>{};
+
+  /// [page] asks for it, or no longer does.
+  void set(Object page, bool on) {
+    final before = _pages.isNotEmpty;
+    on ? _pages.add(page) : _pages.remove(page);
+    if (_pages.isNotEmpty != before) unawaited(_tell(!before));
+  }
+
+  /// The window may be a new one: tell it again what [page] asked.
+  void again(Object page) {
+    if (_pages.contains(page)) unawaited(_tell(true));
+  }
+}
+
 class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver implements ReaderView {
   /// The chapters shown: the reading's, which grow with a web novel's
   /// window of them (see [ReaderScreen.layouts]).
@@ -1136,16 +1160,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (mounted && !identical(before, _prefs.castByBook[_book.id])) _reader.settingsChanged(restart: true);
   }
 
-  bool _screenOn = false;
+  /// What pages ask of the app's window while they are open.
+  static final _screenOn = _WindowWish(_svc.keepScreenOn);
+  static final _windowFull = _WindowWish(_svc.readerFullScreen);
+  static final _windowKeys = _WindowWish(_svc.volumeKeysTurnPages);
 
   /// A pronunciation was fixed: say the current sentence again with it.
   void _onRules() => _reader.settingsChanged(restart: true);
 
-  void _applyScreenOn() {
-    if (_prefs.keepScreenOn == _screenOn) return;
-    _screenOn = _prefs.keepScreenOn;
-    unawaited(_svc.keepScreenOn(_screenOn));
-  }
+  void _applyScreenOn() => _screenOn.set(this, _prefs.keepScreenOn);
 
   /// The window's brightness as the page's light asks: sent as a slider
   /// moves (every 50 ms at most, its newest last), and the phone's own again
@@ -1272,7 +1295,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final full = _prefs.fullScreen;
     if (full != _fullScreen) {
       _fullScreen = full;
-      unawaited(_svc.readerFullScreen(full));
+      _windowFull.set(this, full);
       if (full) {
         _scrollBars.value = false;
         _chrome.value = false;
@@ -1284,7 +1307,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final keys = _prefs.volumeKeys && (_inPages || _pdfBook) && !_player.isPlaying;
     if (keys != _volumeKeys) {
       _volumeKeys = keys;
-      unawaited(_svc.volumeKeysTurnPages(keys));
+      _windowKeys.set(this, keys);
     }
   }
 
@@ -1352,12 +1375,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     _light.removeListener(_applyLight);
     _light.dispose();
-    if (_fullScreen) unawaited(_svc.readerFullScreen(false));
-    if (_volumeKeys) unawaited(_svc.volumeKeysTurnPages(false));
+    for (final wish in [_screenOn, _windowFull, _windowKeys]) {
+      wish.set(this, false);
+    }
     WidgetsBinding.instance.removeObserver(this);
     ListeningPrefs.revision.removeListener(_onPrefs);
     ReadingRules.instance.changes.removeListener(_onRules);
-    if (_screenOn) unawaited(_svc.keepScreenOn(false));
     _catalog.removeListener(_onCatalog);
     _player.word.removeListener(_onWord);
     _cursor.removeListener(_chapterEnd);
@@ -1395,10 +1418,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _autoHalt();
       return;
     }
-    // Back in front, perhaps in a window of its own (TomeVoice closed and
-    // opened again while the book read on): the page's brightness again.
+    // Back in front, perhaps in a new window (the app closed and opened
+    // again while the book read on, or an article was being summarised),
+    // which knows nothing of what the page asked of the last one.
     if (identical(_windowHolder, this)) unawaited(_svc.screenBrightness(_window));
-    if (_fullScreen) unawaited(_svc.readerFullScreen(true));
+    for (final wish in [_screenOn, _windowFull, _windowKeys]) {
+      wish.again(this);
+    }
     // Back in front: the phone's bars a system sheet brought go again in a
     // moment. Insets still changed after that are followed.
     _backTimer = Timer(const Duration(milliseconds: 600), () {
