@@ -2811,7 +2811,8 @@ class _TopicRow extends StatelessWidget {
                     if (starred) ...[
                       Icon(
                         Icons.star_rounded,
-                        size: 15,
+                        // With its name, where the text is large.
+                        size: MediaQuery.textScalerOf(context).scale(15),
                         color: on ? Skin.onAccentOf(context) : Skin.accentInkOf(context),
                       ),
                       const SizedBox(width: 4),

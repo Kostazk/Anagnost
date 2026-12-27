@@ -67,6 +67,7 @@ class ListenController {
     this.characters,
     this.onCharacters,
     this.onLook,
+    this.foot,
   });
 
   final ListeningPrefs prefs;
@@ -87,6 +88,10 @@ class ListenController {
   /// The Read tab is open over the page (true), or no longer (false): what
   /// is being read is kept in the part that still shows.
   final ValueChanged<bool>? onLook;
+
+  /// How much of the page's foot its player covers now: tall when it is
+  /// opened up, a bar when it is not, nothing when it is out of sight.
+  final double Function()? foot;
 
   /// Settings changed. [restart] is true when the change should be audible
   /// now (voice, speed, style), false while a slider is still being dragged.
@@ -434,7 +439,8 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
         ),
         if (_held case final held?)
           Positioned(
-            bottom: Gap.xxl,
+            // Over the player, which is in sight again, not on it.
+            bottom: (widget.controller.foot?.call() ?? 0) + MediaQuery.viewPaddingOf(context).bottom + Gap.l,
             child: IgnorePointer(
               child: Material(
                 key: const Key('look-held'),
@@ -1020,7 +1026,6 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
             widget.controller.onChanged(restart: false);
           },
         ),
-        const SizedBox(height: Gap.s),
         LookScope(
           prefs: _prefs,
           language: widget.controller.language,
@@ -1029,6 +1034,15 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
             widget.controller.onChanged(restart: false);
           },
         ),
+        const SizedBox(height: Gap.m),
+        // The page's colours are chosen by eye too: with it in sight, and not
+        // under the layout and all it opens.
+        const SectionTitle('Page'),
+        const SizedBox(height: Gap.m),
+        _PageTones.of(_prefs, widget.controller.language, () {
+          setState(() {});
+          widget.controller.onChanged(restart: false);
+        }),
         const SizedBox(height: Gap.xl),
         if (widget.controller.light case final light?) ..._light(context, light),
         ReadingControls(
@@ -1373,8 +1387,8 @@ class ReadingControls extends StatelessWidget {
   final Widget? realPages;
   final bool showTheme;
 
-  /// Size, font, weight, line spacing and margins: not here in the reader's
-  /// sheet, which has them on its own lines (LookRows).
+  /// Size, font, weight, line spacing, margins and the page's colours: not
+  /// here in the reader's sheet, which has them first (LookRows).
   final bool showLook;
 
   /// Under the layout's choice, where a book's page is open: its auto-scroll.
@@ -1459,18 +1473,11 @@ class ReadingControls extends StatelessWidget {
           ),
           if (afterLayout case final after?) after,
           const SizedBox(height: Gap.xl),
-          const SectionTitle('Page'),
-          const SizedBox(height: Gap.m),
-          _PageTones(
-            selected: openTone(prefs.pageTone),
-            font: type.bookFont,
-            onPick: (t) async {
-              if (premiumTone(t) && !await premiumGate(context, PremiumFeature.pageTones)) return;
-              _apply(() => prefs.pageTone = t.id);
-            },
-          ),
-          const SizedBox(height: Gap.xl),
           if (showLook) ...[
+            const SectionTitle('Page'),
+            const SizedBox(height: Gap.m),
+            _PageTones.of(prefs, language, onChanged),
+            const SizedBox(height: Gap.xl),
             const SectionTitle('Text size'),
             const SizedBox(height: Gap.m),
             StepperControl(
@@ -1511,6 +1518,8 @@ class ReadingControls extends StatelessWidget {
             ),
             const SizedBox(height: Gap.xs),
           ],
+          // Away from the fonts it is one of, it says what it is.
+          if (!showLook && prefs.ownFont != null) const SectionTitle('Your own font'),
           OwnFontRow(prefs: prefs, language: language, onChanged: onChanged),
           if (showLook) ...[
             const SizedBox(height: Gap.xl),
@@ -1643,6 +1652,20 @@ class ReadingControls extends StatelessWidget {
 /// ink, the chosen one ringed.
 class _PageTones extends StatelessWidget {
   const _PageTones({required this.selected, required this.font, required this.onPick});
+
+  /// Those of [prefs], kept as they are picked.
+  static Widget of(ListeningPrefs prefs, String language, VoidCallback onChanged) => Builder(
+        builder: (context) => _PageTones(
+          selected: openTone(prefs.pageTone),
+          font: prefs.typeFor(language).bookFont,
+          onPick: (t) async {
+            if (premiumTone(t) && !await premiumGate(context, PremiumFeature.pageTones)) return;
+            prefs.pageTone = t.id;
+            prefs.save();
+            onChanged();
+          },
+        ),
+      );
 
   final PageTone selected;
   final BookFont font;

@@ -1516,6 +1516,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         characters: _people.isEmpty ? null : _peopleNote,
         onCharacters: _people.isEmpty ? null : _openPeople,
         onLook: _lookChanged,
+        foot: () => _footBarHeight.value,
       );
 
   /// The Read settings are open over the lower part of the page.

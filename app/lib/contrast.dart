@@ -123,7 +123,10 @@ Map<String, List<Color>> surfacesOf(Palette p, Brightness b) {
     'a capsule': [for (final g in ground) Color.alphaBlend(capsule, g)],
     'a chosen row': [for (final g in ground) Color.alphaBlend(p.accent.withValues(alpha: 0.14), g)],
     'a sheet': [sheet],
-    'a choice on a sheet': [Color.alphaBlend(Skin.raisedFor(b), sheet)],
+    'a choice on a sheet': [
+      Color.alphaBlend(Skin.raisedFor(b), sheet),
+      Color.alphaBlend(Skin.trackFor(p, b), sheet),
+    ],
     'a choice chosen on a sheet': [Color.alphaBlend(p.accent.withValues(alpha: 0.14), sheet)],
   };
 }

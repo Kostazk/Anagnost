@@ -469,6 +469,14 @@ class ListeningPrefs implements PageType {
   /// How a page in [language] is set: read and changed through this.
   PageType typeFor(String? language) => isGreekLanguage(language) ? greek : this;
 
+  /// Whether Greek is read here, as far as what has been set tells: a voice,
+  /// a speed or a page of its own.
+  bool get readsGreek =>
+      voiceByLanguage.keys.any(isGreekLanguage) ||
+      speedByLanguage.keys.any(isGreekLanguage) ||
+      quickSpeedByLanguage.keys.any(isGreekLanguage) ||
+      !greek.sameAs(defaultType);
+
   /// What Restore defaults goes back to, on the screen in use.
   OwnType get defaultType => OwnType(cover: screen == ScreenKind.small && looks.isNotEmpty);
 
