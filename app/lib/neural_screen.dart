@@ -1017,7 +1017,7 @@ bool voiceMatches(NeuralVoice v, String query) {
     v.id,
     v.language,
     languageName(v.language),
-    if (region.isNotEmpty) ...[region, regionLabel(region), ...?_accents[region]],
+    if (region.isNotEmpty) ...[region, regionLabel(region), ...accentWords(region)],
     v.gender,
     if (v.gender == 'female') 'woman',
     if (v.gender == 'male') 'man',
@@ -1030,7 +1030,10 @@ bool voiceMatches(NeuralVoice v, String query) {
   return words.every((w) => w == 'male' || w == 'man' ? whole.contains(w) : about.contains(w));
 }
 
-/// How people name an accent, where its country's name does not say it.
+/// How people name the accent of [region] ("US"), where its country's name
+/// does not say it.
+List<String> accentWords(String region) => _accents[region] ?? const [];
+
 const _accents = {
   'GB': ['british', 'english', 'united kingdom', 'england', 'scottish', 'welsh'],
   'US': ['american', 'usa', 'united states'],

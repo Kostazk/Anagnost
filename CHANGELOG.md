@@ -32,7 +32,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   back at the start of a sentence once it can. A request that stalls is given up after a few seconds.
 - **Keep for offline.** In an article's menu, when it is read in one of those voices: the rest of it is
   fetched, from where you are, to hear without a connection. Nothing is ever fetched whole unless you
-  ask.
+  ask. Cut off half way, it says what it waits for, and goes on by itself if that is not long.
+- **Voices on your own key are found by typing.** The box over the list of voices looked only through
+  the phone's own. It now finds Google's two thousand and the rest: "wavenet d us" is one of them.
 - **What those voices say is kept compressed.** It comes compressed too, so it takes about a twelfth
   of the data and of the space it did. It goes when you finish the article or the book. What was kept
   before, uncompressed, is cleared, so a sentence of it heard again is asked for once more.

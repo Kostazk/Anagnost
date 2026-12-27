@@ -228,6 +228,22 @@ void main() {
     expect(s, contains('A sentence being made when the speed changed was kept and played at the new speed once'));
   });
 
+  test("an online voice's half sentences are no sign of falling behind, and its giving way is told apart", () {
+    final t = DateTime(2026, 12, 27, 17);
+    const online = 'cloud:google:en-US-Wavenet-D';
+    VoiceEvent e(String kind, Map<String, Object?> f) => VoiceEvent(t, kind, f);
+    final s = voiceLogSummary([
+      // Kept in two from an earlier skip, with plenty queued.
+      e('made', {'chars': 90, 'script': 'Latin', 'ms': 20, 'speechMs': 6000, 'speed': 1.3, 'voice': online, 'pieces': 2, 'aheadMs': 49300}),
+      e('fallback', {'from': online, 'to': 'neural:x', 'why': 'no line'}),
+      e('voice back', {'voice': online, 'tries': 2}),
+      e('fallback', {'from': 'neural:x', 'to': '', 'why': 'no memory'}),
+    ]).join('\n');
+    expect(s, isNot(contains('a clause at a time')));
+    expect(s, contains('An online voice gave way to one on this phone once, and came back once.'));
+    expect(s, contains("A natural voice gave way to the phone's once."));
+  });
+
   test('speeds are shown as the reader set them', () {
     final x = String.fromCharCode(0xD7);
     expect(speedLabel(1), '1$x');

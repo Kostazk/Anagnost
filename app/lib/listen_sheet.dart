@@ -1961,6 +1961,65 @@ Future<void> showVoicePicker(BuildContext context, ListenController controller) 
       builder: (_) => carryTint(context, _VoicePicker(controller: controller)),
     );
 
+/// A voice on the reader's own key, as a list shows it.
+typedef KeyVoice = ({
+  String service,
+
+  /// What the preferences know it by.
+  String voiceName,
+  String title,
+  String note,
+
+  /// "en-US", "en", or nothing where the service does not say.
+  String language,
+});
+
+/// The voices on the reader's keys that [query] asks for, those that speak
+/// [language] first: every word of it found in the voice's name, its
+/// language, its country (or its accent, "american"), what is said of it, or
+/// the service's name.
+///
+/// Where some have every word of it whole, only those: "wavenet d us" is one
+/// voice of Google's two thousand, though most have a "d" in them somewhere,
+/// and "male" is not "female".
+List<KeyVoice> findKeyVoices(String query, {required String language}) {
+  final apart = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+  final words = query.toLowerCase().split(apart).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return const [];
+  final eleven = ElevenLabs.instance;
+  final cloud = CloudVoices.instance;
+  final all = <KeyVoice>[
+    if (eleven.hasKey)
+      for (final v in eleven.voices)
+        (service: 'ElevenLabs', voiceName: v.voiceName, title: v.name, note: v.description, language: v.language),
+    for (final s in CloudService.values)
+      for (final v in cloud.voicesOf(s))
+        (service: s.label, voiceName: v.voiceName, title: v.name, note: v.note, language: v.language),
+  ];
+  final whole = <KeyVoice>[];
+  final part = <KeyVoice>[];
+  for (final v in all) {
+    final [spoken, ...more] = v.language.split('-');
+    final region = more.isEmpty ? '' : more.last.toUpperCase();
+    final about = [
+      v.title,
+      // Not its price: "a million" would answer to "a".
+      v.note.split(r'$').first,
+      v.language,
+      if (spoken.isNotEmpty) languageName(spoken.toLowerCase()),
+      if (region.isNotEmpty) ...[regionLabel(region), ...accentWords(region)],
+      v.service,
+      'online network internet',
+    ].join(' ').toLowerCase();
+    if (!words.every(about.contains)) continue;
+    part.add(v);
+    if (about.split(apart).toSet().containsAll(words)) whole.add(v);
+  }
+  final found = whole.isEmpty ? part : whole;
+  bool speaks(KeyVoice v) => v.language.split('-').first.toLowerCase() == language.toLowerCase();
+  return [...found.where(speaks), ...found.where((v) => !speaks(v))];
+}
+
 class _VoicePicker extends StatefulWidget {
   const _VoicePicker({required this.controller});
 
@@ -2118,6 +2177,7 @@ class _VoicePickerState extends State<_VoicePicker> {
         }
       }
     }
+    final onKeys = finding ? findKeyVoices(_query, language: widget.controller.language) : const <KeyVoice>[];
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
       child: Column(
@@ -2167,7 +2227,7 @@ class _VoicePickerState extends State<_VoicePicker> {
             child: FadeIn(
               trigger: '${_catalog.loaded}/$_language/$finding',
               child: finding
-                  ? _found(context, found, selected)
+                  ? _found(context, found, onKeys, selected)
                   : !_catalog.loaded || voices.isEmpty
                       // The book's own narration is offered all the same:
                       // with no voice of its language on the phone, it was
@@ -2252,9 +2312,14 @@ class _VoicePickerState extends State<_VoicePicker> {
     );
   }
 
-  /// The voices found, by language; a word that finds nothing says so.
-  Widget _found(BuildContext context, Map<String, List<VoiceInfo>> found, String? selected) {
-    if (found.isEmpty) {
+  /// This many of a service's voices are shown found; a word more narrows
+  /// them down.
+  static const _mostFound = 40;
+
+  /// The voices found: the phone's by language, then those on the reader's
+  /// keys ([onKeys]) by service; a word that finds nothing says so.
+  Widget _found(BuildContext context, Map<String, List<VoiceInfo>> found, List<KeyVoice> onKeys, String? selected) {
+    if (found.isEmpty && onKeys.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(Gap.xl),
         child: Text(
@@ -2265,13 +2330,38 @@ class _VoicePickerState extends State<_VoicePicker> {
         ),
       );
     }
+    final byService = <String, List<KeyVoice>>{};
+    for (final v in onKeys) {
+      byService.putIfAbsent(v.service, () => []).add(v);
+    }
+    // Few: open to pick from. So are one service's, where nothing else is found.
+    final few = found.values.fold(onKeys.length, (n, voices) => n + voices.length) <= 8;
+    final open = few || (found.isEmpty && byService.length == 1);
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.only(bottom: Gap.xl),
       children: [
         ..._voiceGroups(context,
             {for (final group in found.entries) group.key.toUpperCase(): group.value},
-            'search', selected, initiallyOpen: found.values.fold(0, (n, voices) => n + voices.length) <= 8),
+            'search', selected, initiallyOpen: few),
+        for (final MapEntry(key: service, value: voices) in byService.entries) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+            child: _groupHeader('search', service, voices.length, initiallyOpen: open),
+          ),
+          if (_openGroups['search/$service'] ?? open) ...[
+            for (final v in voices.take(_mostFound))
+              _keyVoiceRow(context, v.voiceName, v.title,
+                  [if (v.language.isNotEmpty) v.language, if (v.note.isNotEmpty) v.note].join(' · '),
+                  selected: v.voiceName == selected),
+            if (voices.length > _mostFound)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.s),
+                child: Text('And ${voices.length - _mostFound} more. Add a language or a country to find yours.',
+                    style: Skin.label(context, size: 13)),
+              ),
+          ],
+        ],
       ],
     );
   }
