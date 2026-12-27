@@ -27,6 +27,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **Two small things put right.** The box before an article is saved no longer warns that a site says
   it has seven words when more were found, nor doubts a short piece that is all there. A date in one
   line with the writer's name no longer sticks to the name.
+- **The anthology is easier to find.** Over what is finished, it was one more topic among the tags.
+  It now has its star and a colour of its own, and stands a little apart from them.
 
 ## 1.1.0 (2026-12-27)
 
