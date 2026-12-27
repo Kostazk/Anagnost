@@ -220,6 +220,27 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('leave the page where it is, however often it is set', (tester) async {
+      await open(tester, short());
+      // A little way down, with the first of its text still on the screen: it
+      // went down by the room over it each time. (At the very top the list
+      // goes no lower.)
+      final line = find.textContaining('Alpha line 0 ends', findRichText: true).first;
+      final top = tester.getTopLeft(line).dy;
+      await tester.drag(find.byType(ScrollablePositionedList), const Offset(0, -90));
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(line).dy;
+      expect(before, lessThan(top - 40));
+      final prefs = ListeningPrefs.memory;
+      for (final weight in [500, 400, 500, 400]) {
+        prefs.textWeight = weight;
+        prefs.save();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getTopLeft(line).dy, closeTo(before, 1.5));
+      await finish(tester);
+    });
+
     testWidgets('bring what is being read up from behind them', (tester) async {
       await open(tester, short());
       // Nothing settles while a voice reads.

@@ -1218,6 +1218,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       Object.hash(p.textSize, p.bookFont, p.lineHeight, p.margin, p.justify, p.indent, p.letterSpacing, p.textWeight,
           _prefs.ownFont, p.lineWidth);
 
+  /// The room over the scrolling text, of the list's own.
+  double get _listTop => _prefs.fullScreen ? 6 : 16;
+
   /// Text reflowing for a new size, font or spacing: the paragraph at the
   /// top of the screen stays where it is. (The list keeps an item of its
   /// own choosing in place, and the text slid away under the reader.)
@@ -1235,7 +1238,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       if (_listening && !_detached.value) {
         _reveal(_cursor.value);
       } else {
-        _scroll.jumpTo(index: at.index, alignment: at.itemLeadingEdge);
+        // The list sets its first item lower than it is told, by its padding:
+        // left in, every change moved the page down by as much.
+        final low = at.index == 0 && _viewport > 0 ? _listTop / _viewport : 0.0;
+        _scroll.jumpTo(index: at.index, alignment: at.itemLeadingEdge - low);
       }
     });
   }
@@ -3987,7 +3993,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             // The room under the bars is the first and last items' own
             // (see _itemAt): given to the list as padding, it moved the
             // text by as much when a scroll was stopped.
-            padding: EdgeInsets.fromLTRB(side, _prefs.fullScreen ? 6 : 16, side, 120),
+            padding: EdgeInsets.fromLTRB(side, _listTop, side, 120),
             itemBuilder: _itemAt,
           ),
         ),

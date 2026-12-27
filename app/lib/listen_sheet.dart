@@ -1404,6 +1404,8 @@ class ReadingControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context).width;
     final type = prefs.typeFor(language);
+    final page = PageStyle.pageWidth(context, prefs);
+    final wide = PageStyle.widthCounts(context, type, page, language: language);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1549,8 +1551,9 @@ class ReadingControls extends StatelessWidget {
               onChanged: (v) => _apply(() => type.lineHeight = v),
             ),
           ],
-          // On a narrow page the margins alone say how long a line is.
-          if (PageStyle.widthCounts(context, type, screen, language: language)) ...[
+          // On a narrow page the margins alone say how long a line is, and on
+          // a wide one its width may leave them nothing to do.
+          if (showLook && wide) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Line width'),
             const SizedBox(height: Gap.m),
@@ -1560,7 +1563,7 @@ class ReadingControls extends StatelessWidget {
               onChanged: (v) => _apply(() => type.lineWidth = v),
             ),
           ],
-          if (showLook) ...[
+          if (showLook && (!wide || PageStyle.marginCounts(context, type, page, language: language))) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Margins'),
             const SizedBox(height: Gap.m),
