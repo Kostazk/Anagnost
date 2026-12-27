@@ -238,7 +238,10 @@ class PagedController {
   /// Show the page with sentence [unit]. With [at] (the offset of the word
   /// being read in the sentence), the page that word is on: the voice is
   /// followed word by word, and the page turns as it reads onto the next.
-  void showUnit(int unit, {bool animate = true, int? at}) => _state?._showUnit(unit, animate: animate, at: at);
+  /// With [opening], the first words of a chapter are shown from its first
+  /// page, its title and pictures there, wherever the words begin.
+  void showUnit(int unit, {bool animate = true, int? at, bool opening = false}) =>
+      _state?._showUnit(unit, animate: animate, at: at, opening: opening);
 
   /// A page on (1) or back (-1), as by the reader's hand.
   void turn(int delta) => _state?._turn(delta);
@@ -738,7 +741,9 @@ class _PagedBookState extends State<PagedBook> {
         // With its caption, where one page holds the two.
         final all = inTop + h + inFoot;
         final both = all + _captionUnder(i, to, apart?.gap ?? 0);
-        if (y + over() + (both <= height ? both : all) > height && pieces.isNotEmpty) close();
+        // (Made to fill what the headings over it leave, it is not turned
+        // away for the last of a sum's decimals.)
+        if (y + over() + (both <= height ? both : all) > height + 0.5 && pieces.isNotEmpty) close();
         place(_Piece(_Kind.picture, i, 0, h, over: over(), inTop: inTop, inFoot: inFoot, gapAfter: apart?.gap ?? 0),
             unit: item.firstUnit < _l.units.length ? item.firstUnit : -1);
         continue;
@@ -904,6 +909,9 @@ class _PagedBookState extends State<PagedBook> {
   int _itemsIn(int c) => (_pagesOf(c).length + _per - 1) ~/ _per;
   int _itemOf(int c, int unit) => _pageOfUnit(_pagesOf(c), unit) ~/ _per;
 
+  /// The same, where a chapter's first words are looked for at its opening.
+  int _openingOf(int c, int unit) => unit == _l.chapterFirstUnit[c] ? 0 : _itemOf(c, unit);
+
   /// Items laid out in a row: the last of the chapter before, this
   /// chapter's, and the first of the next (or the way on). Turning onto
   /// either edge moves to that chapter once the page comes to rest.
@@ -937,7 +945,7 @@ class _PagedBookState extends State<PagedBook> {
     });
   }
 
-  void _showUnit(int unit, {bool animate = true, int? at}) {
+  void _showUnit(int unit, {bool animate = true, int? at, bool opening = false}) {
     // Not laid out yet; or past these chapters (a web novel's next ones,
     // joined on to the reading before these pages are built with them,
     // with the screen off): shown once they are.
@@ -951,13 +959,20 @@ class _PagedBookState extends State<PagedBook> {
     // already at the row's end, as a hand would.
     final onward = at != null && c == _chapter + 1 && _followed(c, unit, at) == 0;
     if (c != _chapter && !onward) {
-      _moveTo(c, (c > 0 ? 1 : 0) + _itemOf(c, unit));
+      _moveTo(c, (c > 0 ? 1 : 0) + (opening ? _openingOf(c, unit) : _itemOf(c, unit)));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _settled(byHand: false);
       });
       return;
     }
-    final i = onward ? _before + _itemsIn(_chapter) : _before + (at == null ? _itemOf(c, unit) : _followed(c, unit, at));
+    final i = onward
+        ? _before + _itemsIn(_chapter)
+        : _before +
+            (at != null
+                ? _followed(c, unit, at)
+                : opening
+                    ? _openingOf(c, unit)
+                    : _itemOf(c, unit));
     if (i == _index) return;
     // A sentence begun on the page before and carried onto this one: the
     // voice starting it here (Play on this page) does not turn back.
@@ -1084,9 +1099,12 @@ class _PagedBookState extends State<PagedBook> {
             // number came back, with other text on it.)
             final keep = _pendingUnit ?? _anchor;
             if (keep != null) {
+              // Opened, or still on a chapter's first page: that page, though
+              // the words begin on one after it (a picture has it).
+              final opening = _pages == null || (_index == _before && _chapter == _l.chapterOfUnit(keep));
               _anchor = keep;
               _chapter = _l.chapterOfUnit(keep);
-              final i = _before + _itemOf(_chapter, keep);
+              final i = _before + (opening ? _openingOf(_chapter, keep) : _itemOf(_chapter, keep));
               if (_pages == null) {
                 _ensureController(i);
               } else if (i != _index) {
