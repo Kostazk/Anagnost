@@ -96,6 +96,10 @@ void main() {
     // One frame for the menu to come, the next for it to be all there.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    // The menu is long: each of its lines has an icon to find it by.
+    final lines = find.byType(PopupMenuItem<String>);
+    expect(lines, findsWidgets);
+    expect(find.descendant(of: lines, matching: find.byType(Icon)), findsNWidgets(lines.evaluate().length));
     await tester.tap(find.text('Copy the text'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

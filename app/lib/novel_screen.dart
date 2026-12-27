@@ -1252,28 +1252,29 @@ class _NovelScreenState extends State<NovelScreen> {
               },
               itemBuilder: (_) => [
                 if (_entry != null && _downloaded.isNotEmpty) ...[
-                  const PopupMenuItem(value: 'passage', child: Text('Find a passage')),
-                  const PopupMenuItem(value: 'epub', child: Text('Export as EPUB')),
+                  menuLine('passage', Icons.manage_search_rounded, 'Find a passage'),
+                  menuLine('epub', Icons.menu_book_outlined, 'Export as EPUB'),
                 ],
-                const PopupMenuItem(value: 'browser', child: Text('Open in browser')),
+                menuLine('browser', Icons.open_in_new_rounded, 'Open in browser'),
                 // Off unless turned on in Settings; never for a novel on a
                 // shut secret shelf (its title would go to the browser).
                 if (NovelUpdates.offered(on: _prefs.novelUpdates, hidden: _hidden))
-                  const PopupMenuItem(value: 'novelupdates', child: Text('Find on NovelUpdates')),
-                const PopupMenuItem(value: 'download10', child: Text('Download next 10 chapters')),
-                const PopupMenuItem(value: 'download50', child: Text('Download next 50 chapters')),
+                  menuLine('novelupdates', Icons.travel_explore_rounded, 'Find on NovelUpdates'),
+                menuLine('download10', Icons.download_rounded, 'Download next 10 chapters'),
+                menuLine('download50', Icons.download_rounded, 'Download next 50 chapters'),
                 if (_chapters.length > _downloaded.length)
-                  PopupMenuItem(
-                    value: 'downloadAll',
-                    child: Text('Download all (${_chapters.length - _downloaded.length} to go)'),
+                  menuLine(
+                    'downloadAll',
+                    Icons.download_rounded,
+                    'Download all (${_chapters.length - _downloaded.length} to go)',
                   ),
                 if (_entry != null) ...[
-                  const PopupMenuItem(value: 'auto', child: Text('Download new chapters…')),
-                  const PopupMenuItem(value: 'move', child: Text('Move to…')),
-                  const PopupMenuItem(value: 'source', child: Text('Move to another source')),
-                  const PopupMenuItem(value: 'cover', child: Text('Change cover')),
-                  const PopupMenuItem(value: 'rename', child: Text('Rename…')),
-                  const PopupMenuItem(value: 'remove', child: Text('Remove from library')),
+                  menuLine('auto', Icons.update_rounded, 'Download new chapters…'),
+                  menuLine('move', Icons.drive_file_move_outline, 'Move to…'),
+                  menuLine('source', Icons.swap_horiz_rounded, 'Move to another source'),
+                  menuLine('cover', Icons.image_outlined, 'Change cover'),
+                  menuLine('rename', Icons.edit_outlined, 'Rename…'),
+                  menuLine('remove', Icons.delete_outline_rounded, 'Remove from library'),
                 ],
               ],
               child: const IgnorePointer(child: RoundButton(icon: Icons.more_vert_rounded)),

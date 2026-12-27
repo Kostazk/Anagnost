@@ -798,65 +798,68 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 }
               },
               itemBuilder: (_) => [
-                if (_address != null) const PopupMenuItem(value: 'original', child: Text('Open the original')),
+                if (_address != null) menuLine('original', Icons.open_in_new_rounded, 'Open the original'),
                 if (_article && _address != null && !_store.isPasted(_entry))
-                  PopupMenuItem(
-                    value: 'again',
-                    child: Text(_entry.onlyWatched && _entry.video!.wordsAt != null ? 'Get its words' : 'Get it again from the site'),
+                  menuLine(
+                    'again',
+                    Icons.refresh_rounded,
+                    _entry.onlyWatched && _entry.video!.wordsAt != null ? 'Get its words' : 'Get it again from the site',
                   ),
-                if (_layout?.isEmpty == false && !_comic) const PopupMenuItem(value: 'passage', child: Text('Find a passage')),
+                if (_layout?.isEmpty == false && !_comic) menuLine('passage', Icons.manage_search_rounded, 'Find a passage'),
                 if (_article && _layout?.isEmpty == false && !_entry.onlyWatched)
-                  const PopupMenuItem(value: 'copy', child: Text('Copy the text')),
+                  menuLine('copy', Icons.content_copy_rounded, 'Copy the text'),
                 if (_layout?.isEmpty == false && !_entry.scan && !_comic)
-                  const PopupMenuItem(value: 'audio', child: Text('Save as audio…')),
+                  menuLine('audio', Icons.audio_file_outlined, 'Save as audio…'),
                 // Any PDF: the words inside one can be wrong (an old font, a
                 // poor scan's own text) where its pages look right.
                 if (_entry.source == SourceKind.pdf && !_splitting)
-                  PopupMenuItem(
-                    value: 'ocr',
-                    child: Text(_entry.ocr != null && _entry.ocrLeft == 0 ? 'Read with OCR again…' : 'Read with OCR…'),
+                  menuLine(
+                    'ocr',
+                    Icons.document_scanner_outlined,
+                    _entry.ocr != null && _entry.ocrLeft == 0 ? 'Read with OCR again…' : 'Read with OCR…',
                   ),
                 if (_entry.ocrOver && !_splitting)
-                  const PopupMenuItem(value: 'ownWords', child: Text('Use the PDF’s own words')),
+                  menuLine('ownWords', Icons.text_snippet_outlined, 'Use the PDF’s own words'),
                 // On a book's page, each has its own row.
                 if (_article) ...[
                   if (_entry.source == SourceKind.text && !_splitting)
-                    const PopupMenuItem(value: 'chapters', child: Text('Chapters…')),
+                    menuLine('chapters', Icons.toc_rounded, 'Chapters…'),
                   if (localArticleBuild && LocalArticleModel.summaries.ready && !_summarised)
-                    const PopupMenuItem(value: 'summarise', child: Text('Summarise')),
+                    menuLine('summarise', Icons.short_text_rounded, 'Summarise'),
                   if (_written != null && !ArticleTranslations.instance.isTranslating(_entry.id))
                     for (final to in translationLanguages)
                       // The one it has is on the page itself.
                       if (to != _written && !(_store.translationOf(_entry.id)?.to == to && _store.hasTranslation(_entry.id, to)))
-                        PopupMenuItem(value: 'translate-$to', child: Text('Translate into ${languageName(to)}')),
+                        menuLine('translate-$to', Icons.translate_rounded, 'Translate into ${languageName(to)}'),
                   // Fetched in another voice, it is fetched again in this one.
                   if (_keptOffline case final voice? when voice == _listen.voiceName || !isOnline(_listen.voiceName))
-                    const PopupMenuItem(value: 'offlineNoMore', child: Text('Remove what is kept for offline'))
+                    menuLine('offlineNoMore', Icons.file_download_off_outlined, 'Remove what is kept for offline')
                   else if (isOnline(_listen.voiceName) && !_listen.narrated && !_entry.finished)
-                    const PopupMenuItem(value: 'offline', child: Text('Keep for offline')),
-                  const PopupMenuItem(value: 'via', child: Text('Found via…')),
+                    menuLine('offline', Icons.download_for_offline_outlined, 'Keep for offline'),
+                  menuLine('via', Icons.forum_outlined, 'Found via…'),
                   if (_store.recordingOf(_entry.id)?.here ?? false)
-                    const PopupMenuItem(value: 'recording', child: Text('Remove the recording')),
+                    menuLine('recording', Icons.mic_off_outlined, 'Remove the recording'),
                 ],
-                const PopupMenuItem(value: 'rules', child: Text('Reading rules')),
-                const PopupMenuItem(value: 'cover', child: Text('Change cover')),
-                const PopupMenuItem(value: 'rename', child: Text('Rename…')),
+                menuLine('rules', Icons.rule_rounded, 'Reading rules'),
+                menuLine('cover', Icons.image_outlined, 'Change cover'),
+                menuLine('rename', Icons.edit_outlined, 'Rename…'),
                 // A file's book only: a web novel's chapters are the site's.
                 if (!_entry.isWeb && !_comic && !_article && _entry.sourcePath.isNotEmpty)
-                  const PopupMenuItem(value: 'replace', child: Text('Replace the file…')),
+                  menuLine('replace', Icons.upload_file_outlined, 'Replace the file…'),
                 if ((ListeningPrefs.loaded ?? ListeningPrefs.memory).byProgress && groupable(_entry))
-                  const PopupMenuItem(value: 'group', child: Text('Change its group…')),
-                const PopupMenuItem(value: 'move', child: Text('Move to…')),
-                const PopupMenuItem(value: 'organise', child: Text('Tags and series…')),
+                  menuLine('group', Icons.splitscreen_rounded, 'Change its group…'),
+                menuLine('move', Icons.drive_file_move_outline, 'Move to…'),
+                menuLine('organise', Icons.sell_outlined, 'Tags and series…'),
                 if (_entry.finished || _entry.anthology)
-                  PopupMenuItem(
-                    value: 'anthology',
-                    child: Text(_entry.anthology ? 'Remove from anthology' : 'Add to anthology'),
+                  menuLine(
+                    'anthology',
+                    _entry.anthology ? Icons.star_rounded : Icons.star_outline_rounded,
+                    _entry.anthology ? 'Remove from anthology' : 'Add to anthology',
                   ),
-                const PopupMenuItem(value: 'journal', child: Text('Write in the journal')),
+                menuLine('journal', Icons.edit_note_rounded, 'Write in the journal'),
                 if (_entry.progress > 0)
-                  const PopupMenuItem(value: 'restart', child: Text('Start from the beginning')),
-                const PopupMenuItem(value: 'remove', child: Text('Remove from library')),
+                  menuLine('restart', Icons.restart_alt_rounded, 'Start from the beginning'),
+                menuLine('remove', Icons.delete_outline_rounded, 'Remove from library'),
               ],
               child: const IgnorePointer(child: RoundButton(icon: Icons.more_vert_rounded)),
             ),

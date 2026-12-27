@@ -14,6 +14,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **Keep screen on stays on.** Opening another article from the one you were in, or closing Anagnost and
   coming back to the same page, let the screen go dark as usual, though the switch was on. Full screen
   and turning pages with the volume keys could be lost the same way.
+- **Icons in the long menus.** The menu behind the three dots, on the page of an article, a book or a
+  web novel and while you read an article, has an icon beside each line.
 
 ## 1.2.0 (2026-12-27)
 
