@@ -628,6 +628,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
   int _ended = 0;
   int _endedWork = 0;
 
+  /// Those that had their tags before their turn for a summary came (see
+  /// [_tagsFirst]), in this run.
+  final _tagsHad = <String>{};
+
+  /// The tags of those that wait are being chosen, one after another.
+  bool _tagging = false;
+
   /// How far the one being worked on is, from 0 to 1, for its page. It
   /// never goes back.
   ValueListenable<double> get part => _part;
@@ -679,8 +686,12 @@ class ArticleMetadataJobs extends ChangeNotifier {
     final now = _work[activeId] ?? 0;
     final all = left.fold(_endedWork, (n, id) => n + (_work[id] ?? _tagWork));
     final of = _ended + left.length;
+    // Tags alone, which are soon done, are not called a summary.
+    final writes = left.any((id) => (_work[id] ?? _tagWork) > _tagWork);
     return (
-      title: of > 1 ? 'Summarising articles' : KeepAliveKind.summary.title,
+      title: writes
+          ? (of > 1 ? 'Summarising articles' : KeepAliveKind.summary.title)
+          : (of > 1 ? 'Tagging articles' : 'Tagging an article'),
       text: of > 1 ? '${_ended + 1} of $of · $phase' : phase,
       percent: all == 0 ? 0 : (100 * (_endedWork + now * _part.value) / all).floor().clamp(0, 99),
     );
@@ -699,7 +710,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       if (_work.containsKey(e.id)) continue;
       if (_waiting.containsKey(e.id)) {
         final whole = _byHand.contains(e.id) || e.wordCount >= summariesFrom;
-        _work[e.id] = articleWork(e.wordCount, summary: whole || store.wantsTitle(e));
+        _work[e.id] = articleWork(e.wordCount, summary: _writes && (whole || store.wantsTitle(e)));
       }
     }
   }
@@ -707,19 +718,24 @@ class ArticleMetadataJobs extends ChangeNotifier {
   bool isWaiting(String id) => id != activeId && _waiting.containsKey(id);
 
   /// The article being worked on and those that wait for it, in their turn.
-  /// One that is stopping is no longer among them.
-  List<String> get line => [
-        for (final id in _waiting.keys)
-          if (id == activeId) id,
-        for (final id in _waiting.keys)
-          if (id != activeId) id,
-      ];
+  /// One that is stopping is no longer among them. While they get their tags,
+  /// one after another, none is moved to the front.
+  List<String> get line => _tagging
+      ? [..._waiting.keys]
+      : [
+          for (final id in _waiting.keys)
+            if (id == activeId) id,
+          for (final id in _waiting.keys)
+            if (id != activeId) id,
+        ];
 
   /// Whether [e], in that [line], is to have a summary, which takes minutes,
   /// and not its tags alone.
   bool writesFor(LibraryEntry e) =>
-      (_stand != null || LocalArticleModel.summaries.ready) &&
+      _writes &&
       (_byHand.contains(e.id) || e.wordCount >= summariesFrom || (e.id == activeId && _long));
+
+  bool get _writes => _stand != null || LocalArticleModel.summaries.ready;
 
   /// The one being worked on is long enough, by what was so when it began.
   bool _long = false;
@@ -777,7 +793,10 @@ class ArticleMetadataJobs extends ChangeNotifier {
   Future<void> leaveOut(LibraryStore store, String id) async {
     final byItself = _waiting.remove(id) != null && !_byHand.contains(id);
     _byHand.remove(id);
-    if (activeId == id) {
+    if (activeId == id && _tagging) {
+      // Its tags are all that is being chosen: they come, and nothing after.
+      _work[id] = _tagWork;
+    } else if (activeId == id) {
       cancel();
       phase = 'Stopping…';
     } else {
@@ -931,6 +950,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
     try {
       do {
         while (_waiting.isNotEmpty && goesOn()) {
+          if (await _tagsFirst(store, goesOn)) continue;
           final id = _waiting.keys.first;
           final begun = _waiting[id]!;
           final entries = (await store.index()).entries;
@@ -994,12 +1014,62 @@ class ArticleMetadataJobs extends ChangeNotifier {
       } while (_waiting.isNotEmpty && goesOn());
     } finally {
       _pumping = false;
+      _tagsHad.clear();
       _ended = _endedWork = 0;
       _work.clear();
       _part.value = 0;
       if (activeId == null) _letSleep();
       notifyListeners();
     }
+  }
+
+  /// Tags take seconds and a summary minutes, each by its own model. So all
+  /// that wait have their tags before the next summary is begun, and one with
+  /// nothing more to come is done with; but a summary its reader asked for
+  /// comes before them. False when there were none to choose.
+  Future<bool> _tagsFirst(LibraryStore store, bool Function() goesOn) async {
+    bool due(String id) => _waiting.containsKey(id) && !_byHand.contains(id) && !_tagsHad.contains(id);
+    if (_waiting.length < 2 || _byHand.contains(_waiting.keys.first) || !_waiting.keys.any(due)) return false;
+    if (!await _has(LocalArticleModel.tags) || !await _has(LocalArticleModel.summaries)) return false;
+    var any = false;
+    _tagging = true;
+    try {
+      final entries = (await store.index()).entries;
+      _weigh(store, entries);
+      for (final id in _waiting.keys.toList()) {
+        if (!goesOn()) break;
+        if (!due(id)) continue;
+        _tagsHad.add(id);
+        final entry = entries.where((e) => e.id == id).firstOrNull;
+        // One gone, or with its tags already, is for its turn to see to.
+        if (entry == null || ((await read(store, id))?.tagged ?? false)) continue;
+        final more = entry.wordCount >= summariesFrom || store.wantsTitle(entry);
+        _gone = null;
+        any = true;
+        try {
+          await _generate(store, entry, await store.loadLayout(id), tagsOnly: true, first: more);
+        } on Object {
+          // Its text could not be read: its turn comes to that too.
+          continue;
+        }
+        // Stopped, or the model went: chosen when its turn comes.
+        if (_gone != null || !goesOn()) break;
+        if (more && _waiting.containsKey(id)) {
+          // The rest of it is still to do.
+          final left = (_work[id] ?? _tagWork) - _tagWork;
+          _work[id] = math.max(_loadWork, left);
+          _endedWork += _tagWork;
+          _part.value = 0;
+          _partOf = null;
+        } else {
+          _count(id);
+          await _leave(store, id);
+        }
+      }
+    } finally {
+      _tagging = false;
+    }
+    return any;
   }
 
   /// [id] has had its turn, in this run.
@@ -1092,12 +1162,15 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// were pasted, their first line being all they are called by. The tags
   /// are kept as soon as they are there: they take seconds, the rest
   /// minutes, and another model. Goes on from where it was stopped.
+  /// [tagsOnly] is for its tags and no more; or, with [first], for the rest
+  /// to go on from later.
   Future<void> _generate(
     LibraryStore store,
     LibraryEntry entry,
     ReadingLayout layout, {
     bool byHand = false,
     bool tagsOnly = false,
+    bool first = false,
   }) async {
     if (activeId != null) return;
     activeId = entry.id;
@@ -1107,7 +1180,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
     // One the phone stopped goes on from where it was.
     if (_partOf != entry.id) _part.value = 0;
     _partOf = entry.id;
-    if (tagsOnly) _work[entry.id] = _tagWork;
+    if (tagsOnly && !first) _work[entry.id] = _tagWork;
     phase = 'Loading the local model…';
     _keep.begin(_keepJob(store), hint: byHand);
     notifyListeners();
@@ -1137,9 +1210,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
       var tags = before?.tags;
       // Where each step of it begins, and how much of it all is reading.
       final work = _work[entry.id] ?? _tagWork;
-      final tagged = _tagWork / work;
-      final begun = math.min(1.0, (_tagWork + _loadWork) / work);
-      final joining = _joinWork / math.max(_joinWork * 2, work - _tagWork - _loadWork);
+      // Counted already, for one that had them first.
+      final tagging = !tagsOnly && _tagsHad.contains(entry.id) && tags != null ? 0 : _tagWork;
+      final tagged = tagging / work;
+      final begun = math.min(1.0, (tagging + _loadWork) / work);
+      final joining = _joinWork / math.max(_joinWork * 2, work - tagging - _loadWork);
       if (tags != null) _at(tagged);
       if (before != null && before.readings > 1) {
         _at(begun + (1 - begun) * (1 - joining) * before.summaries.length / before.readings);
@@ -1160,7 +1235,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
         await _applyTags(store, entry, tags, small: tagger);
         await session.close();
         _session = null;
-        if (!tagsOnly && summarises && (long || pasted)) {
+        if ((first || !tagsOnly) && summarises && (long || pasted)) {
           await _keepProgress(store, entry.id, ArticleProgress(of: of, tags: tags));
         }
       }

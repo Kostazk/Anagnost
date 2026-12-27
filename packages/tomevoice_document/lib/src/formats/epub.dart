@@ -9,6 +9,7 @@ import '../image_size.dart';
 import '../model.dart';
 import '../narration.dart' show Narration;
 import '../segment.dart';
+import 'article.dart' show isNoStill;
 import 'html_blocks.dart';
 import 'media_overlays.dart';
 
@@ -134,7 +135,7 @@ Book parseEpub(Uint8List bytes, {required String id, String? filename, LegacyDec
       : withImages
           .take(8)
           .expand((s) => s.blocks)
-          .where((b) => b.isImage && b.imageWidth != null)
+          .where((b) => b.isImage && b.imageWidth != null && !isNoStill(b.image))
           .firstOrNull
           ?.image;
   final book = Book(

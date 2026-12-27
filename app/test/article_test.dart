@@ -277,14 +277,54 @@ void main() {
 
     test('so are those kept back until they are wanted, and posts', () {
       expect(linksOf(read('<iframe src="about:blank" data-src-cmplz="https://player.vimeo.com/video/12345"></iframe>')),
-          [('Video on Vimeo', 'https://vimeo.com/12345')]);
+          [('', 'https://vimeo.com/12345'), ('Video on Vimeo', 'https://vimeo.com/12345')]);
       expect(
-          linksOf(read('<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/reel/Ab_c1/?x=1">'
-              '<a href="https://www.instagram.com/reel/Ab_c1/">View this post on Instagram</a></blockquote>')),
-          [('Video on Instagram', 'https://www.instagram.com/reel/Ab_c1/')]);
+          linksOf(read('<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/p/Ab_c1/?x=1">'
+              '<a href="https://www.instagram.com/p/Ab_c1/">View this post on Instagram</a></blockquote>')),
+          [('Post on Instagram', 'https://www.instagram.com/p/Ab_c1/')]);
       expect(linksOf(read('<p>https://youtu.be/abcdefghijk</p>')).last.$2, 'https://www.youtube.com/watch?v=abcdefghijk');
       expect(linksOf(read('<video controls poster="/p.jpg"><source src="/clip.mp4"></video>')),
           [('', 'https://example.org/clip.mp4'), ('Video', 'https://example.org/clip.mp4')]);
+    });
+
+    test('one whose picture the page does not have says whose it is, and is asked for one', () {
+      Article made(String body) => extractArticle(
+          '<html><head><title>T</title><meta property="og:image" content="/lead.jpg"></head><body><article>$body'
+          '${'<p>A paragraph with enough words in it to be read as the text of this article. It goes on.</p>' * 6}</article></body></html>',
+          url: Uri.parse('https://example.org/a'), includeImages: true);
+      const reel = 'https://www.instagram.com/reel/Ab_c1/', clip = 'https://www.tiktok.com/@ada.field/video/7100000000000000001';
+      final a = made('<blockquote class="cmplz-placeholder-element instagram-media" data-instgrm-permalink="$reel?utm_source=x">'
+          '<div>Δείτε αυτή τη δημοσίευση στο Instagram.</div><p><a href="$reel">Η δημοσίευση κοινοποιήθηκε από το χρήστη '
+          'Ada Field (@ada.field)</a></p></blockquote>'
+          '<blockquote class="tiktok-embed" cite="$clip" data-video-id="7100000000000000001"><section>'
+          '<a title="@ada.field" href="https://www.tiktok.com/@ada.field?refer=embed">@ada.field</a>'
+          '<p>The garden at noon <a href="https://www.tiktok.com/tag/garden">#garden</a> <a href="https://www.tiktok.com/tag/noon">#noon</a></p>'
+          '<a href="https://www.tiktok.com/music/x">♬ original sound</a></section></blockquote>');
+      // The article's own picture is still over it: theirs may not come.
+      expect(a.images, {
+        'images/article-0': Uri.parse('https://example.org/lead.jpg'),
+        'images/article-1': Uri.parse(reel),
+        'images/article-2': Uri.parse(clip),
+      });
+      expect([for (final n in [0, 1, 2]) videoBehind(a.html, 'images/article-$n')], [null, Uri.parse(reel), Uri.parse(clip)]);
+      expect(captions(blocksFromHtml(a.html, href: 'c.xhtml')).where((c) => c.startsWith('Video')),
+          ['Video on Instagram: @ada.field', 'Video on TikTok: The garden at noon (@ada.field)']);
+    });
+
+    test('where its site shows a still to anybody, and which', () {
+      String? page(String to) => stillPage(Uri.parse(to))?.toString();
+      expect(page('https://www.instagram.com/reel/Ab_c1/'), 'https://www.instagram.com/reel/Ab_c1/embed/captioned/');
+      expect(page('https://www.tiktok.com/@a/video/71'), 'https://www.tiktok.com/@a/video/71');
+      expect(page('https://vimeo.com/12345'), 'https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F12345');
+      expect(page('https://example.org/clip.mp4'), isNull);
+      String? still(String said) => stillIn(said)?.toString();
+      expect(still('{"title":"T","thumbnail_url":"//i.example/1.jpg"}'), 'https://i.example/1.jpg');
+      expect(still('{"title":"T"}'), isNull);
+      expect(still('<html><img src="https://i.example/face.jpg"><img class="EmbeddedMediaImage" alt="" src="https://i.example/2.jpg?a=1&amp;b=2"></html>'),
+          'https://i.example/2.jpg?a=1&b=2');
+      expect(still(r'<html><script>{"video":{"cover":"https:\u002F\u002Fi.example\u002F3.jpg"}}</script></html>'), 'https://i.example/3.jpg');
+      expect(still('<html><head><meta property="og:image" content="https://i.example/4.jpg"></head></html>'), 'https://i.example/4.jpg');
+      expect(still('<html><head><title>Log in</title></head></html>'), isNull);
     });
 
     test('not one in a box over the page, an advert, or a frame that is no video', () {

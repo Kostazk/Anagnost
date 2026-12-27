@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:tomevoice_document/tomevoice_document.dart' show imageSize, isAvif, isTinyPicture;
+import 'package:tomevoice_document/tomevoice_document.dart' show imageSize, isAvif, isTinyPicture, noStillPicture;
 
 import 'article.dart';
 import 'sources/net.dart';
@@ -93,6 +93,42 @@ Future<ArticlePicture?> fetchPicture(
   }
 }
 
+/// The still of the video at [video], as its site shows it to anybody; null
+/// for one that cannot be had.
+Future<ArticlePicture?> fetchStill(
+  Uri video, {
+  int maxBytes = _maxPicture,
+  Duration total = const Duration(seconds: 12),
+}) async {
+  final page = stillPage(video);
+  if (page == null) return null;
+  final clock = Stopwatch()..start();
+  try {
+    final response = await Net.instance.request(
+      page.toString(),
+      partition: 'article-images',
+      // Asked as a phone's browser, Instagram sends a page drawn by script.
+      headers: const {'Accept': 'text/html,application/json', 'User-Agent': 'Anagnost'},
+      maxBytes: 3 * 1024 * 1024,
+      timeout: const Duration(seconds: 8),
+      total: total,
+    );
+    final still = response.status == 200 ? stillIn(utf8.decode(response.bytes, allowMalformed: true)) : null;
+    final left = total - clock.elapsed;
+    return still == null || left <= Duration.zero ? null : await fetchPicture(still, maxBytes: maxBytes, total: left);
+  } on Object {
+    return null;
+  }
+}
+
+/// Stands where the still of a video would, when its site gives none: a
+/// plain ground for the button that plays it, 960 by 540. Without it a video
+/// was one small line, and passed over.
+final _noStill = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAA8AAAAIcAQMAAAADk1U4AAAAA1BMVEVaYGYHfTl2AAAAVklEQVR42u3BMQEAAADCoPVPbQhfoAAAAAAAAAAAAA'
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHgN/zwAAdmgfLwAAAAASUVORK5CYII=',
+);
+
 /// The first of a site's [icons] that can be shown large enough to know the
 /// site by.
 Future<ArticlePicture?> fetchSiteIcon(List<Uri> icons) async {
@@ -140,7 +176,7 @@ Uint8List? pngInIcon(Uint8List b) {
 ///
 /// [words] reads the text in a picture, for an article whose pictures are of
 /// text; it goes where the page has a place for it (see wordsPlace).
-Future<({String extension, Uint8List bytes})> articleFile(
+Future<({String extension, Uint8List bytes, bool pictured})> articleFile(
   Article article, {
   required bool download,
   int most = 12,
@@ -161,8 +197,9 @@ Future<({String extension, Uint8List bytes})> articleFile(
 /// file to import: an EPUB with the pictures that could be fetched, or the
 /// page alone when there are none. [spare] stand in, in turn, for the one
 /// over the text (article-0) when that cannot be had, or is only a face. At [most] so many are
-/// fetched; [words] as in [articleFile].
-Future<({String extension, Uint8List bytes})> packPage({
+/// fetched; [words] as in [articleFile]. It is pictured when it has one that
+/// can stand for it on the shelf.
+Future<({String extension, Uint8List bytes, bool pictured})> packPage({
   required String html,
   required Map<String, Uri> images,
   List<Uri> spare = const [],
@@ -180,14 +217,18 @@ Future<({String extension, Uint8List bytes})> packPage({
   final deadline = DateTime.now().add(const Duration(seconds: 45));
   var total = 0;
   var count = 0;
+  var fetched = 0;
   for (final entry in images.entries) {
     ArticlePicture? picture;
     final lead = entry.key == 'images/article-0';
+    final video = videoBehind(html, entry.key);
     for (final url in [entry.value, if (lead) ...spare]) {
       final left = deadline.difference(DateTime.now());
       if (!download || count >= most || total >= maxTotal || left <= Duration.zero) break;
       count++;
-      picture = await fetchPicture(
+      // Known by the video's address alone: its site has the picture.
+      final ask = url == video ? fetchStill : fetchPicture;
+      picture = await ask(
         url,
         maxBytes: math.min(maxTotal - total, lead ? maxLeadPicture : _maxPicture),
         total: left < const Duration(seconds: 12) ? left : const Duration(seconds: 12),
@@ -196,9 +237,18 @@ Future<({String extension, Uint8List bytes})> packPage({
       if (lead && isTinyPicture(picture?.width, picture?.height)) picture = null;
       if (picture != null) break;
     }
+    if (picture == null && video != null && download) {
+      if (!manifest.toString().contains(noStillPicture)) {
+        archive.add(ArchiveFile.bytes('OEBPS/images/$noStillPicture', _noStill));
+        manifest.write('<item id="no-still" href="images/$noStillPicture" media-type="image/png"/>');
+      }
+      html = html.replaceAll('src="${entry.key}"', 'src="images/$noStillPicture"');
+      continue;
+    }
     if (picture == null) {
       final img = '<img src="${RegExp.escape(entry.key)}"[^>]*/>';
-      // Its caption goes with it; a video's has the link to it, and stays.
+      // Its caption goes with it; a video's has the link to it, and stays,
+      // where no pictures are wanted.
       html = html
           .replaceAll(RegExp('<figure><img src="${RegExp.escape(entry.key)}"(?![^>]*data-href)[^>]*/>'
               r'<figcaption>((?!</figcaption>)[\s\S])*</figcaption></figure>'), '')
@@ -210,6 +260,7 @@ Future<({String extension, Uint8List bytes})> packPage({
     manifest.write('<item id="img$count" href="$path" media-type="${picture.type}"/>');
     html = html.replaceAll('src="${entry.key}"', 'src="$path"');
     total += picture.bytes.length;
+    fetched++;
     if (words != null && html.contains(wordsPlace(entry.key))) readable[entry.key] = picture.bytes;
   }
   if (words != null) {
@@ -224,7 +275,7 @@ Future<({String extension, Uint8List bytes})> packPage({
   }
   html = html.replaceAll(RegExp(r'<!--words [^>]*-->\n?'), '');
   html = html.replaceAll('<figure></figure>', '');
-  if (manifest.isEmpty) return (extension: 'html', bytes: Uint8List.fromList(utf8.encode(html)));
+  if (manifest.isEmpty) return (extension: 'html', bytes: Uint8List.fromList(utf8.encode(html)), pictured: false);
   String esc(String s) => const HtmlEscape().convert(s);
   // Put mimetype first and uncompressed as required by EPUB.
   final book = Archive()
@@ -250,5 +301,5 @@ Future<({String extension, Uint8List bytes})> packPage({
   for (final f in archive) {
     book.add(f);
   }
-  return (extension: 'epub', bytes: ZipEncoder().encodeBytes(book));
+  return (extension: 'epub', bytes: ZipEncoder().encodeBytes(book), pictured: fetched > 0);
 }

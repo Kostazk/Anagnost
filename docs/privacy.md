@@ -11,6 +11,7 @@ Something leaves the phone only when a feature needs it. This is all of it.
 | When you… | What is sent | To |
 |---|---|---|
 | save an article from a link | a request for that page and its pictures, as a browser makes | that site |
+| save an article with a video in it | a request for the video's picture, which names the video | the site the video is on: YouTube, TikTok, Instagram and the like |
 | save a thread from X | which post you asked for | FxTwitter, a public service that shows posts outside X; and X |
 | save a video, or get its words | a request for its page, as a browser makes | YouTube, TED, Vimeo or whichever site it is on |
 | play a site's own recording | a request for the sound file | that site, or whoever keeps its recordings |

@@ -22,6 +22,9 @@ class _Model implements ArticleModelSession {
 
   /// What each summary was asked of, by the first words of its article.
   final List<String> asked;
+
+  /// Every article it was given, for its tags or its summary, in turn.
+  static final heard = <String>[];
   var go = Completer<void>();
   final _closed = Completer<void>()..future.ignore();
 
@@ -31,8 +34,13 @@ class _Model implements ArticleModelSession {
   @override
   Future<Map<String, dynamic>> complete(String system, String body, Map<String, Object?> schema,
       {int most = 384, void Function(double part)? progress}) async {
-    if (!(schema['properties']! as Map).containsKey('summary')) return {'tags': <String>['Science']};
-    asked.add(RegExp(r'About (\w+)').firstMatch(body)![1]!);
+    final of = RegExp(r'About (\w+)').firstMatch(body)![1]!;
+    if (!(schema['properties']! as Map).containsKey('summary')) {
+      heard.add('tags of $of');
+      return {'tags': <String>['Science']};
+    }
+    heard.add(of);
+    asked.add(of);
     progress?.call(0.5);
     await Future.any([go.future, _closed.future]);
     if (_closed.isCompleted) throw StateError('Closed.');
@@ -58,6 +66,7 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('tv_summaries');
     store = LibraryStore(tmp);
     asked = [];
+    _Model.heard.clear();
     model = null;
     jobs = ArticleMetadataJobs.forTests(({required bool tags}) async => model = _Model(asked));
   });
@@ -145,6 +154,43 @@ void main() {
       await until(() => jobs.activeId == null);
       expect(File('${tmp.path}/article-summaries.json').existsSync(), isFalse);
     });
+  });
+
+  test('all that wait have their tags before the next summary is begun', () async {
+    final rice = await article('rice'), mills = await article('mills'), salt = await article('salt', words: 200);
+    File('${tmp.path}/article-queue.json').writeAsStringSync(jsonEncode({for (final e in [rice, mills, salt]) e.id: 0}));
+    unawaited(jobs.resume(store));
+    await until(() => asked.length == 1);
+    expect(_Model.heard, ['tags of rice', 'tags of mills', 'tags of salt', 'rice']);
+    expect((await jobs.read(store, mills.id))!.tags, ['Science']);
+    expect(jobs.line, [rice.id, mills.id], reason: 'the short one is done with');
+    // One saved meanwhile has its own once this summary is written.
+    final wool = await article('wool');
+    unawaited(jobs.summariseNew(store, wool));
+    await until(() => jobs.isWaiting(wool.id));
+    final first = model!;
+    first.go.complete();
+    await until(() => asked.length == 2);
+    expect(_Model.heard.skip(4), ['tags of wool', 'mills'], reason: 'and none is chosen twice');
+    model!.go.complete();
+    await until(() => asked.length == 3);
+    model!.go.complete();
+    await until(() => jobs.line.isEmpty && jobs.activeId == null);
+    expect(asked, ['rice', 'mills', 'wool']);
+    expect((await jobs.read(store, wool.id))!.summary, 'What it says.');
+  });
+
+  test('but one its reader asks for comes first', () async {
+    final rice = await article('rice'), mills = await article('mills');
+    File('${tmp.path}/article-queue.json').writeAsStringSync(jsonEncode({mills.id: 0}));
+    unawaited(jobs.summarise(store, rice));
+    await until(() => asked.length == 1);
+    expect(_Model.heard, ['tags of rice', 'rice']);
+    model!.go.complete();
+    await until(() => asked.length == 2);
+    expect(_Model.heard.skip(2), ['tags of mills', 'mills']);
+    model!.go.complete();
+    await until(() => jobs.line.isEmpty && jobs.activeId == null);
   });
 
   test('from the length its reader has said, and any that is asked for', () async {
