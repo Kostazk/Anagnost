@@ -120,7 +120,7 @@ class ReaderController {
       }
     }
     player = back?.player ??
-        readingScheduler(layout: layout, prefs: _shared, language: language, bookId: _book.id, service: _svc);
+        readingScheduler(layout: layout, prefs: _shared, language: language, bookId: _book.id);
     player.onFinished = _onFinished;
     tookBack = back != null;
     if (back != null) {
@@ -487,7 +487,7 @@ class ReaderController {
       // From where this page's voice got to: the chapters after it are the
       // ones read next (more may have been joined on meanwhile, see
       // [widen]), and the card shows it until they are.
-      player: readingScheduler(layout: layout, prefs: _shared, language: language, bookId: _book.id, service: _svc)
+      player: readingScheduler(layout: layout, prefs: _shared, language: language, bookId: _book.id)
         ..unit.value = at,
       layout: layout,
       store: store,

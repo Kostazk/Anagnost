@@ -139,6 +139,7 @@ class ListeningPrefs implements PageType {
     this.settings = const PipelineSettings(),
     this.presetId = 'natural',
     Map<String, String>? voiceByLanguage,
+    Map<String, String>? standbyByLanguage,
     Map<String, String>? voiceByBook,
     Map<String, String>? dialogueByBook,
     Map<String, BookCast>? castByBook,
@@ -262,6 +263,7 @@ class ListeningPrefs implements PageType {
         catalogues = catalogues ?? [],
         catalogueUsers = catalogueUsers ?? {},
         voiceByLanguage = voiceByLanguage ?? {},
+        standbyByLanguage = standbyByLanguage ?? {},
         voiceByBook = voiceByBook ?? {},
         dialogueByBook = dialogueByBook ?? {},
         castByBook = castByBook ?? {},
@@ -286,6 +288,10 @@ class ListeningPrefs implements PageType {
   /// Language code -> voice name. A Bengali book and an English book each
   /// keep their own voice.
   final Map<String, String> voiceByLanguage;
+
+  /// Language code -> the natural voice its reader had last. It reads in the
+  /// place of an online one that is out of reach.
+  final Map<String, String> standbyByLanguage;
 
   /// Book id -> voice name, for a book given its own voice on its page.
   final Map<String, String> voiceByBook;
@@ -963,6 +969,7 @@ class ListeningPrefs implements PageType {
         'settings': settingsToJson(settings),
         'presetId': presetId,
         'voiceByLanguage': voiceByLanguage,
+        if (standbyByLanguage.isNotEmpty) 'standbyByLanguage': standbyByLanguage,
         'voiceByBook': voiceByBook,
         'dialogueByBook': dialogueByBook,
         if (castByBook.isNotEmpty) 'castByBook': {for (final e in castByBook.entries) e.key: e.value.toJson()},
@@ -1092,6 +1099,10 @@ class ListeningPrefs implements PageType {
         presetId: json['presetId'] as String?,
         voiceByLanguage: {
           for (final e in (json['voiceByLanguage'] as Map? ?? const {}).entries)
+            e.key.toString(): e.value.toString(),
+        },
+        standbyByLanguage: {
+          for (final e in (json['standbyByLanguage'] as Map? ?? const {}).entries)
             e.key.toString(): e.value.toString(),
         },
         dialogueByBook: {

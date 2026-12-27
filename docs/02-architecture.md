@@ -329,7 +329,8 @@ cursor --> [ sentence n   ] playing
 
 As built (`PlaybackScheduler`, `scheduler.dart`):
 
-- **About 10 seconds of audio stay queued** ahead of what is audible. The highlight is the
+- **About 10 seconds of audio stay queued** ahead of what is audible; with a voice on the
+  reader's own key a minute, or three while its answers are slow or do not come. The highlight is the
   player's hardware position, not a timer: asked every 40 ms while the page can be seen,
   every 300 ms with the screen off or the app away (since 1.5.0; before, 25 times a
   second throughout).

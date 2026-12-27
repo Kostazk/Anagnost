@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 
 import 'cloud_voices.dart' show PaidVoiceError;
+import 'online_speech.dart';
 import 'secrets.dart';
 import 'sources/sha256.dart';
 
@@ -127,15 +128,11 @@ class ElevenLabs extends ChangeNotifier {
   @visibleForTesting
   static String api = 'https://api.elevenlabs.io';
 
-  /// The sample rate asked for: raw 16-bit PCM, which every plan gets.
+  /// The rate its speech is brought to.
   static const rate = 24000;
 
   static const _keyName = 'elevenlabs.key';
   static const _modelName = 'elevenlabs.model';
-
-  /// Sentences kept on the phone, at most this much (the least lately
-  /// heard go first): about 50 hours of speech.
-  static const keepBytes = 400 * 1024 * 1024;
 
   Secrets? _secrets;
   Directory? _home;
@@ -146,6 +143,7 @@ class ElevenLabs extends ChangeNotifier {
   Future<void> open(Directory root) async {
     _secrets = await Secrets.of(root);
     _home = Secrets.home ?? root;
+    OnlineSpeech.instance.open(_home!);
     try {
       final f = _voicesFile;
       if (f != null && await f.exists()) {
@@ -161,11 +159,6 @@ class ElevenLabs extends ChangeNotifier {
   }
 
   File? get _voicesFile => _home == null ? null : File('${_home!.path}/elevenlabs_voices.json');
-
-  Directory get _cache {
-    final base = _home?.path ?? Directory.systemTemp.path;
-    return Directory('$base/elevenlabs')..createSync(recursive: true);
-  }
 
   /// A key is set.
   bool get hasKey => (_secrets?[_keyName] ?? '').isNotEmpty;
@@ -257,9 +250,29 @@ class ElevenLabs extends ChangeNotifier {
     }
   }
 
-  /// [text] said by [voice] at [speed], as reading aloud takes a sentence
+  /// Whether the voice [voiceId] has said [text] already, and it is kept
+  /// ([of]: for that article).
+  bool keeps(String voiceId, String text, {String? of}) => OnlineSpeech.instance.has(_nameOf(voiceId, text), of: of);
+
+  /// [text] as the voice [voiceId] says it, asked for now and kept for when
+  /// it is read; nothing, when it is kept already.
+  Future<void> fetch({
+    required String voiceId,
+    required String text,
+    String? of,
+    String? previousText,
+    String? nextText,
+  }) async {
+    final name = _nameOf(voiceId, text);
+    if (OnlineSpeech.instance.has(name, of: of)) return;
+    await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: false);
+  }
+
+  /// [text] said by [voiceId] at [speed], as reading aloud takes a sentence
   /// (SpeechService.synthesise): a WAV file, and where each word starts.
-  /// Made at normal speed once and kept; another speed is made from it here.
+  /// Made at normal speed once and kept, for the article [of] when it is
+  /// read in one; another speed is made from it here. [soon]: it is waited
+  /// for in silence, so an answer that does not come is given up sooner.
   Future<Map<String, Object?>> synthesise({
     required String voiceId,
     required String text,
@@ -267,14 +280,13 @@ class ElevenLabs extends ChangeNotifier {
     required String outDir,
     String? previousText,
     String? nextText,
+    String? of,
+    bool soon = false,
   }) async {
-    final key = _secrets?[_keyName];
-    if (key == null || key.isEmpty) {
-      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.');
-    }
-    final m = model;
-    final made = await _kept(voiceId, m.id, text) ??
-        await _ask(key, voiceId, m.id, text, previousText: previousText, nextText: nextText);
+    if (!hasKey) throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.');
+    final name = _nameOf(voiceId, text);
+    final made = await _kept(name, of) ??
+        await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: soon);
     final out = File('$outDir/eleven_${DateTime.now().microsecondsSinceEpoch}.wav');
     final s = speed.clamp(0.5, 3.0);
     final job = (pcm: made.pcm, speed: s);
@@ -292,56 +304,97 @@ class ElevenLabs extends ChangeNotifier {
     };
   }
 
-  /// The file name a sentence is kept under: what makes the speech (the
-  /// same sentence, voice and model), hashed.
-  String _cacheName(String voiceId, String modelId, String text) =>
-      sha256Hex(utf8.encode(jsonEncode([voiceId, modelId, text]))).substring(0, 32);
+  /// What a sentence is kept as: a name made from what makes the speech
+  /// (the same sentence, voice and model).
+  String _nameOf(String voiceId, String text) =>
+      sha256Hex(utf8.encode(jsonEncode([voiceId, model.id, text]))).substring(0, 32);
 
-  Future<_Made?> _kept(String voiceId, String modelId, String text) async {
-    final name = _cacheName(voiceId, modelId, text);
-    final pcm = File('${_cache.path}/$name.pcm');
-    final words = File('${_cache.path}/$name.json');
-    try {
-      if (!await pcm.exists() || !await words.exists()) return null;
-      final made = _Made(await pcm.readAsBytes(), _Made.wordsFrom(jsonDecode(await words.readAsString())));
-      // Heard again: last to go when room is made.
-      unawaited(pcm.setLastModified(DateTime.now()).catchError((Object _) {}));
-      return made;
-    } on Object {
-      return null;
-    }
+  Future<_Made?> _kept(String name, String? of) async {
+    final kept = await OnlineSpeech.instance.find(name, of: of, rate: rate);
+    return kept == null ? null : _Made(kept.pcm, _Made.wordsFrom(kept.about));
   }
 
-  Future<_Made> _ask(String key, String voiceId, String modelId, String text, {String? previousText, String? nextText}) async {
+  /// The sentences being asked for now: one wanted again meanwhile is waited
+  /// for, not paid for twice.
+  final _asking = <String, Future<_Made>>{};
+
+  Future<_Made> _made(
+    String voiceId,
+    String text,
+    String name, {
+    String? of,
+    String? previousText,
+    String? nextText,
+    required bool soon,
+  }) =>
+      _asking[name] ??= _make(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: soon)
+          .whenComplete(() {
+        // (Not handed back: it is this very answer, which would then wait
+        // for itself.)
+        _asking.remove(name);
+      });
+
+  /// It gave this phone nothing it could read when asked for compressed
+  /// speech: raw sound is asked for since, which is heard but not kept.
+  bool _rawOnly = false;
+
+  Future<_Made> _make(
+    String voiceId,
+    String text,
+    String name, {
+    String? of,
+    String? previousText,
+    String? nextText,
+    required bool soon,
+  }) async {
+    if (!_rawOnly) {
+      final (sound, words) = await _ask(voiceId, text, previousText: previousText, nextText: nextText, raw: false, soon: soon);
+      try {
+        final pcm = await OnlineSpeech.instance.keep(name, sound, of: of, rate: rate, about: (_) => _Made.wordsTo(words));
+        return _Made(pcm, words);
+      } on SoundUnread catch (e) {
+        debugPrint('Anagnost: ElevenLabs: $e');
+      }
+    }
+    final (pcm, words) = await _ask(voiceId, text, previousText: previousText, nextText: nextText, raw: true, soon: soon);
+    _rawOnly = true;
+    return _Made(pcm, words);
+  }
+
+  /// What ElevenLabs sends for [text]: the speech, as Opus or, [raw], as
+  /// 16-bit samples, and where each word is said.
+  Future<(Uint8List, List<({int start, int end, int frame})>)> _ask(
+    String voiceId,
+    String text, {
+    String? previousText,
+    String? nextText,
+    required bool raw,
+    required bool soon,
+  }) async {
+    final key = _secrets?[_keyName];
+    if (key == null || key.isEmpty) {
+      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.');
+    }
     // What comes before and after, so the voice goes on in one tone across
     // sentences (ElevenLabs reads them for context and does not charge for
     // them): the end of the one before, the start of the one after.
     final before = previousText?.trim() ?? '';
     final after = nextText?.trim() ?? '';
     final body = await _post(
-      '/v1/text-to-speech/${Uri.encodeComponent(voiceId)}/with-timestamps?output_format=pcm_$rate',
+      '/v1/text-to-speech/${Uri.encodeComponent(voiceId)}/with-timestamps?output_format=${raw ? 'pcm_$rate' : 'opus_48000_32'}',
       key,
       {
         'text': text,
-        'model_id': modelId,
+        'model_id': model.id,
         if (before.isNotEmpty) 'previous_text': before.length > 600 ? before.substring(before.length - 600) : before,
         if (after.isNotEmpty) 'next_text': after.length > 600 ? after.substring(0, 600) : after,
       },
+      chars: text.length,
+      soon: soon,
     );
     if (body is! Map || body['audio_base64'] is! String) throw const ElevenError('ElevenLabs sent no speech.');
-    final pcm = base64Decode(body['audio_base64'] as String);
     final align = (body['alignment'] ?? body['normalized_alignment']) as Map?;
-    final words = wordsOf(text, align);
-    final made = _Made(pcm, words);
-    final name = _cacheName(voiceId, modelId, text);
-    try {
-      await File('${_cache.path}/$name.pcm').writeAsBytes(pcm, flush: true);
-      await File('${_cache.path}/$name.json').writeAsString(jsonEncode(_Made.wordsTo(words)));
-      unawaited(_trim());
-    } on Object {
-      // Asked for again next time.
-    }
-    return made;
+    return (base64Decode(body['audio_base64'] as String), wordsOf(text, align));
   }
 
   /// Where each word of [text] starts in the speech, from when each letter
@@ -361,87 +414,38 @@ class ElevenLabs extends ChangeNotifier {
     ];
   }
 
-  /// Least lately heard sentences go once there are more than [keepBytes].
-  Future<void> _trim() async {
-    try {
-      final files = <File, FileStat>{};
-      var total = 0;
-      await for (final e in _cache.list()) {
-        if (e is File && e.path.endsWith('.pcm')) {
-          final s = await e.stat();
-          files[e] = s;
-          total += s.size;
-        }
-      }
-      if (total <= keepBytes) return;
-      final old = files.entries.toList()..sort((a, b) => a.value.modified.compareTo(b.value.modified));
-      for (final e in old) {
-        if (total <= keepBytes * 0.9) break;
-        total -= e.value.size;
-        await e.key.delete();
-        final words = File(e.key.path.replaceFirst(RegExp(r'\.pcm$'), '.json'));
-        if (await words.exists()) await words.delete();
-      }
-    } on Object {
-      // Tried again after the next sentence.
-    }
-  }
-
-  /// How many sentences are kept, and their size in bytes.
-  Future<({int sentences, int bytes})> kept() async {
-    var n = 0, bytes = 0;
-    try {
-      await for (final e in _cache.list()) {
-        if (e is File && e.path.endsWith('.pcm')) {
-          n++;
-          bytes += await e.length();
-        }
-      }
-    } on Object {
-      // None.
-    }
-    return (sentences: n, bytes: bytes);
-  }
-
-  /// Forget every kept sentence (they are asked for, and paid for, again).
-  Future<void> clearKept() async {
-    try {
-      await _cache.delete(recursive: true);
-    } on Object {
-      // Not there.
-    }
-  }
-
   Future<Object?> _get(String path, String key) => _send('GET', path, key, null);
 
-  Future<Object?> _post(String path, String key, Map<String, Object?> body) => _send('POST', path, key, body);
+  Future<Object?> _post(String path, String key, Map<String, Object?> body, {required int chars, required bool soon}) =>
+      _send('POST', path, key, body, chars: chars, soon: soon);
 
-  Future<Object?> _send(String method, String path, String key, Map<String, Object?>? body) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  Future<Object?> _send(String method, String path, String key, Map<String, Object?>? body, {int? chars, bool soon = false}) async {
     try {
-      final req = await client.openUrl(method, Uri.parse('$api$path'));
-      req.headers
-        ..set('xi-api-key', key)
-        ..set(HttpHeaders.acceptHeader, 'application/json')
-        ..set(HttpHeaders.userAgentHeader, 'Anagnost');
-      if (body != null) {
-        req.headers.contentType = ContentType.json;
-        req.add(utf8.encode(jsonEncode(body)));
-      }
-      final res = await req.close().timeout(const Duration(seconds: 45));
-      final text = await res.transform(utf8.decoder).join();
-      if (res.statusCode == 200) return jsonDecode(text);
-      throw ElevenError(_said(res.statusCode, text), status: res.statusCode);
-    } on ElevenError {
-      rethrow;
+      final answer = await OnlineLine.instance.send(
+        method,
+        Uri.parse('$api$path'),
+        headers: {
+          'xi-api-key': key,
+          HttpHeaders.acceptHeader: 'application/json',
+          if (body != null) HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8',
+        },
+        body: body == null ? null : utf8.encode(jsonEncode(body)),
+        chars: chars,
+        limit: soon ? OnlineLine.soon : OnlineLine.inTime,
+      );
+      final text = utf8.decode(answer.body, allowMalformed: true);
+      if (answer.status == 200) return jsonDecode(text);
+      // Not from ElevenLabs: a network that wants a sign-in first.
+      if (answer.status >= 300 && answer.status < 400) throw const SocketException('sent elsewhere');
+      throw ElevenError(_said(answer.status, text), status: answer.status);
     } on TimeoutException {
-      throw const ElevenError('ElevenLabs did not answer in time. Check the internet connection.');
-    } on SocketException {
-      throw const ElevenError('Could not reach ElevenLabs. Check the internet connection.');
+      throw const ElevenError('ElevenLabs did not answer in time.');
+    } on FormatException {
+      throw const ElevenError('ElevenLabs did not answer as it should. Check the internet connection.');
     } on HandshakeException {
       throw const ElevenError('Could not reach ElevenLabs securely. Check the internet connection.');
-    } finally {
-      client.close(force: true);
+    } on IOException {
+      throw const ElevenError('Could not reach ElevenLabs. Check the internet connection.');
     }
   }
 
@@ -467,7 +471,7 @@ class ElevenLabs extends ChangeNotifier {
     if (status == 401) return 'ElevenLabs did not accept the key. Check it on elevenlabs.io.';
     if (status == 402) return 'Your ElevenLabs plan does not allow this voice or model.';
     if (status == 404) return 'That ElevenLabs voice is not in your account any more.';
-    if (status == 429) return 'ElevenLabs is busy, or too many requests at once. It tries again in a moment.';
+    if (status == 429) return 'ElevenLabs is busy, or had too many requests at once.';
     return 'ElevenLabs said no ($status).';
   }
 

@@ -29,6 +29,7 @@ import 'fast_scroller.dart';
 import 'journal.dart' show JournalStamp, JournalStore;
 import 'journal_page.dart';
 import 'journal_screen.dart';
+import 'keep_offline.dart';
 import 'library_groups.dart' show groupable;
 import 'library_store.dart';
 import 'novel_move.dart' show chapterNumberOf;
@@ -36,6 +37,7 @@ import 'listening_session.dart' show BackgroundReading;
 import 'novel_screen.dart';
 import 'ocr_jobs.dart';
 import 'ocr_sheet.dart';
+import 'online_speech.dart';
 import 'organise.dart' show seriesLine, wordsLeft;
 import 'organise_sheets.dart';
 import 'pdf_look_sheet.dart' show pdfColumnsLabel, showPdfColumns;
@@ -677,6 +679,9 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     }
   }
 
+  /// The online voice this article is kept for offline in, if it is.
+  String? get _keptOffline => OnlineSpeech.instance.heldFor(_entry.id)?.voice;
+
   Widget _topBar(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, 0),
         child: Row(
@@ -741,6 +746,11 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                     await openJournal(context, bookId: _entry.id, bookTitle: _entry.title, stampNow: _stampNow);
                   case 'via':
                     await _askVia();
+                  case 'offline':
+                    unawaited(KeepOffline.instance.keep(_store, _entry.id, language: _language));
+                  case 'offlineNoMore':
+                    await KeepOffline.instance.letGo(_entry.id);
+                    if (context.mounted) showSnack(context, 'What was fetched is off the phone.');
                   case 'recording':
                     await _store.recordingOf(_entry.id)?.remove();
                     // Not wanted: or it would come again with the next Play.
@@ -814,6 +824,11 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                       // The one it has is on the page itself.
                       if (to != _written && !(_store.translationOf(_entry.id)?.to == to && _store.hasTranslation(_entry.id, to)))
                         PopupMenuItem(value: 'translate-$to', child: Text('Translate into ${languageName(to)}')),
+                  // Fetched in another voice, it is fetched again in this one.
+                  if (_keptOffline case final voice? when voice == _listen.voiceName || !isOnline(_listen.voiceName))
+                    const PopupMenuItem(value: 'offlineNoMore', child: Text('Remove what is kept for offline'))
+                  else if (isOnline(_listen.voiceName) && !_listen.narrated && !_entry.finished)
+                    const PopupMenuItem(value: 'offline', child: Text('Keep for offline')),
                   const PopupMenuItem(value: 'via', child: Text('Found via…')),
                   if (_store.recordingOf(_entry.id)?.here ?? false)
                     const PopupMenuItem(value: 'recording', child: Text('Remove the recording')),
@@ -886,6 +901,8 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 ),
         if (_written case final language?)
           ArticleTranslationRow(store: _store, entry: e, language: language, offer: _offersTranslation),
+        if (isOnline(_listen.voiceName))
+          KeepOfflineRow(store: _store, id: e.id, language: _language, voice: _listen.voiceName),
         if (_store.recordingOf(e.id) case final recording?)
           ListenableBuilder(
             listenable: recording,

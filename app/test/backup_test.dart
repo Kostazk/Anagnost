@@ -398,7 +398,7 @@ void main() {
 
     // Cloud backup (and Android 11's) name what they take: only includes,
     // and no cache or key among them.
-    const caches = ['elevenlabs/', 'cloud_voices/', 'memory_series/', 'incoming/', '.restore/', 'voices/'];
+    const caches = ['online_voices/', 'elevenlabs/', 'cloud_voices/', 'memory_series/', 'incoming/', '.restore/', 'voices/'];
     for (final text in [section(rules, 'cloud-backup'), section(full, 'full-backup-content')]) {
       final taken = rows(text);
       expect(taken.every((r) => r.$1 == 'include'), isTrue);
@@ -415,7 +415,7 @@ void main() {
     for (final key in ['.secrets.json', '.ai_usage.json', '.ai_log.json', 'sources/cookies.json']) {
       expect(left, contains(('exclude', 'file', key)));
     }
-    for (final cache in ['elevenlabs/', 'cloud_voices/', 'memory_series/', 'incoming/', '.restore/']) {
+    for (final cache in ['online_voices/', 'elevenlabs/', 'cloud_voices/', 'memory_series/', 'incoming/', '.restore/']) {
       expect(left, containsAll([('exclude', 'file', cache), ('exclude', 'external', cache)]), reason: cache);
     }
   });

@@ -484,7 +484,7 @@ void main() {
       expect(find.text('Papers'), findsOneWidget);
       expect(ListeningPrefs.loaded!.papersBySite, {'Hegel Bulletin': true});
       await tester.tap(find.text('Undo'));
-      await io(tester, until: () => find.text('Essays').evaluate().isNotEmpty);
+      await io(tester, until: () => find.text('Essays').evaluate().isNotEmpty && find.text('Papers').evaluate().isEmpty);
       expect(find.text('Papers'), findsNothing);
       expect(ListeningPrefs.loaded!.papersBySite, isEmpty);
       await finish(tester);

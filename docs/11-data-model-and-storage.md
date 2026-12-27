@@ -152,9 +152,9 @@ reading_lists.json      the address of the reading lists, the last good copy of 
                         the first time it was read)
 .ai_usage.json          2.0: each AI key's calls and tokens per day, thirty days kept
 .ai_log.json            2.2.0: What was sent, the last 300 calls to the AI
-elevenlabs/             2.9.0: ElevenLabs sentences as made, <hash>.pcm and <hash>.json
-                        (11.10)
-cloud_voices/           2.9.0: the same for OpenAI, Google Cloud and Azure (11.10)
+online_voices/          what the own-key voices said: <book>/<hash>.ogg and .json, with
+                        offline.json where it was asked to be kept (11.10). Up to
+                        Anagnost 1.1: elevenlabs/ and cloud_voices/, raw, deleted when seen
 elevenlabs_voices.json  the account's voices, as last listed
 cloud_voices_<service>.json
                         each cloud service's voices, as last listed
@@ -266,8 +266,8 @@ turns it into a unit with `unitForCursor`.
   match (`KEPT_ON_PHONE` in `LibraryBackup.kt`, `keptOnPhone` in `backup.dart`):
   `voices/` (natural voices), `ocr/` (OCR data, and a scan still being read: its text
   goes with its book once made), `app_update.json`, the error log and `errors.exits`,
-  and the voice log and tap log with their `.on` flags, and since 2.11.0 `elevenlabs/`
-  and `cloud_voices/` (the own-key voices' kept sentences, up to 400 MB each). Backups
+  and the voice log and tap log with their `.on` flags, and `online_voices/` (the own-key
+  voices' kept sentences; `elevenlabs/` and `cloud_voices/` since 2.11.0). Backups
   have left out the tap log since 2.9.2, as a restore always did, and since 2.11.0
   `memory_series/` too: a series' All books view is made again each time it is opened.
   After 2.11.2 the list has `dictionaries/` too (the StarDict files; `dictionaries.json`,
@@ -339,10 +339,10 @@ turns it into a unit with `unitForCursor`.
   sources' lists, installed list and plugins. Not the books: those come back from
   TomeVoice's own backup. A phone-to-phone transfer has no such cap and takes everything
   but `.secrets.json`, `.ai_usage.json`, `.ai_log.json` and the sources' cookies, and since
-  2.11.0 but the caches: `elevenlabs/`, `cloud_voices/`, `memory_series/`, `incoming/` and
-  `.restore/`, each left out both in the phone's storage for the app and in the app's own
-  storage. Audiobooks' audio and dictionaries are not left out of a phone-to-phone
-  transfer.
+  2.11.0 but the caches: `online_voices/` (and `elevenlabs/` and `cloud_voices/` before
+  it), `memory_series/`, `incoming/` and `.restore/`, each left out both in the phone's
+  storage for the app and in the app's own storage. Audiobooks' audio and dictionaries are
+  not left out of a phone-to-phone transfer.
 
 ## 11.6 Secret shelves
 
@@ -549,11 +549,15 @@ Files and keys added from 2.1 to 2.11.0, each where it is read; those added afte
   `openai`, `google` and `azure`, with `cloud.azure.region`, `cloud.openai.model` and
   `cloud.openai.style`. A book's voice is named in `prefs.json` as any voice is, as
   `eleven:<voice id>` or `cloud:<service>:<voice>`. Each sentence is made once at normal
-  speed and kept in internal storage, in `elevenlabs/` or `cloud_voices/`, as
-  `<hash>.pcm` (16-bit PCM) and `<hash>.json` (its word timings); the hash is of the
-  voice, the model and the text. Heard again, at any speed, nothing more is paid. Each
-  folder keeps at most 400 MB, and the sentences heard least lately go first. The voice
-  lists are kept as `elevenlabs_voices.json` and `cloud_voices_<service>.json`.
+  speed and kept in internal storage as it came, in `online_voices/<book>/` (a voice tried
+  out: in `online_voices/` itself), as `<hash>.ogg` (Opus) and `<hash>.json` (its word
+  timings); the hash is of the voice, the model and the text. Heard again, at any speed,
+  nothing more is paid. A book's folder goes once it is finished or removed
+  (`LibraryStore.clearSpeech`). Until then at most 200 MB is kept, and the sentences heard
+  least lately go first; a folder with `offline.json` in it (the voice, and whether all of
+  it came) was asked for with Keep for offline, is not counted, and stays. The voice lists
+  are kept as `elevenlabs_voices.json` and `cloud_voices_<service>.json`. The natural voice
+  that stands in for them, per language, is `standbyByLanguage` in `prefs.json`.
 - **Logs to share**: the voice log (2.6.1) and the tap log (2.6.4) are described in
   11.1. Both are on `note_log.dart`: off unless a flag file (`voice-log.on`,
   `tap-log.on`) is there; on, notes gather in memory and are added to the file a few

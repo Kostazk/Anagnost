@@ -15,6 +15,7 @@ import 'dialogue.dart';
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'neural_voices.dart';
+import 'online_speech.dart';
 import 'reading_rules.dart';
 import 'speech_service.dart';
 import 'voice_first.dart';
@@ -228,6 +229,7 @@ class PlaybackScheduler {
     this.quoteOpenAt,
     this.quickStart = true,
     this.fallbackVoiceOf,
+    this.standbyVoiceOf,
     this.speakers,
     this.narration,
     this.noVoice,
@@ -293,6 +295,11 @@ class PlaybackScheduler {
   /// skipped and the book stopping.
   final String? Function()? fallbackVoiceOf;
 
+  /// The natural voice on the phone that takes over while an online one is
+  /// out of reach (a tunnel, a plane), or for good when its service will not
+  /// go on; [fallbackVoiceOf]'s when there is none.
+  final String? Function()? standbyVoiceOf;
+
   /// The book's cast: its characters' lines in voices of their own. Null
   /// (or a cast that gives nobody a voice) reads every quotation in the
   /// dialogue voice, exactly as before.
@@ -330,9 +337,10 @@ class PlaybackScheduler {
     // for the sound, and anywhere else they come at once, without it. Those
     // of another sentence, where the reader was before scrolling on, are no
     // help to this one.
-    final ready = _startAhead?.unit == _next;
+    final made = _startAhead?.unit == _next;
+    final ready = made || _fetchedAt(_next);
     if (ready && _next > 0) {
-      _unopened = true;
+      _unopened = made;
       return;
     }
     _ring(ready: ready);
@@ -399,7 +407,23 @@ class PlaybackScheduler {
   /// (LibraryStore.settlePlaces).
   static void Function()? onPaused;
 
+  /// How much is made ahead of what is heard by a voice on the phone.
   static const _ahead = Duration(seconds: 10);
+
+  /// And by an online one: enough for a lift or a short tunnel, and no more
+  /// than that asked for (and paid for) in vain by whoever skips on.
+  static const onlineAhead = Duration(minutes: 1);
+
+  /// While the connection struggles ([OnlineLine.struggling]).
+  static const strugglingAhead = Duration(minutes: 3);
+
+  /// How much is made ahead now, by the voice that reads now.
+  Duration _aheadNow = _ahead;
+
+  Duration _aheadOf() =>
+      [voiceNameOf(), dialogueVoiceOf?.call()].any((v) => isOnline(v) && !_failed.contains(v))
+          ? (OnlineLine.instance.struggling ? strugglingAhead : onlineAhead)
+          : _ahead;
 
   /// A pause longer than this goes back to the start of the sentence on
   /// resume (docs/05 section 5.8): after a few seconds away, the listener
@@ -476,9 +500,17 @@ class PlaybackScheduler {
   /// The player was restarted once in this play after it stopped moving.
   bool _restarted = false;
 
-  /// Natural voices that failed in this scheduler: the phone's voice reads
-  /// in their place (a natural dialogue voice: the narrator's).
+  /// Natural and online voices that failed in this scheduler: the phone's
+  /// voice, or the one on standby, reads in their place (a dialogue voice:
+  /// the narrator's).
   final _failed = <String>{};
+
+  /// Those among them only out of reach, and when each is asked again.
+  final _back = <String, Timer>{};
+
+  /// What to say once the voice on standby is heard in an online one's
+  /// place. With a minute in hand the connection is often back before then.
+  String? _handedOver;
 
   /// What is queued was made before a change to how sentences are said
   /// (speed, voice, pitch, pauses, a pronunciation): see [remake].
@@ -743,6 +775,15 @@ class PlaybackScheduler {
       }
     }
     beforePlay?.call(this);
+    // Read afresh: an online voice that was out of reach is tried itself,
+    // rather than waited for.
+    if (!active) {
+      for (final v in [..._back.keys]) {
+        _back.remove(v)?.cancel();
+        _failed.remove(v);
+      }
+      _handedOver = null;
+    }
     // The first words made ahead (see [makeAhead]) are this start's to use,
     // if they are its words said its way; one still being made is let go.
     _aheadGen++;
@@ -857,6 +898,7 @@ class PlaybackScheduler {
       character = asked;
     }
     final (narrator, _, quoted) = _voicesFor(character);
+    if (isOnline(narrator)) return _fetchOpening(i);
     final natural = neuralVoiceFor(narrator);
     if (natural == null || !NeuralEngine.instance.holds(natural)) return;
     // Quotations are said in two voices, put together as they are made.
@@ -889,6 +931,90 @@ class PlaybackScheduler {
       // Made when Play is pressed, as before.
     }
   }
+
+  /// About how many characters an online voice is asked for as something is
+  /// opened, whether or not it is then listened to.
+  static const openingChars = 200;
+
+  /// With an online voice, the first sentence or two at [from] fetched as
+  /// the page opens, [openingChars] of them at most: Play is then heard at
+  /// once, and what comes after them is fetched while they are said. Of a
+  /// first sentence longer than that, its first clause, as Play would ask
+  /// for it.
+  Future<void> _fetchOpening(int from) async {
+    final gen = ++_aheadGen;
+    bool over() => gen != _aheadGen || _disposed || active;
+    var left = openingChars;
+    try {
+      for (var i = from; i < units.length && i < from + 6 && left > 0; i++) {
+        final parts = await onlineParts(i);
+        if (over()) return;
+        for (final p in parts) {
+          if (p.text.length > left) {
+            if (i > from || !p.whole) return;
+            final cut = quickStart ? firstClauseEnd(p.text) : -1;
+            return await service.fetch(
+              p.voice,
+              cut > 0 ? p.text.substring(0, cut).trimRight() : p.text,
+              previousText: p.before,
+              nextText: cut > 0 ? p.text.substring(cut) : p.after,
+            );
+          }
+          await service.fetch(p.voice, p.text, previousText: p.before, nextText: p.after);
+          if (over()) return;
+          left -= p.text.length;
+        }
+      }
+    } on Object {
+      // Asked for when Play is pressed.
+    }
+  }
+
+  /// Whether what a start at sentence [i] says first was fetched already.
+  bool _fetchedAt(int i) {
+    final voice = voiceNameOf();
+    if (!isOnline(voice) || _failed.contains(voice) || i >= units.length) return false;
+    final text = (respell?.call(units[i]) ?? Respelled.same(units[i].text)).text;
+    if (service.keeps(voice!, text)) return true;
+    final cut = quickStart ? firstClauseEnd(text) : -1;
+    return cut > 0 && service.keeps(voice, text.substring(0, cut).trimRight());
+  }
+
+  /// What the online voices say of sentence [i], in turn, as reading it aloud
+  /// asks them for it; nothing for one said by a recording, by a voice on the
+  /// phone, or not at all. [whole]: it is all of the sentence, with what is
+  /// said before and after it for a voice that is told ([_around]).
+  Future<List<({String voice, String text, bool whole, String? before, String? after})>> onlineParts(int i) async {
+    final told = narration?.at(i);
+    if (told != null && told != NarrationRole.voiced) return const [];
+    final text = (respell?.call(units[i]) ?? Respelled.same(units[i].text)).text;
+    if (!_sayable.hasMatch(text)) return const [];
+    final narrator = voiceNameOf();
+    var quoted = await quoteVoiceAt(i);
+    if (quoted == narrator) quoted = null;
+    final open = quoted == null ? null : quoteOpenAt?.call(i);
+    final parts = quoted == null || (open != true && !text.contains(_quoteMark))
+        ? const <Part>[]
+        : splitDialogue(text, startsInside: open);
+    if (parts.length <= 1) {
+      final voice = parts.isNotEmpty && parts.single.spoken ? quoted : narrator;
+      if (voice == null || !isOnline(voice)) return const [];
+      return [(voice: voice, text: text, whole: true, before: _around(voice, i - 1), after: _around(voice, i + 1))];
+    }
+    return [
+      for (final p in parts)
+        if (p.spoken ? quoted : narrator case final voice? when isOnline(voice))
+          (voice: voice, text: p.text, whole: false, before: null, after: null),
+    ];
+  }
+
+  /// Sentence [j] as said, for an ElevenLabs [voice] that says the one beside
+  /// it. Told the sentences either side, it carries the reading on in one
+  /// voice and tone rather than saying each sentence cold; it does not charge
+  /// for them. Null for any other voice, which has no use for them.
+  String? _around(String? voice, int j) => !isEleven(voice) || j < 0 || j >= units.length
+      ? null
+      : (respell?.call(units[j]) ?? Respelled.same(units[j].text)).text;
 
   /// The first words made ahead are let go (the page that asked for them
   /// closed), and one being made is not kept.
@@ -1084,6 +1210,10 @@ class PlaybackScheduler {
     _stopTicker();
     _rewindTimer?.cancel();
     _remakeTimer?.cancel();
+    for (final t in _back.values) {
+      t.cancel();
+    }
+    _back.clear();
     unawaited(_focusWait?.cancel());
     if (_fade != null) {
       _fade?.cancel();
@@ -1289,49 +1419,137 @@ class PlaybackScheduler {
   static const offlineHint = 'The voice needs the internet and could not reach it. Try again, or pick a voice '
       "that works offline (or download this language's voice in the phone's speech settings).";
 
+  /// The voice that reads in the place of [voice], which failed: for an
+  /// online one the natural voice on standby, where there is one; else the
+  /// phone's own.
+  String? _inPlaceOf(String? voice) {
+    if (isOnline(voice)) {
+      final standby = standbyVoiceOf?.call();
+      if (standby != null && standby != voice && !_failed.contains(standby)) return standby;
+    }
+    return fallbackVoiceOf?.call();
+  }
+
   /// A natural voice in this sentence failed: the phone's voice reads from
   /// here (a natural dialogue voice gives way to the narrator's, and a
   /// character's to the dialogue voice), with a line on screen saying why.
-  /// False when there is nothing to fall back to.
+  /// An online one gives way to the natural voice on standby. False when
+  /// there is nothing to fall back to.
   bool _fallBack(String? narrator, String? dialogue, Object e, {bool character = false}) {
-    // An ElevenLabs voice too: out of credits, offline, a key gone.
-    bool gives(String? v) => (isNeural(v) || isEleven(v) || isCloud(v)) && !_failed.contains(v);
+    // An online voice too: out of credits, offline, a key gone.
+    bool gives(String? v) => (isNeural(v) || isOnline(v)) && !_failed.contains(v);
     final natural = [
       if (gives(narrator)) narrator!,
       if (gives(dialogue)) dialogue!,
     ];
     if (natural.isEmpty) return false;
-    if (natural.contains(narrator) && fallbackVoiceOf?.call() == null) return false;
+    final reads = natural.contains(narrator);
+    final instead = reads ? _inPlaceOf(narrator) : null;
+    if (reads && instead == null) return false;
     _failed.addAll(natural);
-    // ElevenLabs out of reach for now (not the key, the plan or the
-    // credits): asked again in a while, so a tunnel does not lose the
-    // voice for the rest of the book.
+    // Out of reach for now (not the key, the plan or the credits): asked
+    // again until it answers, so a tunnel does not lose the voice for the
+    // rest of the book.
     final passing = e is PaidVoiceError && e.passing;
     if (passing) {
-      final back = [for (final v in natural) if (isEleven(v) || isCloud(v)) v];
-      Timer(const Duration(minutes: 2), () => _failed.removeAll(back));
+      for (final v in natural) {
+        if (isOnline(v)) _askAgain(v);
+      }
     }
     VoiceLog.instance.note('fallback', {
       'from': natural.first,
-      'to': fallbackVoiceOf?.call() ?? '',
+      'to': instead ?? '',
       'why': voiceLogError(e),
     });
-    final name = neuralVoiceFor(natural.first)?.name ??
-        ElevenLabs.instance.byVoiceName(natural.first)?.name ??
-        CloudVoices.instance.byVoiceName(natural.first)?.name ??
-        'The natural voice';
-    debugPrint('TomeVoice: $name failed ($e); reading on in the phone\'s voice');
-    // ElevenLabs says why (credits, the key, the network).
-    notice.value = e is PaidVoiceError
-        ? (natural.contains(narrator)
-            ? "${e.message} The phone's own voice reads on${passing ? ' for now' : ''}."
-            : '${e.message} The narrator reads the dialogue${passing ? ' for now' : ''}.')
-        : natural.contains(narrator)
-        ? "$name could not speak on this phone, so the phone's own voice reads on."
+    final name = _nameOf(natural.first) ?? 'The natural voice';
+    final other = neuralVoiceFor(instead)?.name ?? "The phone's own voice";
+    debugPrint('TomeVoice: $name failed ($e); reading on in ${instead ?? 'the narrator\'s voice'}');
+    if (e is PaidVoiceError) {
+      // The service says why (credits, the key, the network).
+      final said = reads
+          ? '${e.message} $other reads on${passing ? ' until the voice is back' : ''}.'
+          : '${e.message} The narrator reads the dialogue${passing ? ' for now' : ''}.';
+      if (reads && passing) {
+        _handedOver = said;
+      } else {
+        notice.value = said;
+      }
+      return true;
+    }
+    notice.value = reads
+        ? "$name could not speak on this phone, so ${neuralVoiceFor(instead)?.name ?? "the phone's own voice"} reads on."
         : character
             ? "$name could not speak on this phone, so its character's lines are read in the dialogue voice."
             : '$name could not speak on this phone, so the narrator reads the dialogue too.';
     return true;
+  }
+
+  /// A voice as its reader knows it.
+  static String? _nameOf(String? voice) =>
+      neuralVoiceFor(voice)?.name ??
+      ElevenLabs.instance.byVoiceName(voice)?.name ??
+      CloudVoices.instance.byVoiceName(voice)?.name;
+
+  /// How long until an online voice out of reach is asked again: at first,
+  /// and once it has not answered three times.
+  @visibleForTesting
+  static (Duration, Duration) askAgainAfter = const (Duration(seconds: 10), Duration(seconds: 30));
+
+  /// The online [voice], out of reach, is asked for a sentence soon to be
+  /// read, again and again; once it answers it reads on, from the start of
+  /// the next sentence to be made. Nothing is asked while the reading is
+  /// paused; ended, the next Play tries the voice itself.
+  void _askAgain(String voice, {int tries = 0}) {
+    _back.remove(voice)?.cancel();
+    _back[voice] = Timer(tries < 3 ? askAgainAfter.$1 : askAgainAfter.$2, () async {
+      _back.remove(voice);
+      if (_disposed || !active) {
+        _failed.remove(voice);
+        return;
+      }
+      if (state.value == PlayState.paused) {
+        _askAgain(voice, tries: tries);
+        return;
+      }
+      final answers = await _answers(voice);
+      if (_disposed || !_failed.contains(voice) || _back.containsKey(voice)) return;
+      if (!answers) {
+        _askAgain(voice, tries: tries + 1);
+        return;
+      }
+      _failed.remove(voice);
+      _handedOver = null;
+      VoiceLog.instance.note('voice back', {'voice': voice, 'tries': tries + 1});
+      _wake();
+    });
+  }
+
+  /// Whether [voice] says the first sentence from here that it has not said
+  /// yet (kept, so it is not asked for in vain).
+  Future<bool> _answers(String voice) async {
+    // The one being made is the other voice's.
+    final from = _room == null ? _next + 1 : _next;
+    try {
+      for (var i = from; i < units.length && i < from + 30; i++) {
+        for (final p in await onlineParts(i)) {
+          if (p.voice != voice || service.keeps(voice, p.text)) continue;
+          await service.fetch(voice, p.text, previousText: p.before, nextText: p.after);
+          return true;
+        }
+      }
+    } on Object {
+      // Not yet.
+    }
+    return false;
+  }
+
+  /// The voice on standby made ready to go on at once: what is in hand of an
+  /// online voice that does not answer lasts longer than the model takes to
+  /// load.
+  void _warmStandby() {
+    final natural = neuralVoiceFor(_inPlaceOf(voiceNameOf()));
+    if (natural == null || NeuralEngine.instance.holds(natural)) return;
+    unawaited(NeuralEngine.instance.warm(natural));
   }
 
   Future<void> _fill(int gen) async {
@@ -1340,7 +1558,8 @@ class PlaybackScheduler {
     while (gen == _gen) {
       if (_next >= units.length) break;
       var ahead = _queuedEnd - _position;
-      if (_chunks.isNotEmpty && ahead > _rate * _ahead.inSeconds) {
+      _aheadNow = _aheadOf();
+      if (_chunks.isNotEmpty && ahead > _rate * _aheadNow.inSeconds) {
         // Full: wait for the head to make room, without polling.
         await (_room ??= Completer<void>()).future;
         continue;
@@ -1398,7 +1617,12 @@ class PlaybackScheduler {
       final watch = Stopwatch()..start();
       // A natural voice that failed is not asked again: the phone's voice
       // (the narrator's, for dialogue) reads in its place.
-      final (narrator, dialogue, quoted) = _voicesFor(character);
+      var (narrator, dialogue, quoted) = _voicesFor(character);
+      // An online voice out of reach still reads what is kept of it (an
+      // article fetched for offline).
+      final own = voiceNameOf();
+      if (narrator != own && isOnline(own) && quoted == null && service.keeps(own!, text)) narrator = own;
+      final wavering = isOnline(own) && (_failed.contains(own) || OnlineLine.instance.struggling);
       // A natural voice switched away from (or one that failed) is let go
       // now, before another loads, not minutes later. The cast's stay: each
       // is admitted only while the phone holds them all (cast.dart).
@@ -1408,6 +1632,8 @@ class PlaybackScheduler {
           dialogue,
           if (quoted != dialogue) quoted,
           if (cast != null) ...cast.voices.where((v) => !_failed.contains(v)),
+          // Ready for when the connection gives up.
+          if (wavering) _inPlaceOf(own),
         ])
           if (neuralVoiceFor(v) case final natural?) natural,
       ]);
@@ -1440,16 +1666,15 @@ class PlaybackScheduler {
         // online voice was out of reach): the rest is made from there, so
         // nothing is said twice or left out.
         final done = _partial?.unit == i ? _partial!.chars : 0;
-        final cut = done > 0 ? done : (quickStart && plain && (starting || behind) ? firstClauseEnd(text) : -1);
-        // An ElevenLabs voice is told the sentences either side of the one
-        // it says (or the rest of it, for a first clause made alone), so it
-        // carries the reading on in one voice and tone rather than saying
-        // each sentence cold. They are not charged for; nothing else uses
-        // them.
-        String? around(int j) =>
-            !isEleven(narrator) || j < 0 || j >= units.length ? null : (respell?.call(units[j]) ?? Respelled.same(units[j].text)).text;
-        final before = around(i - 1);
-        final after = around(i + 1);
+        final cut = done > 0
+            ? done
+            : quickStart && plain && _inTwo(narrator, text, starting || behind)
+                ? firstClauseEnd(text)
+                : -1;
+        // For an ElevenLabs voice (of a first clause made alone, the rest of
+        // its sentence comes after it).
+        final before = _around(narrator, i - 1);
+        final after = _around(narrator, i + 1);
         var headSpeechMs = 0;
         if (cut > 0 && done == 0) {
           final at = atSpeedNow();
@@ -1588,6 +1813,10 @@ class PlaybackScheduler {
         }
         // (Overtaken just as it was queued: the rewind sets where to go on.)
         if (gen != _gen) return;
+        if (_handedOver case final said? when narrator != own) {
+          _handedOver = null;
+          notice.value = said;
+        }
         _partial = null;
         _next = i + 1;
         failures = 0;
@@ -1650,12 +1879,18 @@ class PlaybackScheduler {
         // A natural voice that cannot speak (a broken download, too little
         // memory, its worker gone): the same sentence again in the phone's
         // voice, not skipped.
-        // ElevenLabs busy, or out of reach for a moment: the same sentence
-        // again, after a breath, twice, before it counts.
-        if (e is PaidVoiceError && e.passing && retries < 2) {
-          retries++;
-          await Future<void>.delayed(Duration(milliseconds: 900 * retries));
-          continue;
+        // An online voice busy, or out of reach for a moment: the same
+        // sentence again, after a breath, twice while there is speech in hand
+        // to wait it out. With none, once, and only where it said no at once:
+        // after seconds of silence another voice is better than more of it.
+        if (e is PaidVoiceError && e.passing) {
+          _warmStandby();
+          final inHand = (_queuedEnd - _position) * 1000 ~/ _rate;
+          if (inHand > 20000 ? retries < 2 : (retries == 0 && watch.elapsedMilliseconds < 1500)) {
+            retries++;
+            await Future<void>.delayed(Duration(milliseconds: 900 * retries));
+            continue;
+          }
         }
         retries = 0;
         // An ElevenLabs voice that cannot speak goes the way of a natural one.
@@ -1676,13 +1911,27 @@ class PlaybackScheduler {
     if (gen == _gen) _fillDone = true;
   }
 
+  /// Whether sentence [text] is said by [narrator] in two, its first clause
+  /// first: when it is [wanted] so (at a start, or behind), but not one an
+  /// online voice has said whole already; and one that it said in two before
+  /// is said so again, rather than asked for (and paid for) anew.
+  bool _inTwo(String? narrator, String text, bool wanted) {
+    if (!isOnline(narrator)) return wanted;
+    if (service.keeps(narrator!, text)) return false;
+    if (wanted) return true;
+    final cut = firstClauseEnd(text);
+    return cut > 0 &&
+        service.keeps(narrator, text.substring(0, cut).trimRight()) &&
+        service.keeps(narrator, text.substring(cut));
+  }
+
   /// Who says a sentence: the narrator (the phone's voice in place of a
   /// natural one that failed), the dialogue voice (none when it is the
   /// narrator's), and who says its quotations: the character's own voice
   /// (none, for one read in the narrator's), else the dialogue voice.
   (String?, String?, String?) _voicesFor(String? character) {
     var narrator = voiceNameOf();
-    if (_failed.contains(narrator)) narrator = fallbackVoiceOf?.call() ?? narrator;
+    if (_failed.contains(narrator)) narrator = _inPlaceOf(narrator) ?? narrator;
     var dialogue = dialogueVoiceOf?.call();
     if (_failed.contains(dialogue) || dialogue == narrator) dialogue = null;
     var quoted = dialogue;
@@ -1837,7 +2086,7 @@ class PlaybackScheduler {
         return;
       }
       _position = pos;
-      if (_room != null && _queuedEnd - pos <= _rate * _ahead.inSeconds) _wake();
+      if (_room != null && _queuedEnd - pos <= _rate * _aheadNow.inSeconds) _wake();
       if (_chunks.isEmpty) {
         if (_fillDone) await _finish(gen);
         return;

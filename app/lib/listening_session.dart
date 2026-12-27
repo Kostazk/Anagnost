@@ -10,6 +10,7 @@ import 'library_store.dart';
 import 'listen_sheet.dart';
 import 'marks.dart';
 import 'narration.dart';
+import 'neural_voices.dart';
 import 'prefs.dart';
 import 'reading_rules.dart';
 import 'recordings.dart';
@@ -18,6 +19,26 @@ import 'speech_service.dart';
 import 'stats.dart';
 import 'voices.dart';
 import 'web_reader.dart';
+
+/// The natural voice on the phone that reads [language] while an online one
+/// is out of reach: the one its reader had before it, else the one most of
+/// their books are read in, else any there is. Null with none.
+String? standbyVoice(ListeningPrefs prefs, String language) {
+  bool here(String? name) {
+    final v = neuralVoiceFor(name);
+    return v != null && v.language == language && NeuralVoices.instance.readable(v);
+  }
+
+  for (final name in [prefs.standbyByLanguage[language], prefs.voiceByLanguage[language]]) {
+    if (here(name)) return name;
+  }
+  final books = <String, int>{};
+  for (final name in prefs.voiceByBook.values.where(here)) {
+    books[name] = (books[name] ?? 0) + 1;
+  }
+  if (books.isNotEmpty) return books.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+  return NeuralVoices.instance.readableVoices.where((v) => v.language == language).firstOrNull?.voiceName;
+}
 
 /// The scheduler that reads [layout] of book [bookId] aloud, as the reader
 /// sets one up: its voice (and dialogue voice), speed, pronunciation fixes,
@@ -30,7 +51,7 @@ PlaybackScheduler readingScheduler({
   required ListeningPrefs Function() prefs,
   required String language,
   required String bookId,
-  SpeechService service = const SpeechService(),
+  SpeechService? service,
 }) {
   ListenController listen() =>
       ListenController(prefs: prefs(), language: language, bookId: bookId, onChanged: ({required bool restart}) {});
@@ -64,10 +85,11 @@ PlaybackScheduler readingScheduler({
     return straight.isOdd || opens > closes;
   }
 
-  sendHighlightOffsets(prefs(), service);
+  final voice = service ?? SpeechService(keptFor: bookId);
+  sendHighlightOffsets(prefs(), voice);
   late final PlaybackScheduler scheduler;
   scheduler = PlaybackScheduler(
-    service: service,
+    service: voice,
     units: layout.units,
     settingsFor: (text) => prefs().settingsFor(listen().voiceName, book: bookId, language: language).copyWith(text: text),
     engineIdOf: () => prefs().engineId ?? VoiceCatalog.instance.engineId,
@@ -88,6 +110,7 @@ PlaybackScheduler readingScheduler({
     pitchOf: (voice) => prefs().pitchOf(voice),
     quoteOpenAt: quoteOpenAt,
     fallbackVoiceOf: () => VoiceCatalog.instance.bestFor(language)?.name,
+    standbyVoiceOf: () => standbyVoice(prefs(), language),
     // A book in letters no voice here reads (Bengali, with Samsung's engine
     // alone): said so, not handed to a voice that crashes on it.
     noVoice: () =>

@@ -380,8 +380,8 @@ Since then:
   Google account; the books come back from TomeVoice's own backup. Keys and passwords
   (`.secrets.json`), the AI call log and the sources' sign-ins are never included. A
   phone-to-phone transfer takes everything else except, since 2.11.0, the caches:
-  `elevenlabs/` and `cloud_voices/` (sentences made on the reader's own keys, up to 400 MB
-  each), `memory_series/` (a series read as one, made again when opened), `incoming/`
+  `online_voices/` (sentences made on the reader's own keys; `elevenlabs/` and
+  `cloud_voices/` before), `memory_series/` (a series read as one, made again when opened), `incoming/`
   (imports half done) and `.restore/` (a backup being restored), each excluded both in the
   phone's storage for the app and in the app's own storage. Audiobooks' audio and
   dictionaries (2.12.0) go with such a transfer, though TomeVoice's own backups

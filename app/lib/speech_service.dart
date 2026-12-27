@@ -11,6 +11,7 @@ import 'package:tomevoice_document/tomevoice_document.dart' show mendIndicPdf, p
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'neural_voices.dart';
+import 'online_speech.dart';
 import 'reading_rules.dart' show Respelled;
 import 'scheduler.dart';
 
@@ -25,7 +26,11 @@ typedef DeviceInfo = ({String android, int sdk, String maker, String model});
 /// drift apart — the batch is only useful if it exercises the same code the
 /// user hears.
 class SpeechService {
-  const SpeechService();
+  const SpeechService({this.keptFor});
+
+  /// The article or book being read: what an online voice says is kept with
+  /// it, and goes when it is finished (online_speech.dart).
+  final String? keptFor;
 
   static const _channel = MethodChannel('tomevoice/tts');
 
@@ -113,6 +118,11 @@ class SpeechService {
     String? previousText,
     String? nextText,
   }) async {
+    // Said by a service, and nothing to do with the phone's own engine: it
+    // neither waits for that nor keeps it waiting.
+    if (isOnline(voiceName)) {
+      return _online(voiceName!, text, rate, soon: urgent, previousText: previousText, nextText: nextText);
+    }
     final previous = _synthBusy;
     final gate = Completer<void>();
     _synthBusy = gate.future;
@@ -126,26 +136,6 @@ class SpeechService {
       // it. Made anyway, each such sentence kept the jump's own one waiting
       // a whole sentence more, seconds of it with a natural voice.
       if (_cancels != cancels) throw PlatformException(code: 'TTS_STOPPED', message: 'Synthesis cancelled');
-      // An ElevenLabs voice, on the reader's own key (eleven_labs.dart).
-      if (isEleven(voiceName)) {
-        return await ElevenLabs.instance.synthesise(
-          voiceId: voiceName!.substring(elevenPrefix.length),
-          text: text,
-          speed: rate,
-          outDir: synthTempDir().path,
-          previousText: previousText,
-          nextText: nextText,
-        );
-      }
-      // A cloud voice (OpenAI, Google, Azure) on the reader's own key.
-      if (isCloud(voiceName)) {
-        return await CloudVoices.instance.synthesise(
-          voiceName: voiceName!,
-          text: text,
-          speed: rate,
-          outDir: synthTempDir().path,
-        );
-      }
       // A natural voice is made here, not by the phone's speech engine.
       final natural = neuralVoiceFor(voiceName);
       if (natural != null) {
@@ -171,12 +161,76 @@ class SpeechService {
     }
   }
 
+  /// An online voice (ElevenLabs, OpenAI, Google, Azure), on the reader's
+  /// own key.
+  Future<Map<String, Object?>> _online(
+    String voiceName,
+    String text,
+    double rate, {
+    required bool soon,
+    String? previousText,
+    String? nextText,
+  }) async {
+    // Skipping on, tap after tap: only where it stops is asked for, and
+    // paid for. The first tap waits for nothing.
+    final cancels = _cancels;
+    if (_quickly && !keeps(voiceName, text)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (_cancels != cancels) throw PlatformException(code: 'TTS_STOPPED', message: 'Synthesis cancelled');
+    }
+    return isEleven(voiceName)
+        ? await ElevenLabs.instance.synthesise(
+            voiceId: voiceName.substring(elevenPrefix.length),
+            text: text,
+            speed: rate,
+            outDir: synthTempDir().path,
+            previousText: previousText,
+            nextText: nextText,
+            of: keptFor,
+            soon: soon,
+          )
+        : await CloudVoices.instance.synthesise(
+            voiceName: voiceName,
+            text: text,
+            speed: rate,
+            outDir: synthTempDir().path,
+            of: keptFor,
+            soon: soon,
+          );
+  }
+
+  /// Whether what the online voice [voiceName] says for [text] is on the
+  /// phone already.
+  bool keeps(String voiceName, String text) => isEleven(voiceName)
+      ? ElevenLabs.instance.keeps(voiceName.substring(elevenPrefix.length), text, of: keptFor)
+      : CloudVoices.instance.keeps(voiceName, text, of: keptFor);
+
+  /// [text] as the online voice [voiceName] says it, fetched now for when it
+  /// is read.
+  Future<void> fetch(String voiceName, String text, {String? previousText, String? nextText}) => isEleven(voiceName)
+      ? ElevenLabs.instance.fetch(
+          voiceId: voiceName.substring(elevenPrefix.length),
+          text: text,
+          of: keptFor,
+          previousText: previousText,
+          nextText: nextText,
+        )
+      : CloudVoices.instance.fetch(voiceName: voiceName, text: text, of: keptFor);
+
+  /// When what was being made was last called off, and whether that came soon
+  /// after the time before.
+  static DateTime? _cancelledAt;
+  static bool _quickly = false;
+
   /// Abandon the sentence being synthesised (after a seek): the phone's
   /// engine stops at once; a natural voice stops after the piece it is on.
   /// Sentences still waiting for their turn are dropped, so what is asked
   /// for next is made next.
   Future<void> cancelSynthesis() {
     _cancels++;
+    final now = DateTime.now();
+    _quickly = _cancelledAt != null && now.difference(_cancelledAt!) < const Duration(milliseconds: 600);
+    _cancelledAt = now;
     NeuralEngine.instance.cancel();
     return _quiet('cancelSynthesis');
   }

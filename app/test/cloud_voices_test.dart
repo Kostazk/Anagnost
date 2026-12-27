@@ -8,8 +8,11 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_spike/cloud_voices.dart';
+import 'package:tomevoice_spike/online_speech.dart';
 import 'package:tomevoice_spike/secrets.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+
+import 'online_fixtures.dart';
 
 /// The sources [made]'s words come out with, as reading aloud reads them.
 List<WordTimingSource> _sources(Map<String, Object?> made, String text) {
@@ -63,7 +66,11 @@ class _Fake {
   int speechAsked = 0;
   Map<String, Object?>? lastJson;
   String? lastSsml;
+  String? lastFormat;
   String? lastAuth;
+
+  /// Answered to everything, whatever was asked.
+  String? instead;
 
   static Future<_Fake> start() async {
     final f = _Fake(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
@@ -81,6 +88,11 @@ class _Fake {
         req.headers.value('ocp-apim-subscription-key') ??
         req.uri.queryParameters['key'];
     lastAuth = key;
+    if (instead != null) {
+      res.write(instead);
+      await res.close();
+      return;
+    }
     if (key != 'good-key') {
       res.statusCode = path.contains('googleapis') || req.uri.queryParameters.containsKey('key') ? 400 : 401;
       res.write(jsonEncode({
@@ -94,7 +106,7 @@ class _Fake {
     } else if (path == '/v1/audio/speech') {
       speechAsked++;
       lastJson = (jsonDecode(body) as Map).cast<String, Object?>();
-      res.add(_speech());
+      res.add(lastJson!['response_format'] == 'pcm' ? _speech() : opusOf(_speech()));
     } else if (path == '/v1/voices') {
       res.write(jsonEncode({
         'voices': [
@@ -110,7 +122,8 @@ class _Fake {
       final ssml = (lastJson!['input'] as Map)['ssml'] as String? ?? '';
       final marks = RegExp(r'<mark name="(w\d+)"/>').allMatches(ssml).map((m) => m.group(1)).toList();
       res.write(jsonEncode({
-        'audioContent': base64Encode(_wavOf(_speech())),
+        'audioContent': base64Encode(
+            (lastJson!['audioConfig']! as Map)['audioEncoding'] == 'LINEAR16' ? _wavOf(_speech()) : opusOf(_speech())),
         'timepoints': [
           for (var i = 0; i < marks.length; i++) {'markName': marks[i], 'timeSeconds': 0.2 + i * 0.25},
         ],
@@ -124,7 +137,8 @@ class _Fake {
     } else if (path == '/cognitiveservices/v1') {
       speechAsked++;
       lastSsml = body;
-      res.add(_speech());
+      lastFormat = req.headers.value('x-microsoft-outputformat');
+      res.add(lastFormat!.startsWith('raw') ? _speech() : opusOf(_speech()));
     } else {
       res.statusCode = 404;
       res.write('{}');
@@ -146,6 +160,8 @@ void main() {
     CloudVoices.openAiApi = fake.url;
     CloudVoices.googleApi = fake.url;
     CloudVoices.azureApi = (_) => fake.url;
+    OnlineSpeech.decode = readOpus;
+    OnlineLine.instance.reset();
     await cloud.open(tmp);
   });
 
@@ -153,7 +169,8 @@ void main() {
     for (final s in CloudService.values) {
       await cloud.setKey(s, null);
     }
-    await cloud.clearKept();
+    await OnlineSpeech.instance.clear();
+    OnlineSpeech.decode = OnlineSpeech.readSound;
     CloudVoices.openAiApi = real.$1;
     CloudVoices.googleApi = real.$2;
     CloudVoices.azureApi = real.$3;
@@ -192,7 +209,7 @@ void main() {
     const text = 'The quick, brown fox.';
     final made = await cloud.synthesise(voiceName: 'cloud:openai:nova', text: text, speed: 1, outDir: out.path);
     expect(fake.lastJson!['model'], 'gpt-4o-mini-tts');
-    expect(fake.lastJson!['response_format'], 'pcm');
+    expect(fake.lastJson!['response_format'], 'opus', reason: 'compressed: a twelfth of it to fetch and to keep');
     expect(fake.lastJson!['instructions'], CloudVoices.defaultStyle);
     final audio = WavCodec.decode(File(made['wavPath']! as String).readAsBytesSync());
     expect(audio.sampleRate, CloudVoices.rate);
@@ -235,6 +252,7 @@ void main() {
     final ssml = (fake.lastJson!['input'] as Map)['ssml'] as String;
     expect(ssml, '<speak><mark name="w0"/>Fish <mark name="w1"/>&amp; <mark name="w2"/>chips <mark name="w3"/>&lt;now&gt;</speak>');
     expect((fake.lastJson!['voice'] as Map)['languageCode'], 'en-GB');
+    expect((fake.lastJson!['audioConfig'] as Map)['audioEncoding'], 'OGG_OPUS');
     final words = (made['rangeEvents']! as List).cast<Map>();
     expect([for (final w in words) w['frame']], [4800, 10800, 16800, 22800]);
     // Said by Google, so lit word by word.
@@ -243,7 +261,48 @@ void main() {
     expect(_read(made, 'Fish & chips <now>').map((t) => t.frameStart), [4800, 10800, 16800, 22800],
         reason: "Google's own times, used as they are");
     final audio = WavCodec.decode(File(made['wavPath']! as String).readAsBytesSync());
-    expect(audio.frameCount, CloudVoices.rate * 14 ~/ 10, reason: "the WAV's header not read as sound");
+    expect(audio.frameCount, CloudVoices.rate * 14 ~/ 10);
+  });
+
+  test('a phone that cannot read compressed speech is sent it raw, header and all, and keeps none of it', () async {
+    await cloud.setKey(CloudService.google, 'good-key');
+    OnlineSpeech.decode = (_) async => throw StateError('no such decoder');
+    final out = Directory('${tmp.path}/out')..createSync();
+    const voice = 'cloud:google:en-GB-Neural2-A';
+    // (A service of its own in each test: what one phone cannot read is
+    // remembered while the app is open.)
+    final made = await cloud.synthesise(voiceName: voice, text: 'Fish and chips.', speed: 1, outDir: out.path);
+    expect((fake.lastJson!['audioConfig'] as Map)['audioEncoding'], 'LINEAR16');
+    expect(WavCodec.decode(File(made['wavPath']! as String).readAsBytesSync()).frameCount, CloudVoices.rate * 14 ~/ 10,
+        reason: "the WAV's header not read as sound");
+    expect(cloud.keeps(voice, 'Fish and chips.'), isFalse);
+    expect((await OnlineSpeech.instance.kept()).sentences, 0);
+    await cloud.synthesise(voiceName: voice, text: 'And peas.', speed: 1, outDir: out.path);
+    expect(fake.speechAsked, 3, reason: 'not asked for compressed again');
+    cloud.forgetRawOnly();
+  });
+
+  test('a sentence wanted twice at once is asked for once', () async {
+    await cloud.setKey(CloudService.google, 'good-key');
+    final out = Directory('${tmp.path}/out')..createSync();
+    const voice = 'cloud:google:en-GB-Neural2-A';
+    await Future.wait([
+      cloud.fetch(voiceName: voice, text: 'Only once.', of: 'a'),
+      cloud.synthesise(voiceName: voice, text: 'Only once.', speed: 1.5, outDir: out.path, of: 'a'),
+    ]);
+    expect(fake.speechAsked, 1);
+    expect(cloud.keeps(voice, 'Only once.', of: 'a'), isTrue);
+    expect(cloud.keeps(voice, 'Only once.', of: 'b'), isFalse, reason: 'kept with the article it is in');
+  });
+
+  test("a sign-in page in the service's place is the connection's fault, and passes", () async {
+    await cloud.setKey(CloudService.google, 'good-key');
+    fake.instead = '<html>Welcome to the hotel</html>';
+    await expectLater(
+      cloud.fetch(voiceName: 'cloud:google:en-GB-Neural2-A', text: 'Hello.'),
+      throwsA(isA<CloudError>().having((e) => e.passing, 'passing', isTrue)),
+    );
+    expect(CloudVoices.said(CloudService.google, 302, '').passing, isTrue);
   });
 
   test('Azure: the key with its region, neural voices only, the text sent as SSML', () async {
@@ -277,7 +336,7 @@ void main() {
     expect(_sources(made, text), everyElement(WordTimingSource.estimated));
 
     // Kept by an older version, as the words alone: still guesses.
-    final kept = Directory('${tmp.path}/cloud_voices')
+    final kept = Directory('${tmp.path}/${OnlineSpeech.folder}')
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.json'))
@@ -293,6 +352,8 @@ void main() {
 
   test('prices: a tenth of ElevenLabs or less', () {
     expect(cloudDollarsPerMillion(CloudService.google, 'en-US-Standard-A'), 4);
+    expect(cloudDollarsPerMillion(CloudService.google, 'el-GR-Wavenet-B'), 4);
+    expect(cloudDollarsPerMillion(CloudService.google, 'en-GB-Neural2-A'), 16);
     expect(cloudDollarsPerMillion(CloudService.google, 'en-US-Chirp3-HD-Aoede'), 30);
     expect(cloudDollarsPerMillion(CloudService.openai, 'nova', model: OpenAiModel.hd), 30);
     expect(cloudDollarsPerMillion(CloudService.azure, 'en-US-AvaNeural'), 15);

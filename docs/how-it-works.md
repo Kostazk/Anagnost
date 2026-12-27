@@ -96,6 +96,31 @@ plays before all of it has arrived, and is deleted when the article is finished.
 *Where it stops:* a recording that says something else than the text (an interview about it, say) plays,
 and the place in it is a guess.
 
+## Voices over the internet
+
+The voices on the phone need no connection and cost nothing. Those of Google, OpenAI, Azure and ElevenLabs
+need both, and a key of your own. The app tries to ask for little and never to be caught without
+([`scheduler.dart`](../app/lib/scheduler.dart), [`online_speech.dart`](../app/lib/online_speech.dart)):
+
+- **As an article opens,** its first sentence or two, about 200 characters at most, so that Play is heard at
+  once.
+- **While you listen,** one minute ahead. If answers are slow or do not come, three, until five good ones in
+  a row.
+- **When you skip** past what is ready, the first clause where you land, then the minute after it. Tapping
+  on through sentences asks only for the one you stop at.
+- **When the connection goes,** what is ready is read first. Then a natural voice on the phone reads on, the
+  one you had before or the one you use most, and the online voice is asked again every ten seconds, later
+  every thirty. It comes back at the start of a sentence. A request that stalls is given up after six
+  seconds when you are waiting for it, and twelve when you are not.
+- **The rest of an article** only when you choose Keep for offline.
+
+What comes is Opus in an Ogg file, about 4 kB a second, and is kept as it came, at the voice's own speed;
+your speed is made on the phone. It stays with its article until that is finished, so going back costs
+nothing. Beyond 200 MB, what was heard longest ago goes first, but never what you kept for offline.
+
+*Where it stops:* a jump to another chapter is silent for as long as the service takes to answer, usually
+under a second. A phone that cannot read a service's Opus is sent plain sound, which is heard and not kept.
+
 ## Tags, summaries and chapters
 
 Two models from Alibaba's [Qwen](https://github.com/QwenLM/Qwen3) family run on the phone with

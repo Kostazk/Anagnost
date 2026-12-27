@@ -22,14 +22,21 @@ class Charger extends ValueNotifier<bool> {
 /// As Android says it (ReadingCore.kt, SummaryWorker.kt). On it where nobody
 /// can say, so that nothing waits for ever.
 class _PhoneCharger extends Charger {
-  _PhoneCharger() : super(true) {
-    SpeechService.events.where((e) => e['type'] == 'power').listen((e) => value = e['on'] == true);
-  }
+  _PhoneCharger() : super(true);
 
   static const _phone = SpeechService();
 
+  /// Heard from the first look on. Not from when it is made: articles can be
+  /// queued before there is an app to hear anything with.
+  StreamSubscription<Map<String, Object?>>? _said;
+
   @override
-  Future<void> look() async => value = await _phone.onCharger() ?? true;
+  Future<void> look() async {
+    final now = await _phone.onCharger();
+    if (now == null) return;
+    _said ??= SpeechService.events.where((e) => e['type'] == 'power').listen((e) => value = e['on'] == true);
+    value = now;
+  }
 
   @override
   Future<void> summariesWait(bool any) => _phone.summariesWait(any);

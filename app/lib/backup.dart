@@ -301,7 +301,7 @@ Future<void> rewritePaths(File index, {required String from, required String to}
 /// (error_log.dart: they share the library's folder only on a phone with no
 /// storage outside the app), and so are the voice and tap logs, and the
 /// voices made on the reader's own keys (eleven_labs.dart, cloud_voices.dart:
-/// a cache of up to 400 MB each, in the same private storage), and the
+/// a cache of 200 MB or more, in the same private storage), and the
 /// reader's StarDict dictionaries (dictionary/dictionaries.dart: their
 /// files, up to hundreds of MB; dictionaries.json, the list of them, is
 /// backed up, so a new phone names what to add again), and the Ads lab's
@@ -318,6 +318,8 @@ const keptOnPhone = {
   'voice-log.on',
   'tap-log.jsonl',
   'tap-log.on',
+  'online_voices',
+  // Where what online voices said was kept before.
   'elevenlabs',
   'cloud_voices',
   'dictionaries',
