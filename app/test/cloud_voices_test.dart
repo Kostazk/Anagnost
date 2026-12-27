@@ -330,6 +330,7 @@ void main() {
       await tester.enterText(field, 'wavenet d us');
       await tester.pumpAndSettle();
       expect(find.text('Wavenet D'), findsOneWidget);
+      expect(find.byType(ListView), findsOneWidget, reason: 'no empty row of languages over it');
       await tester.tap(find.text('Wavenet D'));
       await tester.pumpAndSettle();
       expect(controller.voiceName, 'cloud:google:en-US-Wavenet-D');

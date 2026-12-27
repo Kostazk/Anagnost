@@ -198,6 +198,7 @@ waiting to happen.
 | Headphones unplugged / Bluetooth disconnect (`ACTION_AUDIO_BECOMING_NOISY`) | Pause immediately |
 | Bluetooth reconnect | Do not auto-resume |
 | Output device change | Rebuild the audio device; keep the buffer |
+| A voice's sample, a word or an answer said, no book being read | Asked for with `AUDIOFOCUS_GAIN_TRANSIENT`; the stream ends and the focus goes back three seconds after the last of it (`sampleOver`), so other apps' sound goes on |
 
 **Bluetooth latency** deserves specific attention. A2DP adds 150–250 ms between the
 buffer and the ear, and more on some codecs. Word highlighting will visibly lead the

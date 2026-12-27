@@ -35,6 +35,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   ask. Cut off half way, it says what it waits for, and goes on by itself if that is not long.
 - **Voices on your own key are found by typing.** The box over the list of voices looked only through
   the phone's own. It now finds Google's two thousand and the rest: "wavenet d us" is one of them.
+- **Music goes on after a voice is tried.** A voice's sample, or a word said aloud, took the phone's
+  sound and did not give it back: what another app was playing stayed stopped, and Android took
+  Anagnost for playing until the next reading. It is given back a few seconds after.
 - **What those voices say is kept compressed.** It comes compressed too, so it takes about a twelfth
   of the data and of the space it did. It goes when you finish the article or the book. What was kept
   before, uncompressed, is cleared, so a sentence of it heard again is asked for once more.

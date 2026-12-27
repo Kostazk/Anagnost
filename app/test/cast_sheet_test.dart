@@ -37,12 +37,16 @@ void main() {
   /// What the phone's voice was asked to say, and in which voice.
   final said = <({String text, String? voice})>[];
 
+  /// Whether each sound played was said to be a sample, with no more after it.
+  final samples = <bool>[];
+
   setUp(() {
     _dir = Directory.systemTemp.createTempSync('tomevoice_cast_sheet');
     ListeningPrefs.reset();
     MarkStore.instance.reset();
     SpeechService.resetQueue();
     said.clear();
+    samples.clear();
     var n = 0;
     messenger.setMockMethodCallHandler(tts, (call) async {
       switch (call.method) {
@@ -62,8 +66,10 @@ void main() {
           return <String, Object?>{'wavPath': f.path, 'engineId': 'test', 'rangeEvents': const []};
         case 'outputDir':
           return _dir.path;
-        case 'playerPosition':
         case 'playerEnqueue':
+          samples.add((call.arguments as Map)['sample'] == true);
+          return 0;
+        case 'playerPosition':
           return 0;
       }
       return null;
@@ -161,6 +167,8 @@ void main() {
     expect(find.text("6 lines · Narrator's voice"), findsOneWidget);
     expect(find.byTooltip('Hear Zorian'), findsOneWidget);
     expect(said.first.text, contains('The gate is shut again tonight'), reason: "the sample is not Zorian's own line");
+    expect(samples, everyElement(isTrue), reason: 'the phone would go on taking the app for playing');
+    expect(samples, isNotEmpty);
 
     // Back on the page, it says so.
     await tester.tapAt(const Offset(20, 40));
