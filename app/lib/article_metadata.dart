@@ -10,6 +10,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'article.dart' show articleLanguage;
 import 'article_translations.dart' show readerReads;
 import 'book_search.dart' show foldForSearch;
+import 'charger.dart';
 import 'keep_alive.dart';
 import 'library_store.dart';
 import 'local_article_model.dart';
@@ -572,20 +573,32 @@ const _partWords = 1800;
 /// is released after each job. Drafts are stored with their source book. An
 /// article waits its turn in a list kept with the library, so one the app
 /// was closed on goes on at the next start, from the part it was at.
+///
+/// A summary takes minutes of all the phone has, so one that comes by itself
+/// waits for the charger too, unless its reader has that off ([forCharger]).
+/// Its tags, which take seconds, come at once, as a summary asked for does.
 class ArticleMetadataJobs extends ChangeNotifier {
   ArticleMetadataJobs._()
       : _stand = null,
-        _keep = LongJobs.instance;
+        _keep = LongJobs.instance,
+        _charger = Charger.instance {
+    _charger.addListener(powerChanged);
+  }
 
   /// One of a test's own, [_stand] opening what stands in for the models,
-  /// and [keep] showing the notification.
+  /// [keep] showing the notification and [charger] put in and taken out.
   @visibleForTesting
-  ArticleMetadataJobs.forTests(this._stand, {LongJobs? keep}) : _keep = keep ?? LongJobs.instance;
+  ArticleMetadataJobs.forTests(this._stand, {LongJobs? keep, Charger? charger})
+      : _keep = keep ?? LongJobs.instance,
+        _charger = charger ?? Charger(true) {
+    _charger.addListener(powerChanged);
+  }
 
   static final instance = ArticleMetadataJobs._();
 
   final Future<ArticleModelSession> Function({required bool tags})? _stand;
   final LongJobs _keep;
+  final Charger _charger;
   String? activeId;
   String? failedId;
   String? error;
@@ -621,6 +634,21 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// Stopped from the notification: those that wait do so until the app is
   /// next opened, or something is added or asked for.
   bool _stopped = false;
+
+  /// Taken off the charger: the one being written goes back to waiting.
+  bool _unplugged = false;
+
+  /// How long each of those that wait is, in words.
+  final _words = <String, int>{};
+
+  /// Their library, to go on with when the phone is put on its charger.
+  LibraryStore? _library;
+
+  /// Until [_pump] is done.
+  Future<void>? _running;
+
+  /// Until Android ends the run it gave them (see [rest]).
+  Completer<void>? _run;
 
   /// What each of those that wait takes, by [articleWork], for the
   /// notification's bar: it is of them all, not of one.
@@ -682,7 +710,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// How far it all is: "2 of 5 · Reading part 3 of 6…", and a percentage.
   /// One added meanwhile makes it less.
   ({String title, String text, int percent}) get _where {
-    final left = {..._waiting.keys, ..._untagged, if (activeId case final id?) id};
+    final left = {
+      for (final id in _waiting.keys)
+        // One with its tags has no more to come before the charger.
+        if (!(forCharger(id) && _tagsHad.contains(id))) id,
+      ..._untagged,
+      if (activeId case final id?) id,
+    };
     final now = _work[activeId] ?? 0;
     final all = left.fold(_endedWork, (n, id) => n + (_work[id] ?? _tagWork));
     final of = _ended + left.length;
@@ -707,15 +741,92 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// How far each of those that wait is to go, as far as it is not known.
   void _weigh(LibraryStore store, Iterable<LibraryEntry> entries) {
     for (final e in entries) {
+      if (!_waiting.containsKey(e.id)) continue;
+      _words[e.id] = e.wordCount;
       if (_work.containsKey(e.id)) continue;
-      if (_waiting.containsKey(e.id)) {
-        final whole = _byHand.contains(e.id) || e.wordCount >= summariesFrom;
-        _work[e.id] = articleWork(e.wordCount, summary: _writes && (whole || store.wantsTitle(e)));
-      }
+      final whole = _byHand.contains(e.id) || e.wordCount >= summariesFrom;
+      _work[e.id] =
+          articleWork(e.wordCount, summary: _writes && !forCharger(e.id) && (whole || store.wantsTitle(e)));
     }
   }
 
   bool isWaiting(String id) => id != activeId && _waiting.containsKey(id);
+
+  /// Whether summaries wait for the charger now.
+  bool get _held => !_charger.value && (ListeningPrefs.loaded?.summariesOnCharger ?? true);
+
+  /// Whether [id], which waits, is to have a summary by itself.
+  bool _byItself(String id) =>
+      _writes && _waiting.containsKey(id) && !_byHand.contains(id) && (_words[id] ?? 0) >= summariesFrom;
+
+  /// Whether [id] waits for the charger, and not only for its turn.
+  bool forCharger(String id) => _held && _byItself(id);
+
+  /// The charger was put in or taken out, or whether to wait for it was
+  /// changed. Off it, the summary being written stops, and what is read of
+  /// its article is kept; on it, those that wait go on.
+  void powerChanged() {
+    // What each takes before then is another now.
+    _work.removeWhere((id, _) => id != activeId);
+    if (activeId case final id? when !_tagging && forCharger(id)) {
+      _unplugged = true;
+      cancel();
+    } else if (_library case final store? when !_held && !_stopped) {
+      unawaited(_pump(store));
+    }
+    unawaited(_tellAndroid());
+    notifyListeners();
+  }
+
+  /// Android goes on with those that wait for the charger, the app closed
+  /// or not; one that is written there is among them until it is done.
+  Future<void> _tellAndroid() async {
+    // Read from the queue, and not looked up yet: said once they are.
+    if (_library == null || _waiting.keys.any((id) => !_byHand.contains(id) && !_words.containsKey(id))) return;
+    final any = _leftForCharger;
+    if (any == _told) return;
+    _told = any;
+    await _charger.summariesWait(any);
+  }
+
+  /// What it was last told; null when that may be over.
+  bool? _told;
+
+  bool get _leftForCharger => (ListeningPrefs.loaded?.summariesOnCharger ?? true) && _waiting.keys.any(_byItself);
+
+  /// Android has begun a run for them (SummaryWorker.kt), which keeps the
+  /// phone from freezing the app meanwhile. Whether any are left when it is
+  /// over: another run is for those.
+  Future<bool> onCharger(LibraryStore store) async {
+    // Stopped by their reader: not until the app is next opened.
+    if (_stopped) {
+      _told = null;
+      return false;
+    }
+    final run = _run = Completer<void>();
+    Future<void> goOn() async {
+      await resume(store);
+      await _running;
+    }
+
+    await Future.any([goOn(), run.future]);
+    return !_stopped && _leftForCharger;
+  }
+
+  /// That run is ending. With the app in front, or its own service up, they
+  /// go on without it; if not, they stop as they are, for the next.
+  void rest() {
+    if (_library case final store? when _pumping && !_keep.kept) {
+      _onHold = true;
+      cancel();
+      _keep.whenInFront(() {
+        if (_onHold) unawaited(resume(store));
+      });
+    }
+    if (activeId == null || _keep.kept) {
+      if (_run case final run? when !run.isCompleted) run.complete();
+    }
+  }
 
   /// The article being worked on and those that wait for it, in their turn.
   /// One that is stopping is no longer among them. While they get their tags,
@@ -741,8 +852,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
   bool _long = false;
 
   /// Whether those that wait do so for their reader, who stopped them all
-  /// from the notification.
-  bool get paused => _stopped && activeId == null && _waiting.isNotEmpty;
+  /// from the notification. (Off the charger they would wait anyway.)
+  bool get paused => _stopped && activeId == null && _waiting.keys.any((id) => !forCharger(id));
 
   /// What became of the last summaries that came by themselves.
   final _fates = <SummaryFate>[];
@@ -840,6 +951,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
   }
 
   Future<void> _keepQueue(LibraryStore store) async {
+    unawaited(_tellAndroid());
     try {
       await writeSafely(
         _queueFile(store),
@@ -937,24 +1049,63 @@ class ArticleMetadataJobs extends ChangeNotifier {
   Future<void> resume(LibraryStore store) async {
     _onHold = false;
     _stopped = false;
+    _told = null;
     if (!await _modelReady()) return;
     await _readQueue(store);
     await _pump(store);
   }
 
   Future<void> _pump(LibraryStore store) async {
+    _library = store;
     if (_pumping || activeId != null) return;
     _pumping = true;
+    final over = Completer<void>();
+    _running = over.future;
+    try {
+      await _writeAll(store);
+    } finally {
+      _running = null;
+      over.complete();
+    }
+  }
+
+  /// The next of those that wait to be seen to, or null when what is left
+  /// waits for the charger and has its tags.
+  Future<String?> _next(LibraryStore store, List<LibraryEntry> entries) async {
+    final there = {for (final e in entries) e.id};
+    for (final id in _waiting.keys.toList()) {
+      if (!forCharger(id) || !there.contains(id) || (_waiting[id] ?? 0) >= _tries) return id;
+      // Written already: only to be taken from the list.
+      if ((await read(store, id))?.summary.isNotEmpty ?? false) return id;
+    }
+    return null;
+  }
+
+  Future<void> _writeAll(LibraryStore store) async {
     var stopped = 0;
     bool goesOn() => activeId == null && !_onHold && !_stopped && !store.readOnly && !RestoreGate.shut;
+    // Those that wait were gone through, and what is left is for the charger.
+    var through = false;
+    bool more() => _waiting.keys.any((id) => !through || !forCharger(id) || _due(id));
     try {
+      // Whether it is there says which of them are to have a summary.
+      await _has(LocalArticleModel.summaries);
+      await _charger.look();
       do {
+        through = false;
         while (_waiting.isNotEmpty && goesOn()) {
-          if (await _tagsFirst(store, goesOn)) continue;
-          final id = _waiting.keys.first;
-          final begun = _waiting[id]!;
           final entries = (await store.index()).entries;
           _weigh(store, entries);
+          if (await _tagsFirst(store, goesOn)) continue;
+          final id = await _next(store, entries);
+          if (id == null) {
+            // One added, or the charger put in, while that was looked up.
+            if (_waiting.keys.any((id) => !forCharger(id) || _due(id))) continue;
+            through = true;
+            break;
+          }
+          final begun = _waiting[id];
+          if (begun == null) continue;
           final entry = entries.where((e) => e.id == id).firstOrNull;
           final byHand = _byHand.contains(id);
           // One with its tags alone was stopped before its summary.
@@ -967,18 +1118,25 @@ class ArticleMetadataJobs extends ChangeNotifier {
           _waiting[id] = begun + 1;
           await _keepQueue(store);
           _gone = null;
+          _unplugged = false;
           try {
             final layout = await store.loadLayout(id);
             if (!_waiting.containsKey(id)) continue;
-            await _generate(store, entry, layout, byHand: byHand);
+            // Taken off the charger while it was opened.
+            if (forCharger(id)) {
+              _unplugged = true;
+            } else {
+              await _generate(store, entry, layout, byHand: byHand);
+            }
           } on Object {
             // Its text could not be read: nothing to summarise.
           }
-          if (_onHold && _waiting.containsKey(id)) {
+          if ((_onHold || _unplugged) && _waiting.containsKey(id)) {
             // Begun, but not its own fault it did not end.
             _waiting[id] = math.max(0, _waiting[id]! - 1);
             await _keepQueue(store);
-            break;
+            if (_onHold) break;
+            continue;
           }
           if (_gone case final gone?) {
             if ((_waiting[id] ?? _tries) < _tries) {
@@ -991,7 +1149,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           _count(id);
           await _leave(store, id);
         }
-        while (_untagged.isNotEmpty && _waiting.isEmpty && goesOn()) {
+        while (_untagged.isNotEmpty && !more() && goesOn()) {
           final id = _untagged.first;
           _untagged.remove(id);
           final entry = (await store.index()).entries.where((e) => e.id == id).firstOrNull;
@@ -1011,7 +1169,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           }
         }
         // One added while the tags were caught up on.
-      } while (_waiting.isNotEmpty && goesOn());
+      } while (more() && goesOn());
     } finally {
       _pumping = false;
       _tagsHad.clear();
@@ -1019,6 +1177,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _work.clear();
       _part.value = 0;
       if (activeId == null) _letSleep();
+      unawaited(_tellAndroid());
       notifyListeners();
     }
   }
@@ -1026,23 +1185,29 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// Tags take seconds and a summary minutes, each by its own model. So all
   /// that wait have their tags before the next summary is begun, and one with
   /// nothing more to come is done with; but a summary its reader asked for
-  /// comes before them. False when there were none to choose.
+  /// comes before them. So has one alone whose summary waits for the
+  /// charger. False when there were none to choose.
   Future<bool> _tagsFirst(LibraryStore store, bool Function() goesOn) async {
-    bool due(String id) => _waiting.containsKey(id) && !_byHand.contains(id) && !_tagsHad.contains(id);
-    if (_waiting.length < 2 || _byHand.contains(_waiting.keys.first) || !_waiting.keys.any(due)) return false;
-    if (!await _has(LocalArticleModel.tags) || !await _has(LocalArticleModel.summaries)) return false;
+    if (_waiting.length < 2 && !_held || _byHand.contains(_waiting.keys.first) || !_waiting.keys.any(_due)) return false;
+    if (!await _has(LocalArticleModel.tags) || !await _has(LocalArticleModel.summaries)) {
+      _tagsHad.addAll(_waiting.keys);
+      return false;
+    }
     var any = false;
     _tagging = true;
     try {
-      final entries = (await store.index()).entries;
-      _weigh(store, entries);
+      final entries = {for (final e in (await store.index()).entries) e.id: e};
+      _weigh(store, entries.values);
+      for (final id in _waiting.keys.toList()) {
+        // One gone, or with its tags already, is for its turn to see to.
+        if (_due(id) && (entries[id] == null || ((await read(store, id))?.tagged ?? false))) _tagsHad.add(id);
+      }
       for (final id in _waiting.keys.toList()) {
         if (!goesOn()) break;
-        if (!due(id)) continue;
+        if (!_due(id)) continue;
         _tagsHad.add(id);
-        final entry = entries.where((e) => e.id == id).firstOrNull;
-        // One gone, or with its tags already, is for its turn to see to.
-        if (entry == null || ((await read(store, id))?.tagged ?? false)) continue;
+        final entry = entries[id];
+        if (entry == null) continue;
         final more = entry.wordCount >= summariesFrom || store.wantsTitle(entry);
         _gone = null;
         any = true;
@@ -1054,7 +1219,9 @@ class ArticleMetadataJobs extends ChangeNotifier {
         }
         // Stopped, or the model went: chosen when its turn comes.
         if (_gone != null || !goesOn()) break;
-        if (more && _waiting.containsKey(id)) {
+        if (forCharger(id)) {
+          _count(id);
+        } else if (more && _waiting.containsKey(id)) {
           // The rest of it is still to do.
           final left = (_work[id] ?? _tagWork) - _tagWork;
           _work[id] = math.max(_loadWork, left);
@@ -1072,6 +1239,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
     return any;
   }
 
+  bool _due(String id) => _waiting.containsKey(id) && !_byHand.contains(id) && !_tagsHad.contains(id);
+
   /// [id] has had its turn, in this run.
   void _count(String id) {
     _ended++;
@@ -1083,6 +1252,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
   Future<void> _leave(LibraryStore store, String id) async {
     _waiting.remove(id);
     _byHand.remove(id);
+    _words.remove(id);
     await _keepQueue(store);
   }
 

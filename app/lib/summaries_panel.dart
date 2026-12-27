@@ -83,7 +83,9 @@ class _SummariesPanelState extends State<SummariesPanel> {
     ];
     final offer = _jobs.suggested;
     final none = line.isEmpty && offer == null;
-    final shown = _all || line.length <= _few + 1 ? line : line.take(_few);
+    final shown = _all || line.length <= _few + 1 ? line : line.take(_few).toList();
+    // Said once, over the first of them: they come after any that do not.
+    final held = shown.indexWhere((book) => _waits(book.id));
     return AnimatedSize(
       duration: Motion.of(context, Motion.standard),
       curve: Motion.out,
@@ -94,7 +96,14 @@ class _SummariesPanelState extends State<SummariesPanel> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 widget.heading,
-                for (final book in shown) _row(context, book),
+                for (final (i, book) in shown.indexed) ...[
+                  if (i == held)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(Gap.m + Gap.l, i == 0 ? Gap.xs : Gap.m, Gap.xl, 0),
+                      child: Text('Waiting for the charger', style: _faint(context)),
+                    ),
+                  _row(context, book),
+                ],
                 if (shown.length < line.length)
                   _button('${line.length - shown.length} more', () => setState(() => _all = true)),
                 if (_jobs.paused && line.isNotEmpty) _button('Go on', () => unawaited(_jobs.resume(widget.store))),
@@ -108,6 +117,11 @@ class _SummariesPanelState extends State<SummariesPanel> {
     );
   }
 
+  bool _waits(String id) => id != _jobs.activeId && _jobs.forCharger(id);
+
+  TextStyle _faint(BuildContext context) =>
+      Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkSoftOn(context));
+
   Widget _button(String label, VoidCallback onTap) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: Gap.l),
         child: Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: onTap, child: Text(label))),
@@ -117,7 +131,6 @@ class _SummariesPanelState extends State<SummariesPanel> {
     final now = book.id == _jobs.activeId;
     // One on a shut secret shelf is not named.
     final hidden = widget.store.isSecret(book.id) && !LibraryStore.secretOpen.value;
-    final faint = Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkSoftOn(context));
     return Padding(
       key: ValueKey(book.id),
       padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, 0),
@@ -145,8 +158,10 @@ class _SummariesPanelState extends State<SummariesPanel> {
                         builder: (_, part, __) => Progress(part, height: 4),
                       ),
                     ],
-                    const SizedBox(height: Gap.xs),
-                    Text(now ? _jobs.phase : (_jobs.paused ? 'Stopped' : 'Waiting'), style: faint),
+                    if (!_waits(book.id)) ...[
+                      const SizedBox(height: Gap.xs),
+                      Text(now ? _jobs.phase : (_jobs.paused ? 'Stopped' : 'Waiting'), style: _faint(context)),
+                    ],
                   ],
                 ),
               ),

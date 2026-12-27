@@ -12,6 +12,7 @@ import 'ai/memory/memory_background.dart';
 import 'ai/memory/memory_service.dart';
 import 'ai/memory/series_store.dart';
 import 'app_update.dart';
+import 'article_metadata.dart' show ArticleMetadataJobs;
 import 'audiobook_player.dart' show AudiobookSession;
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
@@ -323,6 +324,18 @@ Future<Map<String, Object?>> checkInApp({Duration recent = const Duration(minute
     await DownloadQueue.instance.settledBy(started.add(const Duration(minutes: 7)));
   }
   return describeNewChapters(library.store, r.added);
+}
+
+/// Android's run for the summaries that wait for the charger (see
+/// SummaryWorker.kt), with a screen or without: they go on, and it is told
+/// when it may end.
+Future<void> summariesOnCharger() async {
+  var left = true;
+  try {
+    left = await ArticleMetadataJobs.instance.onCharger((await openLibrary()).store);
+  } finally {
+    await const SpeechService().summariesDone(left: left);
+  }
 }
 
 /// The reading places the library keeps in memory a few seconds (see

@@ -110,6 +110,12 @@ Two models from Alibaba's [Qwen](https://github.com/QwenLM/Qwen3) family run on 
 Of several articles that wait, all get their tags before the next summary is begun, unless you asked for
 that one yourself.
 
+A summary is minutes of the phone's whole effort, and the most the app asks of the battery. So one that
+comes by itself waits for the charger, unless you turn that off in Settings; tags, and a summary you ask
+for, do not. Android starts the work when the phone is plugged in, with the app closed too
+([`SummaryWorker.kt`](../app/android_overlay/app/src/main/kotlin/app/tomevoice/tomevoice_spike/SummaryWorker.kt)).
+Unplugged, it stops, and keeps the parts it has read.
+
 They were picked by trying several on real articles in English and Greek. A smaller one for summaries
 got people and arguments wrong too often to be worth its speed.
 

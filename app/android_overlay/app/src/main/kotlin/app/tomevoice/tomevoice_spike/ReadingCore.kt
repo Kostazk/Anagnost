@@ -12,6 +12,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -236,12 +237,20 @@ object ReadingCore {
         // Speech made for an engine before this one: nothing will read it.
         // (Not on each activity: the voice may be reading from these.)
         io.execute { synthDir().listFiles()?.forEach { it.delete() } }
+        val power = IntentFilter(Intent.ACTION_POWER_CONNECTED)
+        power.addAction(Intent.ACTION_POWER_DISCONNECTED)
+        app.registerReceiver(powerReceiver, power, if (Build.VERSION.SDK_INT >= 33) Context.RECEIVER_NOT_EXPORTED else 0)
         // Warm the voice now so the first Play does not pay for the bind.
         withTts(null) { }
     }
 
     private fun unbind() {
         main.removeCallbacks(retire)
+        try {
+            app.unregisterReceiver(powerReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Not registered.
+        }
         // Its long jobs went with it: their service goes too.
         KeepAlive.engineGone(app)
         FlutterEngineCache.getInstance().remove(ENGINE_ID)
@@ -379,6 +388,28 @@ object ReadingCore {
             }
             "activityAttached" -> result.success(activity != null)
             "batteryStatus" -> result.success(batteryStatus())
+            // Summaries wait for the charger, and go on there with no screen
+            // (SummaryWorker).
+            "onCharger" -> result.success(onCharger())
+            "summariesAsked" -> result.success(SummaryWorker.asked())
+            "summariesDone" -> {
+                SummaryWorker.answer(call.argument<Boolean>("left") == true)
+                result.success(null)
+            }
+            "summariesWait" -> {
+                try {
+                    SummaryWorker.schedule(app, call.argument<Boolean>("any") == true)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.success(false)
+                }
+            }
+            "localArticlePaths" -> result.success(
+                mapOf(
+                    "native" to app.applicationInfo.nativeLibraryDir,
+                    "model" to File(app.noBackupFilesDir, "local-article-model").absolutePath,
+                )
+            )
             "openBatterySettings" -> result.success(openBatterySettings(call.argument<Boolean>("request") != false))
             // An audiobook's player and what it reads (AudiobookPlayer), and
             // the folders books appear from by themselves (BookFolders).
@@ -462,6 +493,19 @@ object ReadingCore {
     }
 
     // -------------------------------------------------------------- battery
+
+    /** On a charger, or a cable that charges; full counts too. */
+    private fun onCharger(): Boolean {
+        val now = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return (now?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    }
+
+    /** The charger put in or taken out, to Dart, while the engine lives. */
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            event(mapOf("type" to "power", "on" to (intent?.action == Intent.ACTION_POWER_CONNECTED)))
+        }
+    }
 
     /** Whether Android's battery optimisation leaves TomeVoice alone, and who made the phone. */
     private fun batteryStatus(): Map<String, Any?> {

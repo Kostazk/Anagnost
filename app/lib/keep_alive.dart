@@ -453,6 +453,10 @@ class LongJobs {
     return WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
 
+  /// Whether what runs now goes on without other help: the app is in front,
+  /// or its service is up.
+  bool get kept => _inFront() || (_up && busy);
+
   final _whenInFront = <VoidCallback>[];
 
   /// Run [f] now if the app is in front, else when it next comes to it.

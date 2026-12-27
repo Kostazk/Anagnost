@@ -202,6 +202,7 @@ class ListeningPrefs implements PageType {
     this.copiedLinkSeen = 0,
     this.articleSummaries = true,
     this.summariesFrom = articleChapterWords,
+    this.summariesOnCharger = true,
     this.screen,
     Map<ScreenKind, Map<String, Object?>>? looks,
     this.checkStartedOnly = false,
@@ -722,6 +723,9 @@ class ListeningPrefs implements PageType {
   /// summarySteps); shorter, it gets its tags alone.
   int summariesFrom;
 
+  /// Those summaries, minutes of work each, wait until the phone charges.
+  bool summariesOnCharger;
+
   /// Only the web novels already begun are checked for new chapters.
   bool checkStartedOnly;
 
@@ -1022,6 +1026,7 @@ class ListeningPrefs implements PageType {
         if (copiedLinkSeen > 0) 'copiedLinkSeen': copiedLinkSeen,
         if (!articleSummaries) 'articleSummaries': false,
         if (summariesFrom != articleChapterWords) 'summariesFrom': summariesFrom,
+        if (!summariesOnCharger) 'summariesOnCharger': false,
         if (screen != null) 'screen': screen!.name,
         if (!greek.sameAs(defaultType)) 'greek': greek.typeJson(),
         if (looks.isNotEmpty) 'looks': {for (final e in looks.entries) e.key.name: e.value},
@@ -1218,6 +1223,7 @@ class ListeningPrefs implements PageType {
         copiedLinkSeen: json['copiedLinkSeen'] is int ? json['copiedLinkSeen'] as int : 0,
         articleSummaries: json['articleSummaries'] != false,
         summariesFrom: summarySteps.contains(json['summariesFrom']) ? json['summariesFrom'] as int : articleChapterWords,
+        summariesOnCharger: json['summariesOnCharger'] != false,
         screen: ScreenKind.values.asNameMap()[json['screen']],
         looks: {
           for (final e in (json['looks'] is Map ? json['looks'] as Map : const {}).entries)
