@@ -247,6 +247,8 @@ list says how many words there were.
 
 A quote is only yours if it outlives the app. Each article you quote from can have a plain file in a folder
 you choose ([`quote_files.dart`](../app/lib/quote_files.dart)), for whichever notes app you use now or later.
+The whole of an article can be copied as plain text too, under its title, its writer and its address
+([`plain_text.dart`](../packages/tomevoice_document/lib/src/plain_text.dart)).
 
 Backups go to a folder, to any WebDAV server, or both. On a server everything goes in a folder of its own,
 named under the address before you save it. Nothing outside it is read, changed or removed.
