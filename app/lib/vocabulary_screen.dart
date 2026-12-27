@@ -214,7 +214,7 @@ Future<void> sayWord(BuildContext context, VocabWord w) async {
   final prefs = ListeningPrefs.loaded ?? ListeningPrefs.memory;
   final catalog = VoiceCatalog.instance;
   final book = w.seen.lastOrNull?.bookId;
-  final voice = (book == null ? null : prefs.voiceByBook[book]) ?? prefs.voiceByLanguage['en'] ?? catalog.bestFor('en')?.name;
+  final voice = (book == null ? null : catalog.byName(prefs.voiceByBook[book])?.name) ?? prefs.voiceByLanguage['en'] ?? catalog.bestFor('en')?.name;
   if (voice == null) return;
   try {
     await speakSample(

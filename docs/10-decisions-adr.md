@@ -753,7 +753,7 @@ Natural voices made on the phone are slow on weak phones, and Bengali has none.
 **Decision.** ElevenLabs (the voices of the reader's own account), OpenAI, Google Cloud and
 Microsoft Azure, each on the reader's own key, straight from the phone to the service.
 TomeVoice has no account or server in between. A key is added once, under Settings →
-Listening → Voices on your own key (2.9.1); each book's voice list then shows those voices
+Listening → Voices (2.9.1); Find a voice then shows those voices
 in its language. Keys are kept out of backups. Each sentence is paid for once and kept,
 the cost is said before Save as audio, and a voice that cannot speak hands the book to the
 phone's own voice ([C-41](09-challenges-and-solutions.md#c-41)). They are not in the Play
@@ -773,7 +773,7 @@ when the reader picks such a voice. Bringing them to the Play build is planned, 
 
 **Status note, 2.13.0.** The owner brought them to the Play build (3 December): the
 `playBuild` checks around them are gone, so both builds open the services and show the
-voices alike. What a key sends is said on Voices on your own key and on each service's
+voices alike. What a key sends is said on each service's own
 screen; the Play Console's Data safety form declares the book's text as shared with the
 service the reader picks, optional and at the reader's request.
 

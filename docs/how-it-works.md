@@ -118,9 +118,21 @@ What comes is Opus in an Ogg file, about 4 kB a second, and is kept as it came, 
 your speed is made on the phone. It stays with its article until that is finished, so going back costs
 nothing. Beyond 200 MB, what was heard longest ago goes first, but never what you kept for offline.
 
-*Where it stops:* a jump to another chapter is silent for as long as the service takes to answer, usually
-under a second. A phone that cannot read a service's Opus is sent plain sound, which is heard and not kept,
-so there Keep for offline says it cannot be done.
+Google gives away a number of characters each month and charges past it, and a budget set there only sends
+an email. So the app counts ([`voice_use.dart`](../app/lib/voice_use.dart)): every sentence, by the
+characters Google bills, before it goes. At 98% of the free amount it sends no more, and a voice on the
+phone reads on, unless you have said how much a month may cost. WaveNet and Standard voices are taken to
+share one amount, as Google's price page can be read either way. The month is taken to turn at midnight
+in California, as Google's bills do.
+
+Voices are looked for on one page ([`find_voice_screen.dart`](../app/lib/find_voice_screen.dart)). A sample
+is Google's or the voice's maker's own recording where there is one, which costs nothing; another is made
+from a set line. What was being read is paused, not stopped, and goes on from the same word.
+
+*Where it stops:* the count is of what this phone has sent since the counting began. The same key used
+elsewhere is not in it. A jump to another chapter is silent for as long as the service takes to answer,
+usually under a second. A phone that cannot read a service's Opus is sent plain sound, which is heard and
+not kept, so there Keep for offline says it cannot be done.
 
 ## Tags, summaries and chapters
 

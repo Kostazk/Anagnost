@@ -491,7 +491,8 @@ attribution, which is a research problem, not a settings toggle.
 
 **As built (1.4.0): voice per language and a dialogue voice.** Each language keeps the
 voice last chosen for it, and a book can have its own voice
-([04 §4.9](04-tts-engine-contract.md#49-engine-selection-and-fallback)). A **dialogue
+([04 §4.9](04-tts-engine-contract.md#49-engine-selection-and-fallback)). (In Anagnost articles
+have none of their own: they all follow their language's.) A **dialogue
 voice**, chosen per book, reads the words inside quotation marks (“ ”, " ", « », 「 」, „ “),
 the narrator the rest; a sentence is made in pieces, one per voice, and its word timings
 shifted per piece (`dialogue.dart`). Since 1.5.0 each side's own silence is trimmed where

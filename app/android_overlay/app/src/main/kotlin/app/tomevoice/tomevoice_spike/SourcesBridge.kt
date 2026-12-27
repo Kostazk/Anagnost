@@ -238,6 +238,17 @@ object SourcesBridge {
                         }
                     )
                 }
+                // On any network at all: online voices are not offered without.
+                "connected" -> {
+                    val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    result.success(
+                        try {
+                            cm == null || cm.activeNetwork != null
+                        } catch (e: Exception) {
+                            true
+                        }
+                    )
+                }
                 "notificationsAllowed" -> result.success(NovelCheckWorker.allowed(appContext))
                 "askNotifications" -> {
                     val a = activity

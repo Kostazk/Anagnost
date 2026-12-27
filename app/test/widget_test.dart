@@ -25,6 +25,7 @@ import 'package:tomevoice_spike/brand.dart';
 import 'package:tomevoice_spike/chapter_finder.dart';
 import 'package:tomevoice_spike/library_screen.dart';
 import 'package:tomevoice_spike/library_store.dart';
+import 'package:tomevoice_spike/listen_sheet.dart';
 import 'package:tomevoice_spike/listening_session.dart';
 import 'package:tomevoice_spike/home_shell.dart' show libraryAttached;
 import 'package:tomevoice_spike/main.dart';
@@ -47,6 +48,7 @@ import 'package:tomevoice_spike/speech_service.dart';
 import 'package:tomevoice_spike/theme.dart';
 import 'package:tomevoice_spike/update_flow.dart';
 import 'package:tomevoice_spike/ui.dart';
+import 'package:tomevoice_spike/voice_rows.dart';
 import 'package:tomevoice_spike/voices.dart';
 import 'package:tomevoice_spike/skeleton.dart';
 
@@ -1661,6 +1663,8 @@ void main() {
       await playing(tester);
       await tester.tap(find.byTooltip('Voice'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('15 min'));
       await tester.pump(const Duration(milliseconds: 300));
       Navigator.of(tester.element(find.text('Sleep timer'))).pop();
@@ -1854,7 +1858,9 @@ void main() {
       await pumpReader(tester, specimenBook());
       // The British offline voice, not the higher-scoring Arabic or the
       // network-only American one.
-      expect(find.text('EN · UK'), findsOneWidget);
+      expect(find.descendant(of: find.byTooltip('Voice'), matching: find.text('Voice 1')), findsOneWidget);
+      expect(ListenController(prefs: ListeningPrefs.memory, language: 'en', onChanged: ({required bool restart}) {}).voiceName,
+          'en-gb-x-gba-local');
       await finish(tester);
     });
   });
@@ -1864,12 +1870,14 @@ void main() {
       await pumpReader(tester, specimenBook());
       await tester.tap(find.byTooltip('Voice'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Speed'), findsOneWidget);
       expect(find.text('Sleep timer'), findsOneWidget);
       expect(find.text('Voice'), findsWidgets);
       // A voice is named, not shown as an engine code.
-      expect(find.text('English (UK) · Voice 1'), findsOneWidget);
+      expect(find.text('British, on this phone'), findsOneWidget);
       final sheet = find.descendant(
         of: find.byKey(const Key('reader-settings')),
         matching: find.byType(Scrollable),
@@ -1890,73 +1898,30 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('picking a voice keeps the list in place and says something', (tester) async {
+    testWidgets('the voice button lists the voices kept; a tap on one reads on in it', (tester) async {
+      ListeningPrefs.memory.starredVoices.addAll(['en-us-x-iol-network', 'ar-language']);
+      addTearDown(ListeningPrefs.memory.starredVoices.clear);
       await pumpReader(tester, specimenBook());
       await tester.tap(find.byTooltip('Voice'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Change').first); // The voice; the second is for dialogue.
-      await tester.pumpAndSettle();
+      expect(find.text('English voice'), findsOneWidget);
+      expect(find.text('British, in use'), findsOneWidget);
+      expect(find.text('American, online'), findsOneWidget);
+      expect(find.byType(VoiceRow), findsNWidgets(2), reason: 'the Arabic one is not for an English book');
 
-      expect(find.text('IN USE'), findsOneWidget);
-      List<String> regions() => [
-            for (final t in tester.widgetList<Text>(find.byType(Text)))
-              if (t.data == 'Phone voices · UK' || t.data == 'Phone voices · US') t.data!,
-          ];
-      expect(regions(), ['Phone voices · UK', 'Phone voices · US']);
-      expect(find.text('Voice 1'), findsNothing, reason: 'voice groups start folded');
-      final us = find.text('Phone voices · US');
-      final list = find.ancestor(of: us, matching: find.byType(Scrollable)).last;
-      await tester.scrollUntilVisible(us.hitTestable(), 100, scrollable: list);
+      await tester.tap(find.text('American, online'));
       await tester.pumpAndSettle();
-      await tester.tap(us.hitTestable());
-      await tester.pumpAndSettle();
-      final choice = find.text('Voice 1');
-      await tester.scrollUntilVisible(choice.hitTestable(), 100, scrollable: list);
-      await tester.pumpAndSettle();
-      expect(choice, findsOneWidget);
-
-      _calls.clear();
-      await tester.tap(choice.hitTestable()); // the American one
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(_calls, contains('synthesise'), reason: 'the chosen voice says a line');
-      await tester.scrollUntilVisible(find.text('English (US) · Voice 1').hitTestable(), -100, scrollable: list);
-      await tester.pumpAndSettle();
-      expect(regions(), ['Phone voices · UK', 'Phone voices · US'], reason: 'choosing does not move it to the top');
-      expect(find.text('English (US) · Voice 1'), findsOneWidget, reason: 'shown as in use');
-      expect(find.text('Default for English'), findsWidgets);
-      await finish(tester);
-    });
-
-    testWidgets('a language or voice is found by typing', (tester) async {
-      await pumpReader(tester, specimenBook());
-      await tester.tap(find.byTooltip('Voice'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Change').first);
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.widgetWithText(TextField, 'Find a language or voice'), 'arab');
-      await tester.pumpAndSettle();
-      // The Arabic voice, from another language than the book's.
-      expect(find.text('ARABIC'), findsWidgets);
-      expect(find.text('IN USE'), findsNothing);
-
-      await tester.enterText(find.widgetWithText(TextField, 'arab'), 'english online');
-      await tester.pumpAndSettle();
-      expect(find.textContaining('English'), findsWidgets);
-
-      await tester.enterText(find.widgetWithText(TextField, 'english online'), 'klingon');
-      await tester.pumpAndSettle();
-      expect(find.textContaining('No voice or language goes by'), findsOneWidget);
-      await tester.tap(find.byTooltip('Clear'));
-      await tester.pumpAndSettle();
-      expect(find.text('IN USE'), findsOneWidget);
+      expect(find.text('American, online, in use'), findsOneWidget, reason: 'and stays where it was');
+      expect(find.text('British'), findsOneWidget, reason: 'the last one is a tap away');
+      expect(ListeningPrefs.memory.voiceByLanguage['en'], 'en-us-x-iol-network');
       await finish(tester);
     });
 
     testWidgets('a sleep timer shows on the player', (tester) async {
       await pumpReader(tester, specimenBook());
       await tester.tap(find.byTooltip('Voice'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('30 min'));
       await tester.pumpAndSettle();
@@ -1969,6 +1934,8 @@ void main() {
     testWidgets('a style changes the settings that are spoken', (tester) async {
       await pumpReader(tester, specimenBook());
       await tester.tap(find.byTooltip('Voice'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('Dyslexia'));

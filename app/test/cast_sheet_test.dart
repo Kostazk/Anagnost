@@ -275,6 +275,8 @@ void main() {
       }
       await tester.tap(find.byTooltip('Voice'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
+      await tester.pumpAndSettle();
       final sheet = find.descendant(of: find.byKey(const Key('reader-settings')), matching: find.byType(Scrollable)).first;
       await tester.scrollUntilVisible(find.byIcon(Icons.rule_rounded), 300, scrollable: sheet);
       await tester.pumpAndSettle();

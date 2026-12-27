@@ -180,74 +180,10 @@ class _NeuralVoicesScreenState extends State<NeuralVoicesScreen> {
   }
 
   Future<void> _download(NeuralVoice v) async {
-    final pack = v.pack;
-    final title = pack == null ? 'Download ${v.name}?' : 'Download ${pack.name}?';
-    if (!await _costs(context, title: title, size: v.sizeMb, pack: pack)) return;
-    if (!mounted) return;
-    setState(() => _prefs.naturalVoices = true);
-    _prefs.save();
-    try {
-      await _voices.download(v);
-      VoiceCatalog.instance.neuralChanged();
-      if (mounted) _readyFor(pack?.id ?? v.modelId);
-      if (mounted) {
-        showSnack(
-          context,
-          pack == null
-              ? '${v.name} is ready. Pick it in a book\'s voices.'
-              : '${pack.name} is on the phone. Testing whether this phone keeps up…',
-        );
-      }
-      unawaited(_test(v));
-    } on DownloadCancelled {
-      if (mounted) showSnack(context, 'Download stopped.');
-    } on NoSpaceForVoice {
-      if (mounted) {
-        showSnack(
-          context,
-          'Not enough free space on the phone. This voice needs about '
-          '${(spaceForVoice(v.bytes, unpackedBytes: v.pack?.unpackedBytes) / (1024 * 1024)).round()} MB free while it is set up. '
-          'Free some space and try again: anything already downloaded is kept.',
-          long: true,
-        );
-      }
-    } on Object catch (e) {
-      debugPrint('Natural voice ${v.modelId}: download failed: $e');
-      if (mounted) {
-        showSnack(
-          context,
-          e is SocketException || e is HttpException || e is TimeoutException
-              ? 'The download stopped. Check the internet connection and try again: it carries on from where it stopped.'
-              : 'The voice could not be set up on this phone. Try again, or pick another voice.',
-          long: true,
-        );
-      }
-    }
+    if (await downloadNaturalVoice(context, v) && mounted) _readyFor(v.pack?.id ?? v.modelId);
   }
 
-  /// Measure [v] on this phone, and keep what it measured. A model that
-  /// must keep up (Kokoro) is offered for reading only if it does.
-  Future<void> _test(NeuralVoice v) async {
-    if (_testing != null) return;
-    try {
-      final r = await _voices.testSpeed(v);
-      if (r == null) return;
-      VoiceCatalog.instance.neuralChanged();
-      final pack = v.pack;
-      if (mounted && pack != null && pack.mustKeepUp) {
-        showSnack(
-          context,
-          NeuralVoices.keepsUp(r)
-              ? '${pack.name} keeps up on this phone. Its voices are in a book\'s voices.'
-              : '${pack.name} is too slow for this phone, so it is not offered for reading. Remove it to free the space.',
-          long: true,
-        );
-      }
-    } on Object catch (e) {
-      debugPrint('Natural voice ${v.modelId}: speed test failed: $e');
-      if (mounted) showSnack(context, 'The voice did not work on this phone. Remove it, or try another.', long: true);
-    }
-  }
+  Future<void> _test(NeuralVoice v) => testNaturalVoice(context, v);
 
   Future<void> _remove(NeuralVoice v) async {
     final pack = v.pack;
@@ -314,7 +250,7 @@ class _NeuralVoicesScreenState extends State<NeuralVoicesScreen> {
                       SwitchRow(
                         title: 'Offer natural voices',
                         subtitle: _prefs.naturalVoices ?? false
-                            ? 'On: they appear in the voice picker'
+                            ? 'On: they are in Find a voice'
                             : 'Off: only the phone\'s own voices, and nothing to download',
                         value: _prefs.naturalVoices ?? false,
                         padding: EdgeInsets.zero,
@@ -930,6 +866,83 @@ Future<void> _showLicence(BuildContext context, String voice, VoiceLicence licen
       },
     );
 
+/// Bring [v] to the phone once its reader has seen what it costs, saying how
+/// it went; then see whether the phone keeps up with it. True once it is
+/// here.
+Future<bool> downloadNaturalVoice(BuildContext context, NeuralVoice v) async {
+  final voices = NeuralVoices.instance;
+  final pack = v.pack;
+  final title = pack == null ? 'Download ${v.name}?' : 'Download ${pack.name}?';
+  if (!await _costs(context, title: title, size: v.sizeMb, pack: pack)) return false;
+  if (!context.mounted) return false;
+  (ListeningPrefs.loaded ?? ListeningPrefs.memory)
+    ..naturalVoices = true
+    ..save();
+  try {
+    await voices.download(v);
+    VoiceCatalog.instance.neuralChanged();
+    if (context.mounted) {
+      showSnack(
+        context,
+        pack == null
+            ? '${v.name} is on the phone, ready to use.'
+            : '${pack.name} is on the phone. Testing whether this phone keeps up…',
+      );
+      unawaited(testNaturalVoice(context, v));
+    }
+    return true;
+  } on DownloadCancelled {
+    if (context.mounted) showSnack(context, 'Download stopped.');
+  } on NoSpaceForVoice {
+    if (context.mounted) {
+      showSnack(
+        context,
+        'Not enough free space on the phone. This voice needs about '
+        '${(spaceForVoice(v.bytes, unpackedBytes: v.pack?.unpackedBytes) / (1024 * 1024)).round()} MB free while it is set up. '
+        'Free some space and try again: anything already downloaded is kept.',
+        long: true,
+      );
+    }
+  } on Object catch (e) {
+    debugPrint('Natural voice ${v.modelId}: download failed: $e');
+    if (context.mounted) {
+      showSnack(
+        context,
+        e is SocketException || e is HttpException || e is TimeoutException
+            ? 'The download stopped. Check the internet connection and try again: it carries on from where it stopped.'
+            : 'The voice could not be set up on this phone. Try again, or pick another voice.',
+        long: true,
+      );
+    }
+  }
+  return false;
+}
+
+/// Measure [v] on this phone, and keep what it measured. A model that must
+/// keep up (Kokoro) is offered for reading only if it does.
+Future<void> testNaturalVoice(BuildContext context, NeuralVoice v) async {
+  final voices = NeuralVoices.instance;
+  if (voices.testing != null) return;
+  try {
+    final r = await voices.testSpeed(v);
+    if (r == null) return;
+    VoiceCatalog.instance.neuralChanged();
+    final pack = v.pack;
+    if (context.mounted && pack != null && pack.mustKeepUp) {
+      showSnack(
+        context,
+        NeuralVoices.keepsUp(r)
+            ? '${pack.name} keeps up on this phone. Its voices are ready to use.'
+            : '${pack.name} is too slow for this phone, so it is not offered for reading. Remove it to free the space.',
+        long: true,
+      );
+    }
+  } on Object catch (e) {
+    debugPrint('Natural voice ${v.modelId}: speed test failed: $e');
+    if (context.mounted) showSnack(context, 'The voice did not work on this phone. Remove it, or try another.', long: true);
+  }
+}
+
 /// What a natural voice costs: true to go ahead. [pack]: a model with many
 /// speakers, whose own costs are said.
 Future<bool> _costs(BuildContext context, {required String title, int? size, NeuralPack? pack}) async =>
@@ -989,7 +1002,7 @@ Future<bool?> _costsAnswer(BuildContext context, {required String title, int? si
               const SizedBox(height: Gap.s),
               Text(
                 'Nothing changes unless you choose one. You can delete them all later in '
-                'Settings → Listening → Natural voices.',
+                'Settings → Listening → Voices.',
                 style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(ctx)),
               ),
             ],

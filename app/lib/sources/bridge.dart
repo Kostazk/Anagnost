@@ -127,6 +127,9 @@ class SourcesBridge {
   /// platform does not say.
   static Future<bool?> unmetered() => _ask<bool>('unmetered');
 
+  /// Whether the phone has a network at all; null when it cannot say.
+  static Future<bool?> connected() => _ask<bool>('connected');
+
   /// Whether TomeVoice may post notifications (asked for on Android 13 and
   /// later); null where the platform does not say.
   static Future<bool?> notificationsAllowed() => _ask<bool>('notificationsAllowed');

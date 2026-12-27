@@ -383,6 +383,12 @@ String naturalName(NeuralVoice v) {
   };
 }
 
+/// Whether [voiceName] reads any language it is given: OpenAI's voices,
+/// ElevenLabs' and Azure's Multilingual ones, which are listed under none.
+bool readsAnyLanguage(String? voiceName) =>
+    isEleven(voiceName) ||
+    (isCloud(voiceName) && (voiceName!.startsWith('${cloudPrefix}openai:') || voiceName.contains('Multilingual')));
+
 String languageName(String code) => _languages[code] ?? code.toUpperCase();
 
 String regionLabel(String code) => _regions[code] ?? code;

@@ -45,12 +45,12 @@ takedown and a forced update; checking a licence costs ten minutes.
 
 Tier 0 is the default on first launch: it works at once, needs no download, costs the app
 little memory, and gives word timings for free. Natural voices are off until the reader turns
-to Settings → Natural voices; a warning says what they cost before anything downloads,
+to Settings → Voices → Natural voices; a warning says what they cost before anything downloads,
 and "No thanks" hides them.
 
 Tier 3 was to be strictly bring-your-own-key (Azure, Google, ElevenLabs), never
 credentials of ours and never a proxy. It was built so in 2.9.0, with OpenAI added, and
-gathered on one screen in 2.9.1 (Settings → Listening → Voices on your own key): the phone
+gathered on one screen in 2.9.1 (in Anagnost, Settings → Listening → Voices): the phone
 talks to the service with the reader's key, and there is no TomeVoice server in between
 ([04 §4.11](04-tts-engine-contract.md#411-voices-on-the-readers-own-key), §6.9). It is off
 until a key is added, and nothing is sent before.

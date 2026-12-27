@@ -48,7 +48,7 @@ class ElevenModel {
 /// A voice in the reader's ElevenLabs account (or its library's defaults).
 @immutable
 class ElevenVoice {
-  const ElevenVoice({required this.id, required this.name, this.description = '', this.language = ''});
+  const ElevenVoice({required this.id, required this.name, this.description = '', this.language = '', this.sample = ''});
 
   final String id;
   final String name;
@@ -59,15 +59,20 @@ class ElevenVoice {
   /// The language it was made in ("en"), when ElevenLabs says.
   final String language;
 
+  /// The address of ElevenLabs' own recording of it, free to hear.
+  final String sample;
+
   String get voiceName => '$elevenPrefix$id';
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'description': description, 'language': language};
+  Map<String, Object?> toJson() =>
+      {'id': id, 'name': name, 'description': description, 'language': language, if (sample.isNotEmpty) 'sample': sample};
 
   static ElevenVoice fromJson(Map<String, Object?> j) => ElevenVoice(
         id: j['id'] as String? ?? '',
         name: j['name'] as String? ?? '',
         description: j['description'] as String? ?? '',
         language: j['language'] as String? ?? '',
+        sample: j['sample'] as String? ?? '',
       );
 
   /// One voice as ElevenLabs lists it (GET /v1/voices).
@@ -85,7 +90,8 @@ class ElevenVoice {
     if (language.isEmpty && verified is List && verified.isNotEmpty && verified.first is Map) {
       language = '${(verified.first as Map)['language'] ?? ''}';
     }
-    return ElevenVoice(id: id, name: '${raw['name'] ?? id}'.trim(), description: words.join(', '), language: language);
+    return ElevenVoice(id: id, name: '${raw['name'] ?? id}'.trim(), description: words.join(', '), language: language,
+        sample: raw['preview_url'] is String ? raw['preview_url'] as String : '');
   }
 }
 
@@ -287,7 +293,7 @@ class ElevenLabs extends ChangeNotifier {
     String? of,
     bool soon = false,
   }) async {
-    if (!hasKey) throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.', passing: false);
+    if (!hasKey) throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices.', passing: false);
     final name = _nameOf(voiceId, text);
     final made = await _kept(name, of) ??
         await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: soon);
@@ -377,7 +383,7 @@ class ElevenLabs extends ChangeNotifier {
   }) async {
     final key = _secrets?[_keyName];
     if (key == null || key.isEmpty) {
-      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.', passing: false);
+      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices.', passing: false);
     }
     // What comes before and after, so the voice goes on in one tone across
     // sentences (ElevenLabs reads them for context and does not charge for

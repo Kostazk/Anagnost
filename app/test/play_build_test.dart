@@ -118,7 +118,7 @@ void main() {
       expect(texts.where((t) => t.contains('GitHub')), isEmpty);
       for (final kept in [
         'Sources',
-        'Voices on your own key',
+        'Voices',
         'Import from NovelDokusha',
         'Download speed',
         'Reading rules',

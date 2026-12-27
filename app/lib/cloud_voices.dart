@@ -9,6 +9,7 @@ import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'online_speech.dart';
 import 'secrets.dart';
 import 'sources/sha256.dart';
+import 'voice_use.dart';
 
 /// Cloud voices on the reader's own key: OpenAI, Google Cloud and Microsoft
 /// Azure, a tenth of ElevenLabs' price or less (about $4 to $30 for a
@@ -183,6 +184,7 @@ class CloudVoices extends ChangeNotifier {
   Future<void> open(Directory root) async {
     _secrets = await Secrets.of(root);
     _home = Secrets.home ?? root;
+    await VoiceUse.instance.open(_home!);
     OnlineSpeech.instance.open(_home!);
     for (final s in [CloudService.google, CloudService.azure]) {
       try {
@@ -379,7 +381,7 @@ class CloudVoices extends ChangeNotifier {
 
   CloudVoice _voice(String voiceName) =>
       byVoiceName(voiceName) ??
-      (throw const CloudError('That cloud voice has no key now. Add it in Settings, Voices on your own key.', passing: false));
+      (throw const CloudError('That voice has no key now. Add it in Settings, Voices.', passing: false));
 
   /// What [text] is kept as when [v] has said it: a name made from all that
   /// makes the speech.
@@ -509,8 +511,28 @@ class CloudVoices extends ChangeNotifier {
     final key = _secrets?[_keyName(v.service)] ?? '';
     final Uint8List sound;
     List<({int start, int end, int frame})>? words;
-    Future<Uint8List> send(Uri uri, {Map<String, String> headers = const {}, Map<String, Object?>? json, String? ssml}) =>
-        _send(v.service, 'POST', uri, headers: headers, json: json, ssml: ssml, chars: text.length, soon: soon);
+    // Counted before it goes, and not sent at all where it would cost more
+    // than the reader has agreed to (voice_use.dart). [billed]: the characters
+    // the service counts in it.
+    Future<Uint8List> send(
+      Uri uri, {
+      Map<String, String> headers = const {},
+      Map<String, Object?>? json,
+      String? ssml,
+      required int billed,
+    }) =>
+        _send(
+          v.service,
+          'POST',
+          uri,
+          headers: headers,
+          json: json,
+          ssml: ssml,
+          chars: text.length,
+          counted: VoiceUse.instance.begin(
+              VoicePot.of(v.service, v.id), billed, cloudDollarsPerMillion(v.service, v.id, model: openAiModel)),
+          soon: soon,
+        );
     switch (v.service) {
       case CloudService.openai:
         final m = openAiModel;
@@ -522,19 +544,23 @@ class CloudVoices extends ChangeNotifier {
               'input': text,
               'response_format': raw ? 'pcm' : 'opus',
               if (m == OpenAiModel.mini) 'instructions': openAiStyle,
-            });
+            },
+            billed: text.length);
       case CloudService.google:
-        // Marks before each word, so Google says when each is said
-        // (charged for the words only). Chirp and Studio voices take no
-        // marks: their words are measured instead.
+        // Marks before each word, so Google says when each is said (they are
+        // the one kind of tag it does not charge for). Chirp and Studio
+        // voices take no marks: their words are measured instead.
         final marks = googleMarks(v.id);
         final spans = RegExp(r'\S+').allMatches(text).toList();
         final ssml = StringBuffer('<speak>');
         var at = 0;
+        var free = 0;
         for (var i = 0; i < spans.length; i++) {
+          final mark = '<mark name="w$i"/>';
+          free += mark.length;
           ssml
             ..write(_xml(text.substring(at, spans[i].start)))
-            ..write('<mark name="w$i"/>')
+            ..write(mark)
             ..write(_xml(spans[i].group(0)!));
           at = spans[i].end;
         }
@@ -550,6 +576,7 @@ class CloudVoices extends ChangeNotifier {
             'audioConfig': {'audioEncoding': raw ? 'LINEAR16' : 'OGG_OPUS', 'sampleRateHertz': rate},
             if (marks) 'enableTimePointing': ['SSML_MARK'],
           },
+          billed: marks ? ssml.length - free : text.length,
         ));
         if (body is! Map || body['audioContent'] is! String) throw const CloudError('Google sent no speech.');
         final sent = base64Decode(body['audioContent'] as String);
@@ -573,7 +600,8 @@ class CloudVoices extends ChangeNotifier {
               'Ocp-Apim-Subscription-Key': key,
               'X-Microsoft-OutputFormat': raw ? 'raw-24khz-16bit-mono-pcm' : 'ogg-24khz-16bit-mono-opus',
             },
-            ssml: "<speak version='1.0' xml:lang='$lang'><voice name='${_xml(v.id)}'>${_xml(text)}</voice></speak>");
+            ssml: "<speak version='1.0' xml:lang='$lang'><voice name='${_xml(v.id)}'>${_xml(text)}</voice></speak>",
+            billed: _xml(text).length);
     }
     if (sound.isEmpty) throw CloudError('${v.service.label} sent no speech.');
     return (sound, words);
@@ -662,7 +690,10 @@ class CloudVoices extends ChangeNotifier {
     ];
   }
 
-  /// [s]'s answer, its status looked at. [chars]: of speech asked for.
+  /// [s]'s answer, its status looked at. [chars]: of speech asked for;
+  /// [counted]: what it was counted as (voice_use.dart), handed back when
+  /// the service said no or was never reached. One that was sent and not
+  /// answered in time stays counted: it may have been said all the same.
   Future<Uint8List> _send(
     CloudService s,
     String method,
@@ -671,6 +702,7 @@ class CloudVoices extends ChangeNotifier {
     Map<String, Object?>? json,
     String? ssml,
     int? chars,
+    CountedSend? counted,
     bool soon = false,
   }) async {
     try {
@@ -693,11 +725,16 @@ class CloudVoices extends ChangeNotifier {
         limit: soon ? OnlineLine.soon : OnlineLine.inTime,
       );
       if (answer.status == 200) return answer.body;
+      counted?.back();
       throw said(s, answer.status, utf8.decode(answer.body, allowMalformed: true));
     } on TimeoutException {
       throw CloudError('${s.label} did not answer in time.');
     } on HandshakeException {
+      counted?.back();
       throw CloudError('Could not reach ${s.label} securely. Check the internet connection.');
+    } on SocketException {
+      counted?.back();
+      throw CloudError('Could not reach ${s.label}. Check the internet connection.');
     } on IOException {
       throw CloudError('Could not reach ${s.label}. Check the internet connection.');
     }
