@@ -535,14 +535,20 @@ void main() {
       expect(washed(tester), contains(sentence));
       expect(ListeningPrefs.memory.bookFont, BookFont.newsreader);
 
+      // The other languages' font is not Greek's, which has its own.
       ListeningPrefs.memory
         ..bookFont = BookFont.sans
+        ..save();
+      await tester.pumpAndSettle();
+      expect(tester.widgetList<BlockText>(find.byType(BlockText)).any((b) => b.style.fontFamily == 'Literata'), isTrue);
+      ListeningPrefs.memory
+        ..greek.bookFont = BookFont.sans
         ..save();
       await tester.pumpAndSettle();
       expect(tester.widgetList<BlockText>(find.byType(BlockText)).any((b) => b.style.fontFamily == 'sans-serif'), isTrue);
 
       ListeningPrefs.memory
-        ..bookFont = BookFont.newsreader
+        ..greek.bookFont = BookFont.newsreader
         ..pages = true
         ..save();
       await tester.pumpAndSettle();

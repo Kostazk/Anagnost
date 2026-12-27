@@ -13,6 +13,7 @@ import 'cloud_screen.dart';
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'eleven_screen.dart';
+import 'look_rows.dart';
 import 'voice_keys_screen.dart';
 import 'neural_screen.dart';
 import 'neural_voices.dart';
@@ -65,6 +66,7 @@ class ListenController {
     this.autoScroll,
     this.characters,
     this.onCharacters,
+    this.onLook,
   });
 
   final ListeningPrefs prefs;
@@ -81,6 +83,10 @@ class ListenController {
 
   /// It is an article, and is called one.
   final bool article;
+
+  /// The Read tab is open over the page (true), or no longer (false): what
+  /// is being read is kept in the part that still shows.
+  final ValueChanged<bool>? onLook;
 
   /// Settings changed. [restart] is true when the change should be audible
   /// now (voice, speed, style), false while a slider is still being dragged.
@@ -237,6 +243,17 @@ Future<void> showListenSheet(
       sheetAnimationStyle: sheetMotion(context),
       isScrollControlled: true,
       useSafeArea: true,
+      // The full sheet draws its own surface, so that it can fade while a
+      // choice is held, and leaves the page undimmed: its colours are among
+      // what is set here.
+      backgroundColor: focus == ListenFocus.speed ? null : Colors.transparent,
+      barrierColor: focus == ListenFocus.speed ? null : Colors.transparent,
+      elevation: focus == ListenFocus.speed ? null : 0,
+      shape: focus == ListenFocus.speed ? null : const RoundedRectangleBorder(),
+      // On a foldable's inside screen from edge to edge: with the page not
+      // dimmed, the player's ends stuck out on both sides of it.
+      constraints: focus == ListenFocus.speed ? null : const BoxConstraints(maxWidth: 900),
+      showDragHandle: focus == ListenFocus.speed,
       builder: (_) => carryTint(context, _ReaderSettingsSheet(controller: controller, focus: focus)),
     );
 
@@ -259,6 +276,9 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
   final _scroll = ScrollController();
   bool _fineTune = false;
 
+  /// The choice held in the Read tab, shown on the whole page meanwhile.
+  String? _held;
+
   ListeningPrefs get _prefs => widget.controller.prefs;
   PipelineSettings get _s => _prefs.settings;
 
@@ -273,11 +293,17 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
     unawaited(const SpeechService().highlightRoute().then((r) {
       if (mounted) setState(() => _route = r);
     }));
+    if (_tab == 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.controller.onLook?.call(true);
+      });
+    }
   }
 
   @override
   void dispose() {
     _catalog.removeListener(_refresh);
+    widget.controller.onLook?.call(false);
     _scroll.dispose();
     super.dispose();
   }
@@ -356,33 +382,91 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
       padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xxl),
       children: children,
     );
-    // The full sheet keeps one height, so switching between Listen and Read
-    // does not make it jump; the two tabs stay put above what scrolls, so
-    // the long Read tab never takes them out of reach.
-    return speedOnly
-        ? ConstrainedBox(constraints: BoxConstraints(maxHeight: height * 0.45), child: list)
-        : SizedBox(
-            height: height * 0.8,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.l),
-                  child: ChoiceRow<int>(
-                    options: const [(0, 'Listen'), (1, 'Read')],
-                    value: _tab,
-                    onChanged: (t) {
-                      setState(() => _tab = t);
-                      // The other tab starts at its top.
-                      if (_scroll.hasClients) _scroll.jumpTo(0);
-                    },
+    if (speedOnly) {
+      return ConstrainedBox(constraints: BoxConstraints(maxHeight: height * 0.45), child: list);
+    }
+    // How the page looks is set with the page in sight, so that tab is a low
+    // one: three fifths of the screen at most, and less where its lines
+    // stand two abreast. It never stands beside the page, which would then
+    // be narrower than it is read. The two tabs stay put above what scrolls,
+    // so the long Read tab never takes them out of reach.
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final tall = _tab == 0 ? height * 0.8 : math.min(height * 0.6, wide ? math.max(height * 0.42, 330.0) : height);
+    final theme = Theme.of(context).bottomSheetTheme;
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [
+        AnimatedOpacity(
+          opacity: _held == null ? 1 : 0,
+          duration: Motion.of(context, Motion.quick),
+          child: Material(
+            color: theme.modalBackgroundColor,
+            surfaceTintColor: Colors.transparent,
+            elevation: 6,
+            shape: theme.shape,
+            clipBehavior: Clip.antiAlias,
+            child: AnimatedContainer(
+              duration: Motion.of(context, Motion.standard),
+              curve: Motion.out,
+              height: tall,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _handle(context, theme),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.m),
+                    child: ChoiceRow<int>(
+                      options: const [(0, 'Listen'), (1, 'Read')],
+                      value: _tab,
+                      onChanged: (t) {
+                        if (t != _tab) widget.controller.onLook?.call(t == 1);
+                        setState(() => _tab = t);
+                        // The other tab starts at its top.
+                        if (_scroll.hasClients) _scroll.jumpTo(0);
+                      },
+                    ),
                   ),
-                ),
-                Expanded(child: list),
-              ],
+                  Expanded(child: list),
+                ],
+              ),
             ),
-          );
+          ),
+        ),
+        if (_held case final held?)
+          Positioned(
+            bottom: Gap.xxl,
+            child: IgnorePointer(
+              child: Material(
+                key: const Key('look-held'),
+                color: theme.modalBackgroundColor,
+                elevation: 3,
+                shape: const StadiumBorder(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                  child: Text(held, style: Skin.ui(size: 14, weight: FontWeight.w500, color: Skin.inkOn(context))),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
+
+  /// The sheet's handle, as every sheet has: this one draws its own surface.
+  Widget _handle(BuildContext context, BottomSheetThemeData theme) => Semantics(
+        label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        container: true,
+        onTap: () => Navigator.pop(context),
+        child: SizedBox(
+          height: 32,
+          child: Center(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(color: theme.dragHandleColor, shape: const StadiumBorder()),
+              child: SizedBox.fromSize(size: theme.dragHandleSize ?? const Size(36, 4)),
+            ),
+          ),
+        ),
+      );
 
   // ---------------------------------------------------------------- listen
 
@@ -927,6 +1011,25 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
   // ------------------------------------------------------------------ read
 
   List<Widget> _read(BuildContext context) => [
+        LookRows(
+          prefs: _prefs,
+          language: widget.controller.language,
+          onHeld: (held) => setState(() => _held = held),
+          onChanged: () {
+            setState(() {});
+            widget.controller.onChanged(restart: false);
+          },
+        ),
+        const SizedBox(height: Gap.s),
+        LookScope(
+          prefs: _prefs,
+          language: widget.controller.language,
+          onChanged: () {
+            setState(() {});
+            widget.controller.onChanged(restart: false);
+          },
+        ),
+        const SizedBox(height: Gap.xl),
         if (widget.controller.light case final light?) ..._light(context, light),
         ReadingControls(
           prefs: _prefs,
@@ -950,6 +1053,8 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
           },
           // The app's light or dark lives in Settings.
           showTheme: false,
+          // Set above, by eye.
+          showLook: false,
           afterLayout: switch (widget.controller.autoScroll) {
             final auto? => _autoScroll(context, auto),
             null => null,
@@ -1250,6 +1355,7 @@ class ReadingControls extends StatelessWidget {
     this.scanned = false,
     this.realPages,
     this.showTheme = true,
+    this.showLook = true,
     this.afterLayout,
   });
 
@@ -1267,6 +1373,10 @@ class ReadingControls extends StatelessWidget {
   final Widget? realPages;
   final bool showTheme;
 
+  /// Size, font, weight, line spacing and margins: not here in the reader's
+  /// sheet, which has them on its own lines (LookRows).
+  final bool showLook;
+
   /// Under the layout's choice, where a book's page is open: its auto-scroll.
   final Widget? afterLayout;
 
@@ -1279,16 +1389,12 @@ class ReadingControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context).width;
+    final type = prefs.typeFor(language);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (prefs.looks.isNotEmpty) ...[
-            Text(
-              prefs.screen == ScreenKind.small
-                  ? 'For the cover screen. The inside screen keeps settings of its own.'
-                  : 'For the inside screen. The cover screen keeps settings of its own.',
-              style: Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
-            ),
+          if (showLook) ...[
+            LookScope(prefs: prefs, language: language, onChanged: onChanged),
             const SizedBox(height: Gap.l),
           ],
           // Layout first: Scroll or Pages was seven sections down, and
@@ -1357,102 +1463,115 @@ class ReadingControls extends StatelessWidget {
           const SizedBox(height: Gap.m),
           _PageTones(
             selected: openTone(prefs.pageTone),
-            font: prefs.bookFont,
+            font: type.bookFont,
             onPick: (t) async {
               if (premiumTone(t) && !await premiumGate(context, PremiumFeature.pageTones)) return;
               _apply(() => prefs.pageTone = t.id);
             },
           ),
           const SizedBox(height: Gap.xl),
-          const SectionTitle('Text size'),
-          const SizedBox(height: Gap.m),
-          StepperControl(
-            value: 'Aa',
-            minusTooltip: 'Smaller text',
-            plusTooltip: 'Larger text',
-            valueStyle: Skin.page(context, size: prefs.textSize, font: prefs.bookFont, height: 1.2),
-            onMinus: prefs.textSize > 14 ? () => _apply(() => prefs.textSize -= 1) : null,
-            onPlus: prefs.textSize < 30 ? () => _apply(() => prefs.textSize += 1) : null,
-          ),
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Font'),
-          const SizedBox(height: Gap.m),
-          ChoiceRow<BookFont>(
-            options: [
-              for (final f in BookFont.values)
-                if (f != BookFont.own || prefs.ownFont != null) (f, f.label),
-            ],
-            value: prefs.bookFont,
-            minSegment: 72,
-            premium: const {BookFont.own},
-            onChanged: (f) async {
-              if (f == BookFont.own && !await premiumGate(context, PremiumFeature.ownFont)) return;
-              _apply(() => prefs.bookFont = f);
-            },
-          ),
-          const SizedBox(height: Gap.s),
-          Text(
-            isGreekLanguage(language) ? 'Μια ήσυχη μέρα το φως έπεφτε ανάμεσα στα δέντρα.' : 'The quick brown fox jumps over the lazy dog.',
-            style: Skin.page(context,
-                    size: 17, font: prefs.bookFont, language: language, height: 1.4, spacing: prefs.letterSpacing, weight: prefs.textWeight)
-                .copyWith(color: Skin.inkSoftOn(context)),
-          ),
-          const SizedBox(height: Gap.xs),
-          OwnFontRow(prefs: prefs, onChanged: onChanged),
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Weight'),
-          const SizedBox(height: Gap.m),
-          ChoiceRow<int>(
-            options: const [(300, 'Lighter'), (400, 'Regular'), (500, 'Medium'), (600, 'Bold')],
-            value: prefs.textWeight,
-            onChanged: (w) => _apply(() => prefs.textWeight = w),
-          ),
+          if (showLook) ...[
+            const SectionTitle('Text size'),
+            const SizedBox(height: Gap.m),
+            StepperControl(
+              value: 'Aa',
+              minusTooltip: 'Smaller text',
+              plusTooltip: 'Larger text',
+              valueStyle: Skin.page(context, size: type.textSize, font: type.bookFont, language: language, height: 1.2),
+              onMinus: type.textSize > 14 ? () => _apply(() => type.textSize -= 1) : null,
+              onPlus: type.textSize < 30 ? () => _apply(() => type.textSize += 1) : null,
+            ),
+            const SizedBox(height: Gap.xl),
+            const SectionTitle('Font'),
+            const SizedBox(height: Gap.m),
+            ChoiceRow<BookFont>(
+              options: [
+                for (final f in BookFont.values)
+                  if (f != BookFont.own || prefs.ownFont != null) (f, f.label),
+              ],
+              value: type.bookFont,
+              minSegment: 72,
+              premium: const {BookFont.own},
+              onChanged: (f) async {
+                if (f == BookFont.own && !await premiumGate(context, PremiumFeature.ownFont)) return;
+                _apply(() => type.bookFont = f);
+              },
+            ),
+            const SizedBox(height: Gap.s),
+            Text(
+              isGreekLanguage(language) ? 'Μια ήσυχη μέρα το φως έπεφτε ανάμεσα στα δέντρα.' : 'The quick brown fox jumps over the lazy dog.',
+              style: Skin.page(context,
+                      size: 17,
+                      font: type.bookFont,
+                      language: language,
+                      height: 1.4,
+                      spacing: type.letterSpacing,
+                      weight: type.textWeight)
+                  .copyWith(color: Skin.inkSoftOn(context)),
+            ),
+            const SizedBox(height: Gap.xs),
+          ],
+          OwnFontRow(prefs: prefs, language: language, onChanged: onChanged),
+          if (showLook) ...[
+            const SizedBox(height: Gap.xl),
+            const SectionTitle('Weight'),
+            const SizedBox(height: Gap.m),
+            ChoiceRow<int>(
+              options: const [(300, 'Lighter'), (400, 'Regular'), (500, 'Medium'), (600, 'Bold')],
+              value: type.textWeight,
+              onChanged: (w) => _apply(() => type.textWeight = w),
+            ),
+          ],
           const SizedBox(height: Gap.xl),
           const SectionTitle('Letter spacing'),
           const SizedBox(height: Gap.m),
           ChoiceRow<double>(
             options: const [(-0.3, 'Tight'), (0, 'Normal'), (0.6, 'Wide'), (1.2, 'Wider')],
-            value: prefs.letterSpacing,
-            onChanged: (v) => _apply(() => prefs.letterSpacing = v),
+            value: type.letterSpacing,
+            onChanged: (v) => _apply(() => type.letterSpacing = v),
           ),
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Line spacing'),
-          const SizedBox(height: Gap.m),
-          ChoiceRow<double>(
-            options: const [(1.45, 'Compact'), (1.6, 'Normal'), (1.8, 'Relaxed')],
-            value: prefs.lineHeight,
-            onChanged: (v) => _apply(() => prefs.lineHeight = v),
-          ),
+          if (showLook) ...[
+            const SizedBox(height: Gap.xl),
+            const SectionTitle('Line spacing'),
+            const SizedBox(height: Gap.m),
+            ChoiceRow<double>(
+              options: const [(1.45, 'Compact'), (1.6, 'Normal'), (1.8, 'Relaxed')],
+              value: type.lineHeight,
+              onChanged: (v) => _apply(() => type.lineHeight = v),
+            ),
+          ],
           // On a narrow page the margins alone say how long a line is.
-          if (PageStyle.widthCounts(context, prefs, screen)) ...[
+          if (PageStyle.widthCounts(context, type, screen, language: language)) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Line width'),
             const SizedBox(height: Gap.m),
             ChoiceRow<LineWidth>(
               options: [for (final width in LineWidth.values) (width, width.label)],
-              value: prefs.lineWidth,
-              onChanged: (v) => _apply(() => prefs.lineWidth = v),
+              value: type.lineWidth,
+              onChanged: (v) => _apply(() => type.lineWidth = v),
             ),
           ],
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Margins'),
-          const SizedBox(height: Gap.m),
-          ChoiceRow<double>(
-            options: [
-              if (screen < 600) ...const [(0.0, 'None'), (7.0, 'Slim')],
-              ...const [(14.0, 'Narrow'), (22.0, 'Normal'), (34.0, 'Wide')],
-              if (screen >= 600) const (72.0, 'Extra wide'),
-            ],
-            value: prefs.margin,
-            onChanged: (v) => _apply(() => prefs.margin = v),
-          ),
+          if (showLook) ...[
+            const SizedBox(height: Gap.xl),
+            const SectionTitle('Margins'),
+            const SizedBox(height: Gap.m),
+            ChoiceRow<double>(
+              options: [
+                if (screen < 600) ...const [(0.0, 'None'), (7.0, 'Slim')],
+                ...const [(14.0, 'Narrow'), (22.0, 'Normal'), (34.0, 'Wide')],
+                if (screen >= 600) const (72.0, 'Extra wide'),
+              ],
+              value: type.margin,
+              onChanged: (v) => _apply(() => type.margin = v),
+            ),
+          ],
           const SizedBox(height: Gap.xl),
           const SectionTitle('Paragraphs'),
           const SizedBox(height: Gap.m),
           ChoiceRow<bool>(
             options: const [(false, 'Spaced'), (true, 'Indented')],
-            value: prefs.indent,
-            onChanged: (v) => _apply(() => prefs.indent = v),
+            value: type.indent,
+            onChanged: (v) => _apply(() => type.indent = v),
           ),
           if (showTheme) ...[
             const SizedBox(height: Gap.xl),
@@ -1468,9 +1587,9 @@ class ReadingControls extends StatelessWidget {
           SwitchRow(
             title: 'Justify text',
             subtitle: 'Straight right edge, like a printed book',
-            value: prefs.justify,
+            value: type.justify,
             padding: EdgeInsets.zero,
-            onChanged: (v) => _apply(() => prefs.justify = v),
+            onChanged: (v) => _apply(() => type.justify = v),
           ),
           const SizedBox(height: Gap.s),
           SwitchRow(
@@ -1566,10 +1685,19 @@ class _PageTones extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('Aa', style: Skin.page(context, size: 22, font: font, height: 1.1).copyWith(color: t.inkOf(context))),
+                          // A sign: the swatch keeps its height with large text.
+                          Text('Aa',
+                              textScaler: TextScaler.noScaling,
+                              style: Skin.page(context, size: 22, font: font, height: 1.1).copyWith(color: t.inkOf(context))),
                           const SizedBox(height: 2),
-                          Text(t.label.toUpperCase(),
-                              style: Skin.meta(context, size: 9.5, color: t.ink ?? Skin.inkSoftOn(context))),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(t.label.toUpperCase(),
+                                  style: Skin.meta(context, size: 9.5, color: t.ink ?? Skin.inkSoftOn(context))),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1586,7 +1714,10 @@ class _PageTones extends StatelessWidget {
 /// Under the fonts: the reader's own font (BookFont.own), to add from a
 /// font file on the phone, change, or remove.
 class OwnFontRow extends StatefulWidget {
-  const OwnFontRow({super.key, required this.prefs, required this.onChanged});
+  const OwnFontRow({super.key, required this.prefs, required this.onChanged, this.language = 'en'});
+
+  /// The language whose page is given the font.
+  final String language;
 
   final ListeningPrefs prefs;
   final VoidCallback onChanged;
@@ -1636,9 +1767,8 @@ class _OwnFontRowState extends State<OwnFontRow> {
       showSnack(context, 'That font could not be read.');
       return false;
     }
-    _prefs
-      ..ownFont = file
-      ..bookFont = BookFont.own;
+    _prefs.ownFont = file;
+    _prefs.typeFor(widget.language).bookFont = BookFont.own;
     _prefs.save();
     widget.onChanged();
     setState(() {});
@@ -1651,7 +1781,9 @@ class _OwnFontRowState extends State<OwnFontRow> {
     if (root == null || file == null) return;
     await OwnFonts.remove(root, file);
     _prefs.ownFont = null;
-    if (_prefs.bookFont == BookFont.own) _prefs.bookFont = BookFont.newsreader;
+    for (final type in [_prefs, _prefs.greek]) {
+      if (type.bookFont == BookFont.own) type.bookFont = BookFont.newsreader;
+    }
     _prefs.save();
     widget.onChanged();
     if (mounted) setState(() {});

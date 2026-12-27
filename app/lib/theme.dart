@@ -517,6 +517,10 @@ class Skin {
         color: color,
       );
 
+  /// How large Literata is set where it stands in for Newsreader in Greek,
+  /// so that the two look one size.
+  static const greekStandIn = 0.88;
+
   /// The page. [family] is the reader's choice (see [BookFont]).
   ///
   /// [spacing] is added between letters; [weight] (300 to 600) makes the
@@ -532,7 +536,15 @@ class Skin {
     // face for Greek letters than for spaces creates uneven highlight edges.
     // Set the entire Greek passage in a face with Greek and Latin glyphs.
     final greek = isGreekLanguage(language);
-    if (greek && font == BookFont.newsreader) font = BookFont.literata;
+    if (greek && font == BookFont.newsreader) {
+      font = BookFont.literata;
+      // Literata's letters are larger at the same size, so beside English in
+      // Newsreader a Greek article looked set two sizes up, its lines
+      // crowded. Here it only stands in: smaller, its lines as far apart as
+      // they were. Literata chosen for itself is left as it is.
+      size *= greekStandIn;
+      height /= greekStandIn;
+    }
     final greekSans = greek && font == BookFont.sans;
     final variable = font == BookFont.newsreader || font == BookFont.literata;
     final w = weight.clamp(100, 900);

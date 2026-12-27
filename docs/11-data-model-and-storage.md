@@ -569,6 +569,10 @@ Files and keys added from 2.1 to 2.11.0, each where it is read; those added afte
   `checkCharging` and `checkStartedOnly` (2.2.0 and 2.1.0, for web novels),
   `exportPlain` (quotes, bookmarks and the journal last exported as plain text rather
   than Markdown, 2.11.0; `exportFolder` is where they went), and the AI's (11.9).
+- **How the page is set** (size, font, spacing, margins and the like) is there too, for
+  every language but Greek; `greek` holds the same for Greek, once it is not as the app
+  sets it. On a folding phone `looks` keeps both for each screen (`small`, `large`), and
+  `screen` says whose are in use.
 
 Added in 2.12.0 (3 December):
 

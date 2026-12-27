@@ -29,6 +29,17 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   line with the writer's name no longer sticks to the name.
 - **The anthology is easier to find.** Over what is finished, it was one more topic among the tags.
   It now has its star and a colour of its own, and stands a little apart from them.
+- **The page is in sight as you set it.** The Read settings covered most of the page they change.
+  They now take the lower part of the screen and leave the rest as it is, undimmed. Text size, line
+  spacing, margins, font and weight come first, each on one line with its choices as small signs.
+  Hold a choice and the settings step aside to show the whole page with it; let go and it is as
+  before. Hold the size's buttons and it goes on step by step.
+- **Greek is set at the size English is.** The default font has no Greek letters, and the one that
+  stands in for it is larger. It is now set a little smaller, with the lines as far apart as before.
+- **Greek has page settings of its own.** Size, font, spacing, margins and the like, set with a Greek
+  piece open, no longer change every other language, nor theirs Greek. Greek begins at the app's own
+  settings; the others keep what you had. Restore defaults, under them, goes back to how the app
+  sets the text, for that language and screen alone, and can be undone.
 
 ## 1.1.0 (2026-12-27)
 
