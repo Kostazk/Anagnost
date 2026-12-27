@@ -265,6 +265,12 @@ class SpeechService {
     return start ?? 0;
   }
 
+  /// [pcm] as [enqueue] has it, but on its own: no more of it follows, so the
+  /// player ends its stream a few seconds after it and gives the phone's
+  /// audio back to whoever had it, unless something else has played by then.
+  Future<void> enqueueSample(Uint8List pcm, int sampleRate) =>
+      _channel.invokeMethod<int>('playerEnqueue', {'pcm': pcm, 'sampleRate': sampleRate, 'sample': true});
+
   /// Frames of the current stream the listener has heard: the hardware head
   /// less what is still on its way out (the output's own delay, Bluetooth's
   /// above all, and the reader's Highlight timing). [raw] is the head
@@ -1185,7 +1191,7 @@ Future<void> speakSample({
     pauseAfterMs: 0,
   );
   await svc.stopPlayback();
-  await svc.enqueue(r.pcm, r.sampleRate);
+  await svc.enqueueSample(r.pcm, r.sampleRate);
   await Future<void>.delayed(Duration(milliseconds: r.totalFrames * 1000 ~/ r.sampleRate));
 }
 

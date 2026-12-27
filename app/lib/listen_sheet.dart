@@ -2201,27 +2201,30 @@ class _VoicePickerState extends State<_VoicePicker> {
                     },
             ),
           ),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-              children: [
-                for (final l in languages) ...[
-                  _LanguagePill(
-                    label: languageName(l),
-                    selected: l == _language,
-                    onTap: () => setState(() {
-                      _language = l;
-                      _otherEngine = null;
-                    }),
-                  ),
-                  const SizedBox(width: Gap.s),
+          // None is called what is typed: no strip left empty for them.
+          if (languages.isNotEmpty) ...[
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+                children: [
+                  for (final l in languages) ...[
+                    _LanguagePill(
+                      label: languageName(l),
+                      selected: l == _language,
+                      onTap: () => setState(() {
+                        _language = l;
+                        _otherEngine = null;
+                      }),
+                    ),
+                    const SizedBox(width: Gap.s),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: Gap.s),
+            const SizedBox(height: Gap.s),
+          ],
           Flexible(
             // Another language's voices (or the list after loading) fade in.
             child: FadeIn(

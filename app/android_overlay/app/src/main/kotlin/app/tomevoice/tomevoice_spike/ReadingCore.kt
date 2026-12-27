@@ -81,6 +81,9 @@ object ReadingCore {
     /** A call waits on a file dialog this long with no activity before it is taken as abandoned. */
     private const val PICK_WAIT_MS = 10 * 60 * 1000L
 
+    /** After a voice's sample, this long for another (the next few words of an answer, the next voice tried). */
+    private const val SAMPLE_REST_MS = 3000L
+
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
 
@@ -263,8 +266,10 @@ object ReadingCore {
         // Calls waiting on a file dialog were this engine's Dart's.
         PendingPicks.clear()
         ReadAloudService.onAction = null
+        main.removeCallbacks(sampleOver)
         player.stop()
         AudiobookPlayer.release()
+        letGoOfSampleFocus()
         abandonFocus()
         tts?.shutdown()
         tts = null
@@ -291,15 +296,20 @@ object ReadingCore {
             "playerEnqueue" -> {
                 val pcm = call.argument<ByteArray>("pcm")
                 val rate = call.argument<Int>("sampleRate") ?: 24000
+                val sample = call.argument<Boolean>("sample") == true
                 if (pcm == null) {
                     result.error("NO_PCM", "No audio", null)
                 } else {
+                    main.removeCallbacks(sampleOver)
                     // Not when paused before the first of it was made: another
                     // app may have the audio. For a moment only, as a message's
                     // sound does, and asked for then it was given at once: the
                     // word that it is back, which reading waits for to go on,
                     // never came.
-                    if (!player.isActive && !player.isPaused && !audioMayReturn()) requestFocus()
+                    if (!player.isActive && !player.isPaused && !audioMayReturn()) {
+                        if (sample && !ReadAloudService.isRunning()) requestSampleFocus() else requestFocus()
+                    }
+                    if (sample) main.postDelayed(sampleOver, pcm.size / 2 * 1000L / rate + SAMPLE_REST_MS)
                     try {
                         result.success(player.enqueue(pcm, rate))
                     } catch (e: Exception) {
@@ -320,6 +330,9 @@ object ReadingCore {
             }
             "playerStop" -> {
                 player.stop()
+                main.removeCallbacks(sampleOver)
+                // A sample cut short: another may follow at once.
+                if (sampleFocus != null) main.postDelayed(sampleOver, SAMPLE_REST_MS)
                 result.success(null)
             }
             "requestFocus" -> result.success(
@@ -901,6 +914,10 @@ object ReadingCore {
             focusRequest = req
         }
         val answer = am.requestAudioFocus(focusRequest!!)
+        // A sample's is no longer wanted: let go of after, not before, or the
+        // other app's music would start for an instant between the two.
+        main.removeCallbacks(sampleOver)
+        letGoOfSampleFocus()
         focusDelayed = answer == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         if (answer == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) lostAt = 0L
         if (!noisyRegistered) {
@@ -972,6 +989,43 @@ object ReadingCore {
         am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { PcmPlayer.isBluetooth(it.type) }
     } catch (e: Exception) {
         false
+    }
+
+    /**
+     * The audio while a voice's sample is said, or a word, or an answer, with
+     * no book being read: for a moment only, so what another app was playing
+     * goes on after it. (A book's is asked for to keep, and it does not.)
+     */
+    private var sampleFocus: AudioFocusRequest? = null
+
+    private fun requestSampleFocus() {
+        if (sampleFocus != null) return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .build()
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) sampleFocus = req
+    }
+
+    private fun letGoOfSampleFocus() {
+        val req = sampleFocus ?: return
+        sampleFocus = null
+        (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(req)
+    }
+
+    /**
+     * A sample is over and nothing has followed it: its stream ends and the
+     * audio goes back. Left as they were, Android took the app for playing
+     * until the next reading, and music stopped for a sample stayed stopped.
+     */
+    private val sampleOver = Runnable {
+        player.stop()
+        letGoOfSampleFocus()
     }
 
     private fun abandonFocus() {
