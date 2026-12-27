@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'own_fonts.dart';
+import 'page_style.dart';
 import 'prefs.dart';
 import 'premium.dart';
 import 'theme.dart';
@@ -12,6 +13,10 @@ import 'ui.dart';
 /// What is set by eye, over the page it changes: size, line spacing,
 /// margins, font and weight, each on a line of its own with its few choices
 /// beside its name, two lines side by side where there is room.
+///
+/// On a page wide enough for a line's width to set where the text ends, that
+/// width takes the margins' place, and they come last only while they still
+/// change something.
 ///
 /// A tap chooses. Held, a choice is only shown: [onHeld] is told what is
 /// held so that the panel can get out of the way, and letting go puts back
@@ -49,6 +54,10 @@ class _LookRowsState extends State<LookRows> {
   /// Puts back what a held choice took the place of; null with none held.
   VoidCallback? _putBack;
   Timer? _steps;
+
+  /// Which of the line's width and the margins are offered.
+  var _wide = false;
+  var _margins = true;
 
   @override
   void initState() {
@@ -231,6 +240,27 @@ class _LookRowsState extends State<LookRows> {
     final type = _type;
     final size = type.textSize;
     final narrow = MediaQuery.sizeOf(context).width < 600;
+    // Not while a choice is held: its line would go from under the finger.
+    if (_putBack == null) {
+      final page = PageStyle.pageWidth(context, _prefs);
+      _wide = PageStyle.widthCounts(context, type, page, language: widget.language);
+      _margins = !_wide || PageStyle.marginCounts(context, type, page, language: widget.language);
+    }
+    final margins = _row(
+      context,
+      'Margins',
+      _choices<double>(
+        'Margins',
+        [
+          if (narrow) ...const [(0.0, 'None'), (7.0, 'Slim')],
+          ...const [(14.0, 'Narrow'), (22.0, 'Normal'), (34.0, 'Wide')],
+          if (!narrow) const (72.0, 'Extra wide'),
+        ],
+        value: type.margin,
+        set: (v) => type.margin = v,
+        sign: (v, color) => CustomPaint(size: const Size(18, 22), painter: _PageSign(_insetOf(v), color)),
+      ),
+    );
     final rows = [
       _row(context, 'Text size', [
         _Choice(
@@ -276,21 +306,32 @@ class _LookRowsState extends State<LookRows> {
           ),
         ),
       ),
-      _row(
-        context,
-        'Margins',
-        _choices<double>(
-          'Margins',
-          [
-            if (narrow) ...const [(0.0, 'None'), (7.0, 'Slim')],
-            ...const [(14.0, 'Narrow'), (22.0, 'Normal'), (34.0, 'Wide')],
-            if (!narrow) const (72.0, 'Extra wide'),
-          ],
-          value: type.margin,
-          set: (v) => type.margin = v,
-          sign: (v, color) => CustomPaint(size: const Size(18, 22), painter: _MarginSign(v, color)),
-        ),
-      ),
+      if (_wide)
+        _row(
+          context,
+          'Line width',
+          _choices<LineWidth>(
+            'Line width',
+            [for (final width in LineWidth.values) (width, width.label)],
+            value: type.lineWidth,
+            set: (v) => type.lineWidth = v,
+            // A page as wide as it is tall, or wider, with its column on it.
+            sign: (v, color) => CustomPaint(
+              size: const Size(26, 20),
+              painter: _PageSign(
+                switch (v) {
+                  LineWidth.narrow => 8.6,
+                  LineWidth.comfortable => 6.6,
+                  LineWidth.wide => 4.6,
+                  LineWidth.full => 2.6,
+                },
+                color,
+              ),
+            ),
+          ),
+        )
+      else
+        margins,
       _row(
         context,
         'Font',
@@ -317,6 +358,7 @@ class _LookRowsState extends State<LookRows> {
           sign: (w, color) => _letters(color, weight: w),
         ),
       ),
+      if (_wide && _margins) margins,
     ];
     return LayoutBuilder(
       builder: (context, box) {
@@ -489,11 +531,25 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// A little page with its text set in by a margin.
-class _MarginSign extends CustomPainter {
-  const _MarginSign(this.margin, this.color);
+/// How far in the text of a [_PageSign] is for a margin: told apart at that
+/// size, not to scale.
+double _insetOf(double margin) => margin < 5
+    ? 1.6
+    : margin < 10
+        ? 2.8
+        : margin < 18
+            ? 4.0
+            : margin < 28
+                ? 5.2
+                : margin < 50
+                    ? 6.4
+                    : 7.4;
 
-  final double margin;
+/// A little page with its text set in from both its sides.
+class _PageSign extends CustomPainter {
+  const _PageSign(this.inset, this.color);
+
+  final double inset;
   final Color color;
 
   @override
@@ -509,18 +565,6 @@ class _MarginSign extends CustomPainter {
     final line = Paint()
       ..color = color
       ..strokeWidth = 1.6;
-    // Told apart at this size, not to scale.
-    final inset = margin < 5
-        ? 1.6
-        : margin < 10
-            ? 2.8
-            : margin < 18
-                ? 4.0
-                : margin < 28
-                    ? 5.2
-                    : margin < 50
-                        ? 6.4
-                        : 7.4;
     for (var i = 1; i <= 4; i++) {
       final y = size.height * i / 5;
       canvas.drawLine(Offset(inset, y), Offset(size.width - inset, y), line);
@@ -528,5 +572,5 @@ class _MarginSign extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MarginSign old) => old.margin != margin || old.color != color;
+  bool shouldRepaint(_PageSign old) => old.inset != inset || old.color != color;
 }

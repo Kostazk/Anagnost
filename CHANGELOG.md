@@ -35,6 +35,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   Hold a choice and the settings step aside to show the whole page with it; let go and it is as
   before. Hold the size's buttons and it goes on step by step. The page's colours come next, where
   they were under the layout and its settings.
+- **On a wide screen the line width comes first.** There a line ends well short of the margins, so
+  the four choices of margin changed nothing. Its width is in their place, and the margins are
+  offered only while they change something: with the line width at Full, or two pages side by side.
+- **The page stays where it is while you set it.** Near the top of an article, each change of size,
+  font or spacing moved the text down a little, and it added up.
 - **Choices stand on a track by day too.** In the light themes the ground a few choices share could
   not be seen, so they seemed to float.
 - **Greek is set at the size English is.** The default font has no Greek letters, and the one that

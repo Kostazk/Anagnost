@@ -99,10 +99,27 @@ class PageStyle {
     );
   }
 
+  /// How wide a page of text is on this screen: half of it where two lie
+  /// side by side (see the reader's pages).
+  static double pageWidth(BuildContext context, ListeningPrefs prefs) {
+    final screen = MediaQuery.sizeOf(context).width;
+    final pages = prefs.pages || prefs.pageLayout == PageLayout.two;
+    return pages && prefs.pageLayout != PageLayout.one && screen >= 600 ? screen / 2 : screen;
+  }
+
   /// Whether [LineWidth] changes anything in a page [width] wide: on a phone
   /// held upright even its narrowest line is wider than the page.
   static bool widthCounts(BuildContext context, PageType type, double width, {String language = 'en'}) =>
-      _measure(
+      _lineOf(context, type, LineWidth.narrow, language) < width - type.margin * 2;
+
+  /// Whether the margins are what the text stops at in a page [width] wide.
+  /// On a wide one a line of a set width ends well short of them, and they
+  /// change nothing.
+  static bool marginCounts(BuildContext context, PageType type, double width, {String language = 'en'}) =>
+      _lineOf(context, type, type.lineWidth, language) > width - type.margin * 2;
+
+  /// How long a line of [width] is, as [type] sets the text.
+  static double _lineOf(BuildContext context, PageType type, LineWidth width, String language) => _measure(
         Skin.page(context,
             size: type.textSize,
             font: type.bookFont,
@@ -111,9 +128,8 @@ class PageStyle {
             spacing: type.letterSpacing,
             weight: type.textWeight),
         MediaQuery.textScalerOf(context),
-        LineWidth.narrow,
-      ) <
-      width - type.margin * 2;
+        width,
+      );
 
   // Measure running text once per font, including spaces, weight and the
   // system text scale. Both renderers use exactly the same line length.

@@ -55,6 +55,40 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a wide page offers its line width, and its margins only where they count', (tester) async {
+    final prefs = ListeningPrefs.memory;
+    await open(tester, prefs, width: 1400);
+    // The lines end well short of any margin.
+    expect(choice('Line width: Comfortable'), findsOneWidget);
+    expect(choice('Margins: Normal'), findsNothing);
+
+    final finger = await tester.startGesture(tester.getCenter(choice('Line width: Full')));
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(prefs.lineWidth, LineWidth.full);
+    expect(choice('Margins: Normal'), findsNothing, reason: 'nothing moves while a choice is held');
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(prefs.lineWidth, LineWidth.comfortable);
+    expect(choice('Margins: Normal'), findsNothing);
+
+    await tester.tap(choice('Line width: Full'));
+    await tester.pumpAndSettle();
+    expect(choice('Margins: Normal'), findsOneWidget, reason: 'the text goes out to them');
+    await tester.tap(choice('Margins: Extra wide'));
+    await tester.pumpAndSettle();
+    expect(prefs.margin, 72);
+
+    // Two pages side by side are narrow ones.
+    prefs
+      ..lineWidth = LineWidth.comfortable
+      ..margin = 22
+      ..pageLayout = PageLayout.two;
+    await open(tester, prefs, width: 1400);
+    expect(choice('Line width: Comfortable'), findsNothing);
+    expect(choice('Margins: Normal'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a choice held is shown, and what was comes back', (tester) async {
     final prefs = ListeningPrefs.memory;
     final held = await open(tester, prefs);
