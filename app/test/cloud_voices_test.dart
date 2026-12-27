@@ -5,12 +5,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_spike/cloud_voices.dart';
+import 'package:tomevoice_spike/listen_sheet.dart';
 import 'package:tomevoice_spike/online_speech.dart';
+import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/secrets.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/voices.dart';
 
 import 'online_fixtures.dart';
 
@@ -72,6 +76,9 @@ class _Fake {
   /// Answered to everything, whatever was asked.
   String? instead;
 
+  /// Google voices listed besides its usual three.
+  List<String> more = const [];
+
   static Future<_Fake> start() async {
     final f = _Fake(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
     f.server.listen(f._answer);
@@ -113,6 +120,7 @@ class _Fake {
           {'name': 'en-GB-Neural2-A', 'languageCodes': ['en-GB'], 'ssmlGender': 'FEMALE'},
           {'name': 'de-DE-Standard-B', 'languageCodes': ['de-DE'], 'ssmlGender': 'MALE'},
           {'name': 'en-US-Chirp3-HD-Aoede', 'languageCodes': ['en-US'], 'ssmlGender': 'FEMALE'},
+          for (final name in more) {'name': name, 'languageCodes': [name.substring(0, 5)], 'ssmlGender': 'MALE'},
         ],
       }));
     } else if (path == '/v1beta1/text:synthesize') {
@@ -148,6 +156,9 @@ class _Fake {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // The binding has every HttpClient answer 400.
+  HttpOverrides.global = null;
   late Directory tmp;
   late _Fake fake;
   final cloud = CloudVoices.instance;
@@ -262,6 +273,67 @@ void main() {
         reason: "Google's own times, used as they are");
     final audio = WavCodec.decode(File(made['wavPath']! as String).readAsBytesSync());
     expect(audio.frameCount, CloudVoices.rate * 14 ~/ 10);
+  });
+
+  group("Google's voices in the list of voices", () {
+    setUp(() async {
+      fake.more = [
+        for (final place in ['de-DE', 'en-AU', 'en-US', 'fr-FR'])
+          for (final letter in ['A', 'B', 'C', 'D']) '$place-Wavenet-$letter',
+        for (var i = 0; i < 50; i++) 'it-IT-Made-Up-$i',
+      ];
+      await cloud.setKey(CloudService.google, 'good-key');
+    });
+
+    List<String> found(String words) =>
+        [for (final v in findKeyVoices(words, language: 'en')) v.voiceName.replaceFirst('cloud:google:', '')];
+
+    test('are found by name, letter, country, accent and service, the language of the article first', () {
+      expect(found('wavenet d us'), ['en-US-Wavenet-D']);
+      expect(found('Wavenet D'), ['en-AU-Wavenet-D', 'en-US-Wavenet-D', 'de-DE-Wavenet-D', 'fr-FR-Wavenet-D']);
+      expect(found('wavenet a').first, 'en-AU-Wavenet-A', reason: 'not every one, for "a million characters"');
+      expect(found('wavenet a'), hasLength(4));
+      expect(found('american wavenet'), hasLength(4));
+      expect(found('neural female'), ['en-GB-Neural2-A']);
+      expect(found('wavenet male'), hasLength(16));
+      expect(found('google'), hasLength(69));
+      // Half typed.
+      expect(found('waven'), hasLength(16));
+      expect(found('klingon'), isEmpty);
+      expect(found('  '), isEmpty);
+    });
+
+    testWidgets('are picked where they are found', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      ListeningPrefs.reset();
+      addTearDown(ListeningPrefs.reset);
+      VoiceCatalog.instance
+        ..voices = const []
+        ..loaded = true;
+      final controller = ListenController(
+          prefs: ListeningPrefs.memory, language: 'en', onChanged: ({required bool restart}) {});
+      await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
+            onPressed: () => showVoicePicker(context, controller),
+            child: const Text('Open the picker'),
+          ))));
+      await tester.tap(find.text('Open the picker'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'italian');
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(find.textContaining('And 10 more.'), find.byType(ListView).last, const Offset(0, -400));
+      await tester.enterText(field, 'klingon');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No voice or language goes by'), findsOneWidget);
+      await tester.enterText(field, 'wavenet d us');
+      await tester.pumpAndSettle();
+      expect(find.text('Wavenet D'), findsOneWidget);
+      await tester.tap(find.text('Wavenet D'));
+      await tester.pumpAndSettle();
+      expect(controller.voiceName, 'cloud:google:en-US-Wavenet-D');
+    });
   });
 
   test('a phone that cannot read compressed speech is sent it raw, header and all, and keeps none of it', () async {

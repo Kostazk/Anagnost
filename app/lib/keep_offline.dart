@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'cloud_voices.dart' show PaidVoiceError;
+import 'cloud_voices.dart' show CloudVoices, PaidVoiceError;
 import 'keep_alive.dart';
 import 'library_store.dart';
 import 'listening_session.dart';
@@ -42,10 +42,17 @@ class KeepOffline extends ChangeNotifier {
   String? _active;
   int _percent = 0;
 
+  /// The service that did not answer when last asked, being asked again.
+  String? _waitingFor;
+
   bool isFetching(String id) => _asked.contains(id);
 
   /// How [id]'s stands, while it is asked for.
-  String phaseOf(String id) => id != _active || _percent == 0 ? 'Fetching for offline…' : 'Fetching for offline: $_percent%';
+  String phaseOf(String id) {
+    if (id != _active) return 'Fetching for offline…';
+    final so = _percent == 0 ? '…' : ': $_percent%';
+    return _waitingFor == null ? 'Fetching for offline$so' : 'Waiting for $_waitingFor$so';
+  }
 
   /// Why it ended before all of [id] came, when it did.
   String? problemOf(String id) => _problems[id];
@@ -94,6 +101,7 @@ class KeepOffline extends ChangeNotifier {
         final id = _asked.first;
         _active = id;
         _percent = 0;
+        _waitingFor = null;
         notifyListeners();
         try {
           await _one(store, id, service);
@@ -142,15 +150,15 @@ class KeepOffline extends ChangeNotifier {
         while (wanted() && failed == null && next < parts.length) {
           final p = parts[next++];
           try {
-            await _patiently(reading, p.voice, p.text, p.before, p.after, () => wanted() && failed == null);
+            await _patiently(id, reading, p.voice, p.text, p.before, p.after, () => wanted() && failed == null);
           } on Object catch (e) {
             failed ??= e;
             return;
           }
           come += p.text.length;
           _percent = (100 * come / math.max(1, all)).floor().clamp(1, 99);
-          LongJobs.instance.update(_keepKey, text: phaseOf(id), done: _percent, total: 100);
-          notifyListeners();
+          _waitingFor = null;
+          _show(id);
         }
       }
 
@@ -162,7 +170,14 @@ class KeepOffline extends ChangeNotifier {
     }
   }
 
+  /// On the article's page and in the notification.
+  void _show(String id) {
+    LongJobs.instance.update(_keepKey, text: phaseOf(id), done: _percent, total: 100);
+    notifyListeners();
+  }
+
   Future<void> _patiently(
+    String id,
     PlaybackScheduler reading,
     String voice,
     String text,
@@ -175,6 +190,9 @@ class KeepOffline extends ChangeNotifier {
         return await reading.service.fetch(voice, text, previousText: before, nextText: after);
       } on PaidVoiceError catch (e) {
         if (!e.passing || tries >= waits.length) rethrow;
+        // Said, or it would stand at one number for a minute as if stuck.
+        _waitingFor = CloudVoices.instance.byVoiceName(voice)?.service.label ?? 'ElevenLabs';
+        _show(id);
         await Future<void>.delayed(waits[tries]);
         if (!wanted()) return;
       }

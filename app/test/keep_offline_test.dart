@@ -139,6 +139,24 @@ void main() {
     expect(google.asked.toSet(), hasLength(google.asked.length), reason: 'nothing asked for twice');
   });
 
+  test('while the service does not answer, it says it is waiting, and goes on by itself', () async {
+    google.failAfter = 12;
+    KeepOffline.waits = List.filled(200, const Duration(milliseconds: 5));
+    final job = jobs.keep(store, entry.id, language: 'en');
+    for (var i = 0; i < 500 && !jobs.phaseOf(entry.id).startsWith('Waiting'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(jobs.phaseOf(entry.id), matches(r'^Waiting for Google Cloud: \d+%$'));
+    google.failAfter = null;
+    for (var i = 0; i < 500 && jobs.phaseOf(entry.id).startsWith('Waiting'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(jobs.phaseOf(entry.id), startsWith('Fetching for offline'));
+    await job;
+    expect(jobs.problemOf(entry.id), isNull);
+    expect(speech.heldFor(entry.id)!.done, isTrue);
+  });
+
   test('stopped, what came is kept; let go of, it goes', () async {
     final job = jobs.keep(store, entry.id, language: 'en');
     for (var i = 0; i < 500 && google.asked.length < 5; i++) {

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'error_log.dart' show scrubError;
 import 'note_log.dart';
+import 'online_speech.dart' show isOnline;
 
 export 'note_log.dart' show LogEvent;
 
@@ -170,8 +171,12 @@ List<String> voiceLogSummary(List<VoiceEvent> events) {
         'not made again.');
   }
   // Sentences after the first made a clause at a time, little being queued
-  // ahead of the voice (scheduler.dart's makeInPieces).
-  final cut = events.where((e) => e.kind == 'made' && (e.n('pieces') ?? 0) > 1 && e.n('aheadMs') != null).toList();
+  // ahead of the voice (scheduler.dart's makeInPieces). An online voice's are
+  // in two only where they were kept so, from an earlier skip.
+  final cut = events
+      .where((e) =>
+          e.kind == 'made' && (e.n('pieces') ?? 0) > 1 && e.n('aheadMs') != null && !isOnline(e.s('voice')))
+      .toList();
   if (cut.isNotEmpty) {
     out.add('${cut.length == 1 ? 'A sentence was' : '${cut.length} sentences were'} made a clause at a time, as little '
         'was queued ahead of the voice (${_secs(_median([for (final e in cut) e.n('aheadMs')!.round()]))} as a rule).');
@@ -233,7 +238,14 @@ List<String> voiceLogSummary(List<VoiceEvent> events) {
         'the sentence made just after waits for it.');
   }
   int count(String kind) => events.where((e) => e.kind == kind).length;
-  if (count('fallback') > 0) out.add("A natural voice gave way to the phone's ${_times(count('fallback'))}.");
+  final online = events.where((e) => e.kind == 'fallback' && isOnline(e.s('from'))).length;
+  final natural = count('fallback') - online;
+  if (natural > 0) out.add("A natural voice gave way to the phone's ${_times(natural)}.");
+  if (online > 0) {
+    final back = count('voice back');
+    out.add('An online voice gave way to one on this phone ${_times(online)}'
+        '${back == 0 ? '' : ', and came back ${_times(back)}'}.');
+  }
   if (count('stall') > 0) out.add('The player stopped moving ${_times(count('stall'))}.');
   if (count('memory low') > 0) out.add('Android asked for memory back ${_times(count('memory low'))}.');
   return out;
