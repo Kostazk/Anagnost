@@ -565,7 +565,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Add to anthology'));
       await io(tester, until: () => find.text('Anthology 1').evaluate().isNotEmpty);
-      expect(find.byIcon(Icons.star_rounded), findsOneWidget, reason: 'on its row');
+      final star = find.byIcon(Icons.star_rounded);
+      expect(find.descendant(of: find.widgetWithText(BookRow, 'Read Through'), matching: star), findsOneWidget);
+      expect(star, findsNWidgets(2), reason: 'on its row, and by the name of the topic');
       await pullDown(tester);
       expect(tester.getTopLeft(find.text('Anthology 1')).dx, lessThan(tester.getTopLeft(find.text('Politics 1')).dx));
       late List<LibraryEntry> listed;

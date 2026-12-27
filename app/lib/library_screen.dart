@@ -2771,7 +2771,9 @@ class _TopicRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget topic(String name, int count, bool on, VoidCallback onTap) => Semantics(
+    // The [starred] one is the anthology: filled, with the star its tiles
+    // have, for it is the reader's own choice and not one more tag.
+    Widget topic(String name, int count, bool on, VoidCallback onTap, {bool starred = false}) => Semantics(
           selected: on,
           button: true,
           // Taller to touch than it looks.
@@ -2789,17 +2791,44 @@ class _TopicRow extends StatelessWidget {
                 curve: Motion.out,
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                 decoration: BoxDecoration(
-                  color: on ? Skin.accentOf(context).withValues(alpha: 0.18) : Colors.transparent,
+                  color: starred && on
+                      ? Skin.accentFillOf(context)
+                      : on || starred
+                          ? Skin.accentOf(context).withValues(alpha: 0.18)
+                          : Colors.transparent,
                   borderRadius: BorderRadius.circular(Radii.pill),
-                  border: Border.all(color: on ? Skin.accentOf(context) : Skin.outlineOn(context)),
-                ),
-                child: Text(
-                  '$name $count',
-                  style: Skin.ui(
-                    size: 13,
-                    weight: on ? FontWeight.w700 : FontWeight.w500,
-                    color: on ? Skin.inkOn(context) : Skin.inkSoftOn(context),
+                  border: Border.all(
+                    color: starred
+                        ? Colors.transparent
+                        : on
+                            ? Skin.accentOf(context)
+                            : Skin.outlineOn(context),
                   ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (starred) ...[
+                      Icon(
+                        Icons.star_rounded,
+                        size: 15,
+                        color: on ? Skin.onAccentOf(context) : Skin.accentInkOf(context),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(
+                      '$name $count',
+                      style: Skin.ui(
+                        size: 13,
+                        weight: on ? FontWeight.w700 : FontWeight.w500,
+                        color: starred && on
+                            ? Skin.onAccentOf(context)
+                            : on || starred
+                                ? Skin.inkOn(context)
+                                : Skin.inkSoftOn(context),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2813,8 +2842,8 @@ class _TopicRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: Gap.page),
         children: [
           if (anthology > 0) ...[
-            topic('Anthology', anthology, onlyAnthology, onAnthology),
-            const SizedBox(width: 6),
+            topic('Anthology', anthology, onlyAnthology, onAnthology, starred: true),
+            const SizedBox(width: 14),
           ],
           for (final t in topics) ...[
             topic(t.name, t.count, chosen == tagKey(t.name), () => onPick(tagKey(t.name))),
