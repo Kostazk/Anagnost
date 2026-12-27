@@ -190,8 +190,12 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
             quiet('Cancel', _leaveOut),
           ] else if (waiting) ...[
             const SizedBox(height: Gap.xs),
-            Text('Waiting for its turn.', style: faint),
-            quiet('Cancel', _leaveOut),
+            Text(_jobs.forCharger(id) ? 'It will be written while the phone charges.' : 'Waiting for its turn.',
+                style: faint),
+            Wrap(children: [
+              if (_jobs.forCharger(id)) TextButton(onPressed: _generate, child: const Text('Summarise now')),
+              TextButton(onPressed: _leaveOut, child: const Text('Cancel')),
+            ]),
           ] else if (!written && _initialised && (wanted || problem != null))
             _writer.ready
                 ? quiet('Summarise', _generate)

@@ -12,6 +12,7 @@ import 'ads/ads.dart';
 import 'ads/ads_lab_screen.dart';
 import 'app_update.dart';
 import 'article_browser.dart';
+import 'article_metadata.dart' show ArticleMetadataJobs;
 import 'article_models_screen.dart';
 import 'auto_backup.dart';
 import 'backup_flow.dart';
@@ -1014,6 +1015,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                             Text('Shorter ones get their tags only. Any article can be summarised from its own menu.',
                                 style: Skin.label(context, size: 14)),
                             const SizedBox(height: Gap.s),
+                            SwitchRow(
+                              title: 'Summarise only while charging',
+                              subtitle: 'Tags come at once all the same, and so does a summary you ask for',
+                              value: _prefs.summariesOnCharger,
+                              padding: EdgeInsets.zero,
+                              onChanged: (v) {
+                                _change(() => _prefs.summariesOnCharger = v);
+                                ArticleMetadataJobs.instance.powerChanged();
+                              },
+                            ),
                           ],
                           _Link(
                             icon: Icons.memory_rounded,

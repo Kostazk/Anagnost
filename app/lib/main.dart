@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 
+import 'article_metadata.dart' show ArticleMetadataJobs;
 import 'brand.dart';
 import 'comic_reader.dart' show playComicFromOutside;
 import 'error_log.dart';
@@ -73,6 +74,13 @@ void _listen() {
   BackgroundReading.openComic =
       (store, entry) async => playComicFromOutside(SecretShelf.navigator.currentState, store, entry);
   SpeechService.events.where((e) => e['type'] == 'shown').listen((_) => _show());
+  // Android's run for the summaries that wait for the charger: begun with
+  // this engine up, or having just started it.
+  SpeechService.events.where((e) => e['type'] == 'summaries').listen((_) => unawaited(summariesOnCharger()));
+  SpeechService.events.where((e) => e['type'] == 'summariesHold').listen((_) => ArticleMetadataJobs.instance.rest());
+  unawaited(const SpeechService().summariesAsked().then((asked) {
+    if (asked) unawaited(summariesOnCharger());
+  }));
   // The closed-app check's worker, finding this engine up, asks it to check.
   SourcesBridge.answerChecks(checkInApp);
 }

@@ -19,6 +19,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **Tags do not wait for summaries.** Tags take seconds and a summary minutes, so of several
   articles saved together all have their tags first, and then their summaries one by one. An article
   whose summary you ask for still comes before the rest.
+- **Summaries wait for the charger.** Writing one takes more of the battery than anything else the app
+  does, so those that come by themselves are now written while your phone charges, whether the app is
+  open or not. Taken off the charger half way, one stops, and goes on later from there. Tags still
+  come at once, and so does a summary you ask for. In Settings, under Tag and summarise articles,
+  they can be let go on at any time, as before.
 - **Videos in articles can be seen.** One from TikTok, Instagram, Vimeo and the like, or a sound from
   Spotify or SoundCloud, was a small line under the text. It now has its picture, with a button that
   plays it on its own site, and says whose it is. Where the site gives no picture, a plain one stands

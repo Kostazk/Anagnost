@@ -279,6 +279,8 @@ void main() {
 
     await cancel('On mills');
     await cancel('On rice');
+    // The next is begun, once all have their tags.
+    await settle(() => asked.length == 2);
     expect(find.textContaining('You cancelled'), findsNothing);
     await cancel('On kilns');
     await settle(() => find.textContaining('You cancelled 3 of the last 3').evaluate().isNotEmpty);

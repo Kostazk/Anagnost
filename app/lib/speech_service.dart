@@ -355,6 +355,43 @@ class SpeechService {
     }
   }
 
+  /// Whether the phone is on a charger; null where the platform cannot say.
+  Future<bool?> onCharger() async {
+    try {
+      return await _channel.invokeMethod<bool>('onCharger');
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Whether summaries wait for the charger ([any]): Android then goes on
+  /// with them there, the app open or not (SummaryWorker.kt).
+  Future<void> summariesWait(bool any) async {
+    try {
+      await _channel.invokeMethod<bool>('summariesWait', {'any': any});
+    } on Object {
+      // They go on when the app is next open on the charger.
+    }
+  }
+
+  /// Whether such a run waits for this engine, which it has just started.
+  Future<bool> summariesAsked() async {
+    try {
+      return await _channel.invokeMethod<bool>('summariesAsked') ?? false;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The run may end: some are still [left], or none.
+  Future<void> summariesDone({required bool left}) async {
+    try {
+      await _channel.invokeMethod<void>('summariesDone', {'left': left});
+    } on Object {
+      // No run to tell.
+    }
+  }
+
   /// Android's setting that lets TomeVoice read on with the screen off.
   /// False when the phone has none to open.
   /// With [request] off, the list of apps opens without Android's question
