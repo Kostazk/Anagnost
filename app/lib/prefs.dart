@@ -48,9 +48,93 @@ enum ScreenKind {
   static ScreenKind of(double shortestSide) => shortestSide < 600 ? small : large;
 }
 
+/// How the text of a page is set. [ListeningPrefs] is one itself, for every
+/// language but Greek, which has its own ([ListeningPrefs.typeFor]): it is
+/// read in another face, and what suits one spoils the other.
+abstract interface class PageType {
+  abstract double textSize;
+  abstract BookFont bookFont;
+  abstract double lineHeight;
+  abstract double letterSpacing;
+  abstract int textWeight;
+  abstract double margin;
+  abstract LineWidth lineWidth;
+  abstract bool justify;
+  abstract bool indent;
+}
+
+extension PageTypeSet on PageType {
+  void take(PageType from) {
+    textSize = from.textSize;
+    bookFont = from.bookFont;
+    lineHeight = from.lineHeight;
+    letterSpacing = from.letterSpacing;
+    textWeight = from.textWeight;
+    margin = from.margin;
+    lineWidth = from.lineWidth;
+    justify = from.justify;
+    indent = from.indent;
+  }
+
+  bool sameAs(PageType o) =>
+      textSize == o.textSize &&
+      bookFont == o.bookFont &&
+      lineHeight == o.lineHeight &&
+      letterSpacing == o.letterSpacing &&
+      textWeight == o.textWeight &&
+      margin == o.margin &&
+      lineWidth == o.lineWidth &&
+      justify == o.justify &&
+      indent == o.indent;
+
+  Map<String, Object?> typeJson() => {
+        'textSize': textSize,
+        'bookFont': bookFont.name,
+        'lineHeight': lineHeight,
+        'letterSpacing': letterSpacing,
+        'textWeight': textWeight,
+        'margin': margin,
+        'lineWidth': lineWidth.name,
+        'justify': justify,
+        'indent': indent,
+      };
+}
+
+/// A [PageType] on its own; as made, the app's defaults. A folding phone's
+/// [cover] is narrow and short of lines, and is set closer.
+class OwnType implements PageType {
+  OwnType({bool cover = false})
+      : textSize = cover ? 18 : 19,
+        lineHeight = cover ? 1.45 : 1.6,
+        margin = cover ? 14 : 22;
+
+  OwnType.of(PageType from) {
+    take(from);
+  }
+
+  @override
+  double textSize = 19;
+  @override
+  BookFont bookFont = BookFont.newsreader;
+  @override
+  double lineHeight = 1.6;
+  @override
+  double letterSpacing = 0;
+  @override
+  int textWeight = 400;
+  @override
+  double margin = 22;
+  @override
+  LineWidth lineWidth = LineWidth.comfortable;
+  @override
+  bool justify = false;
+  @override
+  bool indent = false;
+}
+
 /// What the reader chose, remembered across books and launches: voice and
 /// listening settings, how the page looks, and how the library is shown.
-class ListeningPrefs {
+class ListeningPrefs implements PageType {
   ListeningPrefs({
     this.settings = const PipelineSettings(),
     this.presetId = 'natural',
@@ -379,6 +463,19 @@ class ListeningPrefs {
   /// a phone that has only ever had one screen.
   final Map<ScreenKind, Map<String, Object?>> looks;
 
+  /// How Greek is set, on the screen in use.
+  OwnType greek = OwnType();
+
+  /// How a page in [language] is set: read and changed through this.
+  PageType typeFor(String? language) => isGreekLanguage(language) ? greek : this;
+
+  /// What Restore defaults goes back to, on the screen in use.
+  OwnType get defaultType => OwnType(cover: screen == ScreenKind.small && looks.isNotEmpty);
+
+  /// Greek as [json] kept it; as the app sets it when it had none of its own.
+  void _takeGreek(Object? json) =>
+      greek = json is Map ? OwnType.of(fromJson(Map<String, Object?>.from(json))) : defaultType;
+
   /// The app is on a [kind] of screen now: its own page settings take the
   /// place of the other's, which are kept. The first time a phone is known
   /// to have two, both start from what was set, the small one closer set (a
@@ -398,6 +495,13 @@ class ListeningPrefs {
         'lineHeight': 1.45,
         'letterSpacing': math.min(0.0, letterSpacing),
         'margin': 14.0,
+        'greek': {
+          ...greek.typeJson(),
+          'textSize': (greek.textSize - 1).clamp(14, 30).toDouble(),
+          'lineHeight': 1.45,
+          'letterSpacing': math.min(0.0, greek.letterSpacing),
+          'margin': 14.0,
+        },
       };
     } else {
       looks[was] = now;
@@ -408,16 +512,9 @@ class ListeningPrefs {
   }
 
   Map<String, Object?> _look() => {
-        'textSize': textSize,
-        'bookFont': bookFont.name,
-        'lineHeight': lineHeight,
-        'letterSpacing': letterSpacing,
-        'textWeight': textWeight,
-        'margin': margin,
-        'lineWidth': lineWidth.name,
+        ...typeJson(),
+        'greek': greek.typeJson(),
         'pageLayout': pageLayout.name,
-        'justify': justify,
-        'indent': indent,
         'pages': pages,
         'fullScreen': fullScreen,
       };
@@ -425,21 +522,15 @@ class ListeningPrefs {
   void _takeLook(Map<String, Object?> look) {
     // Read as the file's own settings are, their limits and all.
     final p = fromJson(look);
-    textSize = p.textSize;
-    bookFont = p.bookFont;
-    lineHeight = p.lineHeight;
-    letterSpacing = p.letterSpacing;
-    textWeight = p.textWeight;
-    margin = p.margin;
-    lineWidth = p.lineWidth;
+    take(p);
+    _takeGreek(look['greek']);
     pageLayout = p.pageLayout;
-    justify = p.justify;
-    indent = p.indent;
     pages = p.pages;
     fullScreen = p.fullScreen;
   }
 
   /// Size of the book's text, in logical pixels.
+  @override
   double textSize;
 
   /// Show PDFs as their real pages instead of reflowed text.
@@ -479,16 +570,20 @@ class ListeningPrefs {
   }
 
   /// The typeface of the page.
+  @override
   BookFont bookFont;
 
   /// Line height of the page, as a multiple of the text size.
+  @override
   double lineHeight;
 
   /// Space added between letters, in logical pixels (none by default; a
   /// little less, or more for eyes that run letters together).
+  @override
   double letterSpacing;
 
   /// How heavy the page's type is: 300 light to 600 bold, 400 as designed.
+  @override
   int textWeight;
 
   /// The reader's own font (BookFont.own): its file's name in the
@@ -496,15 +591,19 @@ class ListeningPrefs {
   String? ownFont;
 
   /// Side margin of the page, in logical pixels.
+  @override
   double margin;
+  @override
   LineWidth lineWidth;
   PageLayout pageLayout;
 
   /// Justified text instead of ragged right.
+  @override
   bool justify;
 
   /// Paragraphs as in a printed book: the first line indented and no gap
   /// between them, instead of a line's gap.
+  @override
   bool indent;
 
   /// The book in pages turned one at a time, instead of one long scroll.
@@ -916,6 +1015,7 @@ class ListeningPrefs {
         if (!articleSummaries) 'articleSummaries': false,
         if (summariesFrom != articleChapterWords) 'summariesFrom': summariesFrom,
         if (screen != null) 'screen': screen!.name,
+        if (!greek.sameAs(defaultType)) 'greek': greek.typeJson(),
         if (looks.isNotEmpty) 'looks': {for (final e in looks.entries) e.key.name: e.value},
         if (checkStartedOnly) 'checkStartedOnly': true,
         if (novelUpdates) 'novelUpdates': true,
@@ -970,7 +1070,9 @@ class ListeningPrefs {
         if (catalogueUsers.isNotEmpty) 'catalogueUsers': catalogueUsers,
       };
 
-  static ListeningPrefs fromJson(Map<String, Object?> json) => ListeningPrefs(
+  static ListeningPrefs fromJson(Map<String, Object?> json) => _fromJson(json).._takeGreek(json['greek']);
+
+  static ListeningPrefs _fromJson(Map<String, Object?> json) => ListeningPrefs(
         settings: settingsFromJson(
           Map<String, Object?>.from(json['settings'] as Map? ?? const {}),
         ),

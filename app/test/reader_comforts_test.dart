@@ -179,6 +179,71 @@ void main() {
     }
   }
 
+  group('The Read settings', () {
+    Finder choice(String label) =>
+        find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label, description: label);
+    // The panel, by its surface.
+    Finder panel() =>
+        find.ancestor(of: find.byKey(const Key('reader-settings')), matching: find.byType(AnimatedContainer)).first;
+    double tall(WidgetTester tester) => tester.view.physicalSize.height / tester.view.devicePixelRatio;
+
+    testWidgets('leave the page in sight, and a choice held shows the whole of it', (tester) async {
+      await open(tester, short());
+      await readTab(tester);
+      expect(tester.getSize(panel()).height, lessThanOrEqualTo(tall(tester) * 0.6 + 1));
+      final faded = find.ancestor(of: panel(), matching: find.byType(AnimatedOpacity)).first;
+      expect(tester.widget<AnimatedOpacity>(faded).opacity, 1);
+
+      final finger = await tester.startGesture(tester.getCenter(choice('Margins: Wide')));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('look-held')), findsOneWidget);
+      expect(find.text('Margins: Wide'), findsOneWidget);
+      expect(tester.widget<AnimatedOpacity>(faded).opacity, 0);
+      expect(ListeningPrefs.memory.margin, 34);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('look-held')), findsNothing);
+      expect(tester.widget<AnimatedOpacity>(faded).opacity, 1);
+      expect(ListeningPrefs.memory.margin, 22, reason: 'only looked at');
+
+      await tester.tap(find.text('Listen').last);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panel()).height, closeTo(tall(tester) * 0.8, 1));
+      closeSheet(tester);
+      await tester.pumpAndSettle();
+      await finish(tester);
+    });
+
+    testWidgets('bring what is being read up from behind them', (tester) async {
+      await open(tester, short());
+      // Nothing settles while a voice reads.
+      Future<void> wait() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      Finder line(int p) => find.textContaining('Alpha line $p ends', findRichText: true).first;
+      await tester.tap(find.byTooltip('Play'));
+      await wait();
+      // The voice goes down the page, to a sentence they would cover.
+      var p = -1;
+      while (p < 0 || tester.getCenter(line(p)).dy < tall(tester) * 0.44) {
+        p++;
+        await tester.tap(find.byTooltip('Next sentence'));
+        await wait();
+      }
+      expect(tester.getCenter(line(p)).dy, lessThan(tall(tester) * 0.65), reason: 'line $p, in sight');
+      await tester.tap(find.byTooltip('Reading settings'));
+      await wait();
+      expect(tester.getCenter(line(p)).dy, lessThan(tall(tester) * 0.4));
+      closeSheet(tester);
+      await wait();
+      await finish(tester);
+    });
+  });
+
   group('the page’s light', () {
     test('the slider: the phone’s lowest a quarter of the way along, darker past it, squared above it', () {
       expect(PageLight.phone.window, isNull);
@@ -222,12 +287,18 @@ void main() {
       expect(find.semantics.byValue('Brightness As the phone is'), findsOne);
       expect(find.semantics.byValue('Warmth Off'), findsOne);
       semantics.dispose();
+      // Under what is set by eye.
+      await tester.ensureVisible(brightness);
+      await tester.pumpAndSettle();
       await tester.drag(brightness, const Offset(600, 0));
       await tester.pumpAndSettle();
       expect(ListeningPrefs.memory.pageBrightness, 1);
       expect(levels().last, 1);
       expect(find.text('100%'), findsOneWidget);
-      // As far left as it goes: the phone's lowest.
+      // As far left as it goes: the phone's lowest. (In the tests' wide font
+      // the line over the slider is now shorter, and the slider higher.)
+      await tester.ensureVisible(brightness);
+      await tester.pumpAndSettle();
       await tester.drag(brightness, const Offset(-600, 0));
       await tester.pumpAndSettle();
       expect(ListeningPrefs.memory.pageBrightness, 0);
@@ -260,6 +331,8 @@ void main() {
       await readTab(tester);
       expect(find.text('Darker than the phone'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget, reason: 'the warmth');
+      await tester.ensureVisible(find.text('As the phone is'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('As the phone is'));
       await tester.pumpAndSettle();
       expect(ListeningPrefs.memory.pageBrightness, isNull);

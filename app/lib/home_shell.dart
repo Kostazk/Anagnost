@@ -147,7 +147,7 @@ Future<OpenLibrary> _openAll(String dir, Completer<OpenShelf> shelf) async {
   // The Play build lists more natural voices only when asked to.
   NeuralCatalog.wide = prefs.moreVoices;
   // The reader's own font, if it is the page's, before a book opens.
-  if (prefs.bookFont == BookFont.own) await took('own font', OwnFonts.use(dir, prefs.ownFont));
+  if (prefs.bookFont == BookFont.own || prefs.greek.bookFont == BookFont.own) await took('own font', OwnFonts.use(dir, prefs.ownFont));
   // Whether Premium is this reader's (the Play build), before anything it
   // holds is drawn.
   if (playBuild) await took('premium', Premium.instance.load(dir));

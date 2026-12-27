@@ -686,7 +686,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// once the book's language's patterns are loaded. No setting of its own.
   Hyphenator? get _hyphenator {
     final key = _hyphenKey;
-    if (!_prefs.justify || key == null) return null;
+    if (!_type.justify || key == null) return null;
     return HyphenationPatterns.ready(key);
   }
 
@@ -695,9 +695,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// is drawn, as the book opens).
   void _loadHyphenation() {
     final key = _hyphenKey;
-    if (!_prefs.justify || key == null || HyphenationPatterns.ready(key) != null) return;
+    if (!_type.justify || key == null || HyphenationPatterns.ready(key) != null) return;
     unawaited(HyphenationPatterns.load(key).then((h) {
-      if (h == null || !mounted || !_prefs.justify) return;
+      if (h == null || !mounted || !_type.justify) return;
       if (!_inPages) _keepAnchor();
       setState(() {});
     }));
@@ -1021,13 +1021,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final dir = widget.store?.root.path;
     if (dir == null) return;
     final p = await ListeningPrefs.load(dir);
-    if (p.bookFont == BookFont.own && OwnFonts.family == null) await OwnFonts.use(dir, p.ownFont);
+    if ((p.bookFont == BookFont.own || p.greek.bookFont == BookFont.own) && OwnFonts.family == null) await OwnFonts.use(dir, p.ownFont);
     if (!mounted) return;
     setState(() => _reader.prefs = p);
     _light.value = PageLight.of(p);
     _wasPaged = _inPages;
     _syncPlayerWithBars();
-    _layoutKey = _layoutOf(p);
+    _layoutKey = _layoutOf(p.typeFor(_reader.language));
     _applyScreenOn();
     _applyReadingMode();
     _warmVoice();
@@ -1201,19 +1201,22 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _chrome.value = false;
       _scrollBars.value = true;
       _syncPlayerWithBars();
-    } else if (!paged && _layoutOf(_prefs) != _layoutKey) {
+    } else if (!paged && _layoutOf(_type) != _layoutKey) {
       _keepAnchor();
     }
-    _layoutKey = _layoutOf(_prefs);
+    _layoutKey = _layoutOf(_type);
     _loadHyphenation();
     _applyReadingMode();
     setState(() {});
   }
 
+  /// How this book's text is set: Greek has settings of its own.
+  PageType get _type => _prefs.typeFor(_reader.language);
+
   /// What moves the scrolling page's lines when it changes.
-  static Object _layoutOf(ListeningPrefs p) =>
+  Object _layoutOf(PageType p) =>
       Object.hash(p.textSize, p.bookFont, p.lineHeight, p.margin, p.justify, p.indent, p.letterSpacing, p.textWeight,
-          p.ownFont, p.lineWidth);
+          _prefs.ownFont, p.lineWidth);
 
   /// Text reflowing for a new size, font or spacing: the paragraph at the
   /// top of the screen stays where it is. (The list keeps an item of its
@@ -1512,7 +1515,18 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         autoScroll: _l.isEmpty || !autoScroll ? null : _auto,
         characters: _people.isEmpty ? null : _peopleNote,
         onCharacters: _people.isEmpty ? null : _openPeople,
+        onLook: _lookChanged,
       );
+
+  /// The Read settings are open over the lower part of the page.
+  bool _lookOpen = false;
+
+  /// What the voice is reading is brought up from behind them. (In pages it
+  /// stays where its page has it.)
+  void _lookChanged(bool open) {
+    _lookOpen = open;
+    if (open && mounted && !_inPages && _listening && !_detached.value) _reveal(_cursor.value, force: true);
+  }
 
   /// Columns can be changed here: a PDF whose text is its own, opened
   /// through BookLoader (from the library or from its page).
@@ -1610,7 +1624,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     var alignment = item == 0 ? 0.0 : 0.18;
     if (shown != null) {
       final height = shown.itemTrailingEdge - shown.itemLeadingEdge;
-      if (height > 0.75) {
+      // Under the Read settings only the upper part shows.
+      if (height > (_lookOpen ? 0.2 : 0.75)) {
         // A paragraph taller than most of the screen is followed sentence by
         // sentence: where the sentence sits is estimated from its place in
         // the paragraph's text. (Following the paragraph left the voice
@@ -1618,9 +1633,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         final text = _l.items[item].block?.text ?? '';
         final frac = text.isEmpty ? 0.0 : (_l.unitOffset[u] / text.length).clamp(0.0, 1.0);
         final at = shown.itemLeadingEdge + frac * height;
-        if (!force && at >= 0.05 && at <= 0.75) return;
+        if (!force && at >= 0.05 && at <= (_lookOpen ? 0.3 : 0.75)) return;
         alignment = 0.18 - frac * height;
-      } else if (!force && shown.itemLeadingEdge >= 0.0 && shown.itemTrailingEdge <= 0.62) {
+      } else if (!force && shown.itemLeadingEdge >= 0.0 && shown.itemTrailingEdge <= (_lookOpen ? 0.38 : 0.62)) {
         return;
       }
     }
@@ -2523,7 +2538,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (!_scroll.isAttached) return;
     final run = ++_autoRun;
     _autoMoving = true;
-    final line = _style.look.textScaler.scale(_prefs.textSize) * _prefs.lineHeight;
+    final line = _style.look.textScaler.scale(_type.textSize) * _type.lineHeight;
     final distance = _auto.lines * line * _stretch.inMilliseconds / 60000;
     unawaited(_offsets.animateScroll(offset: distance, duration: _stretch).whenComplete(() {
       if (!mounted || run != _autoRun) return;
@@ -4290,8 +4305,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         : boxTitle
             ? boxTitleStyle(look)
             : look.text;
-    final indent = _prefs.indent && indentedAt(_l, i)
-        ? MediaQuery.textScalerOf(context).scale(_prefs.textSize) * indentEm
+    final indent = _type.indent && indentedAt(_l, i)
+        ? MediaQuery.textScalerOf(context).scale(_type.textSize) * indentEm
         : 0.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4319,7 +4334,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             // on the washes (see PageStyle).
             headingInk: look.chapterHeading.color,
             heading: heading && !chapterStart,
-            justify: _prefs.justify && !heading && !boxTitle,
+            justify: _type.justify && !heading && !boxTitle,
             hyphenator: heading || boxTitle ? null : _hyphenator,
             onTapUnit: (u) => _reader.goTo(u, play: true),
             onLongPressUnit: _onLongPress,
@@ -4344,7 +4359,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           child,
           Positioned(
             top: 2,
-            right: -math.min(_prefs.margin - 2, 20.0),
+            right: -math.min(_type.margin - 2, 20.0),
             child: ValueListenableBuilder<Set<int>>(
               valueListenable: _markedUnits,
               builder: (context, marks, _) => marks.any(item.containsUnit)

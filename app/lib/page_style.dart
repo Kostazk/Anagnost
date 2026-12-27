@@ -32,7 +32,8 @@ class PageStyle {
 
   /// The page as [prefs] set it: its tone, type, size, spacing and margins.
   factory PageStyle.of(BuildContext context, ListeningPrefs prefs, {String language = 'en'}) {
-    final scale = prefs.textSize / 19;
+    final type = prefs.typeFor(language);
+    final scale = type.textSize / 19;
     final tone = openTone(prefs.pageTone);
     final ink = tone.inkOf(context);
     final accent = tone.accentOf(context);
@@ -53,12 +54,12 @@ class PageStyle {
     );
     final body = Skin.page(
       context,
-      size: prefs.textSize,
-      font: prefs.bookFont,
+      size: type.textSize,
+      font: type.bookFont,
       language: language,
-      height: prefs.lineHeight,
-      spacing: prefs.letterSpacing,
-      weight: prefs.textWeight,
+      height: type.lineHeight,
+      spacing: type.letterSpacing,
+      weight: type.textWeight,
     ).copyWith(color: ink);
     final scaler = MediaQuery.textScalerOf(context);
     TextStyle heading(double size, Color color, {FontWeight? weight}) {
@@ -81,10 +82,10 @@ class PageStyle {
         wordWash: wordWash,
         wordInk: inks.word,
         textScaler: scaler,
-        lineWidth: _measure(body, scaler, prefs.lineWidth),
-        justify: prefs.justify,
-        indent: prefs.indent,
-        margin: prefs.margin,
+        lineWidth: _measure(body, scaler, type.lineWidth),
+        justify: type.justify,
+        indent: type.indent,
+        margin: type.margin,
       ),
       ink: ink,
       ornamentInk: tone.inkSoft ?? Skin.inkSoftOn(context),
@@ -100,18 +101,19 @@ class PageStyle {
 
   /// Whether [LineWidth] changes anything in a page [width] wide: on a phone
   /// held upright even its narrowest line is wider than the page.
-  static bool widthCounts(BuildContext context, ListeningPrefs prefs, double width) =>
+  static bool widthCounts(BuildContext context, PageType type, double width, {String language = 'en'}) =>
       _measure(
         Skin.page(context,
-            size: prefs.textSize,
-            font: prefs.bookFont,
-            height: prefs.lineHeight,
-            spacing: prefs.letterSpacing,
-            weight: prefs.textWeight),
+            size: type.textSize,
+            font: type.bookFont,
+            language: language,
+            height: type.lineHeight,
+            spacing: type.letterSpacing,
+            weight: type.textWeight),
         MediaQuery.textScalerOf(context),
         LineWidth.narrow,
       ) <
-      width - prefs.margin * 2;
+      width - type.margin * 2;
 
   // Measure running text once per font, including spaces, weight and the
   // system text scale. Both renderers use exactly the same line length.
@@ -198,10 +200,14 @@ class PageStyle {
   /// built, as it stays open over the reader while a sheet changes them.)
   static TextStyle passage(BuildContext context, ListeningPrefs prefs,
       {required bool heading, required Color color, String? language}) {
-    final size = prefs.textSize;
+    final size = prefs.typeFor(language).textSize;
     final style = heading
         ? Skin.title(context, size: size * 21 / 19, color: color)
         : TextStyle(fontFamily: 'Newsreader', fontSize: size, height: 1.5, color: color);
-    return isGreekLanguage(language) ? style.copyWith(fontFamily: 'Literata') : style;
+    if (!isGreekLanguage(language)) return style;
+    if (heading) return style.copyWith(fontFamily: 'Literata');
+    // As on the page: smaller, and its lines as far apart.
+    return style.copyWith(
+        fontFamily: 'Literata', fontSize: size * Skin.greekStandIn, height: 1.5 / Skin.greekStandIn);
   }
 }
