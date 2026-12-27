@@ -52,6 +52,9 @@ browser may install apps. After that the app says when there is a newer one.
 
 - **Natural voices made on the phone**, in Greek as well as English, or the phone's own. The sentence
   being read is lit, and the voice goes on with the screen off.
+- **Or a voice from Google, Microsoft or ElevenLabs**, on a key of your own. A minute of it is kept
+  ready, or a whole article when you ask, and a voice on the phone takes over where there is no
+  connection.
 - **The site's own recording** when it has one (The New Yorker, Aeon, Kathimerini and others), with
   the text still lit in step and every sentence a tap away.
 - **Captions, notes, source numbers and emoji** are shown and not read out.
@@ -71,7 +74,8 @@ browser may install apps. After that the app says when there is a newer one.
   The original stays a tap away.
 
 Tags, summaries and contents are made by models that run on the phone, and nothing is sent anywhere for
-them. To be translated, an article is sent to DeepL.
+them. Summaries take the most from the battery, so they are written while the phone charges, or at once
+when you ask. To be translated, an article is sent to DeepL.
 
 ### Is good to read from
 
