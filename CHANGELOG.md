@@ -5,7 +5,7 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## Unreleased
+## 1.1.0 (2026-12-27)
 
 - **Reading lists.** A list someone keeps online, such as a weekly digest or a syllabus, has a page
   of its own in the menu, by weeks or units, with what it says of each piece: who wrote it and
