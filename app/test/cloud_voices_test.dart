@@ -6,14 +6,19 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_spike/cloud_voices.dart';
+import 'package:tomevoice_spike/find_voice_screen.dart';
 import 'package:tomevoice_spike/listen_sheet.dart';
 import 'package:tomevoice_spike/online_speech.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/secrets.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/voice_offers.dart';
+import 'package:tomevoice_spike/voice_settings_screen.dart';
+import 'package:tomevoice_spike/voice_use.dart';
 import 'package:tomevoice_spike/voices.dart';
 
 import 'online_fixtures.dart';
@@ -275,65 +280,253 @@ void main() {
     expect(audio.frameCount, CloudVoices.rate * 14 ~/ 10);
   });
 
-  group("Google's voices in the list of voices", () {
+  group("Google's voices in Find a voice", () {
     setUp(() async {
+      VoiceCatalog.instance
+        ..voices = const []
+        ..loaded = true;
       fake.more = [
         for (final place in ['de-DE', 'en-AU', 'en-US', 'fr-FR'])
           for (final letter in ['A', 'B', 'C', 'D']) '$place-Wavenet-$letter',
-        for (var i = 0; i < 50; i++) 'it-IT-Made-Up-$i',
+        'en-GB-Chirp3-HD-Algenib', 'en-GB-Standard-B', 'Algenib',
+        for (var i = 0; i < 9; i++) 'en-GB-Wavenet-${String.fromCharCode(70 + i)}',
       ];
       await cloud.setKey(CloudService.google, 'good-key');
     });
 
-    List<String> found(String words) =>
-        [for (final v in findKeyVoices(words, language: 'en')) v.voiceName.replaceFirst('cloud:google:', '')];
+    List<String?> found(String words, {String language = 'en'}) =>
+        [for (final v in voicesFor(language, downloads: false)) if (v.matches(words)) v.cloudId];
 
-    test('are found by name, letter, country, accent and service, the language of the article first', () {
+    test('are found by name, letter, country, accent and how they sound', () {
       expect(found('wavenet d us'), ['en-US-Wavenet-D']);
-      expect(found('Wavenet D'), ['en-AU-Wavenet-D', 'en-US-Wavenet-D', 'de-DE-Wavenet-D', 'fr-FR-Wavenet-D']);
-      expect(found('wavenet a').first, 'en-AU-Wavenet-A', reason: 'not every one, for "a million characters"');
-      expect(found('wavenet a'), hasLength(4));
+      expect(found('Wavenet D'), ['en-AU-Wavenet-D', 'en-US-Wavenet-D']);
+      expect(found('wavenet d', language: 'fr'), ['fr-FR-Wavenet-D']);
       expect(found('american wavenet'), hasLength(4));
-      expect(found('neural female'), ['en-GB-Neural2-A']);
-      expect(found('wavenet male'), hasLength(16));
-      expect(found('google'), hasLength(69));
-      // Half typed.
-      expect(found('waven'), hasLength(16));
+      expect(found('neural woman'), ['en-GB-Neural2-A']);
+      expect(found('gravelly british man'), ['en-GB-Chirp3-HD-Algenib']);
       expect(found('klingon'), isEmpty);
-      expect(found('  '), isEmpty);
+      expect(voicesFor('en', downloads: false).map((v) => v.cloudId), isNot(contains('Algenib')),
+          reason: 'one with no language in its name costs otherwise, and none of it is free');
     });
 
-    testWidgets('are picked where they are found', (tester) async {
+    test('are grouped by what they cost, and named as people would', () {
+      VoiceOffer of(String id) => offerOf('cloud:google:$id')!;
+      final algenib = of('en-GB-Chirp3-HD-Algenib');
+      expect((algenib.name, algenib.word, algenib.region, algenib.woman), ('Algenib', 'Gravelly', 'GB', false));
+      expect(algenib.kind, VoiceKind.newest);
+      expect(algenib.sample, 'https://docs.cloud.google.com/static/text-to-speech/docs/audio/en-GB-Chirp3-HD-Algenib.wav');
+      expect((of('en-US-Wavenet-D').name, of('en-US-Wavenet-D').kind), ('WaveNet D', VoiceKind.wavenet));
+      expect(of('en-GB-Neural2-A').kind, VoiceKind.older);
+      expect(of('en-GB-Standard-B').pot, VoicePot.googleWavenet, reason: 'one free amount for both');
+    });
+
+    testWidgets('are heard without being chosen, chosen, and taken back', (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
       ListeningPrefs.reset();
       addTearDown(ListeningPrefs.reset);
-      VoiceCatalog.instance
-        ..voices = const []
-        ..loaded = true;
+      final calls = <MethodCall>[];
+      const tts = MethodChannel('tomevoice/tts');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(tts, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(tts, null));
+      final prefs = ListeningPrefs.memory;
+      const usual = 'cloud:google:en-GB-Chirp3-HD-Algenib';
+      prefs.voiceByLanguage['en'] = usual;
+      var restarts = 0;
+      // An article: what is chosen on one is for them all.
       final controller = ListenController(
-          prefs: ListeningPrefs.memory, language: 'en', onChanged: ({required bool restart}) {});
-      await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
-            onPressed: () => showVoicePicker(context, controller),
-            child: const Text('Open the picker'),
-          ))));
-      await tester.tap(find.text('Open the picker'));
+        prefs: prefs,
+        language: 'en',
+        bookId: 'ferry',
+        article: true,
+        onChanged: ({required bool restart}) => restarts += restart ? 1 : 0,
+      );
+      await tester.pumpWidget(MaterialApp(home: FindVoiceScreen(controller: controller)));
       await tester.pumpAndSettle();
-      final field = find.byType(TextField);
-      await tester.enterText(field, 'italian');
+      // On the accent and the sex of the voice in use, and it first.
+      expect(find.text('British'), findsOneWidget);
+      expect(find.text('Men'), findsOneWidget);
+      expect(find.text('Gravelly, in use'), findsOneWidget);
+      expect(find.text('18 free hours left'), findsOneWidget);
+      expect(find.text('Neural2 A'), findsNothing, reason: 'a woman, and folded away');
+      expect(find.text('Show 5 more'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Hear WaveNet F'));
+      await tester.pump();
+      await tester.pump();
+      final played = calls.lastWhere((c) => c.method == 'playUrl').arguments as Map;
+      expect(played['url'], endsWith('/en-GB-Wavenet-F.wav'), reason: "Google's own recording: nothing is sent for it");
+      expect(controller.voiceName, usual);
+      expect(find.byTooltip('Hear the next voice'), findsOneWidget);
+      await tester.tap(find.byTooltip('Hear the next voice'));
+      await tester.pump();
+      await tester.pump();
+      expect((calls.lastWhere((c) => c.method == 'playUrl').arguments as Map)['url'], endsWith('/en-GB-Wavenet-G.wav'));
+      await tester.tap(find.byTooltip('Stop'));
       await tester.pumpAndSettle();
-      await tester.dragUntilVisible(find.textContaining('And 10 more.'), find.byType(ListView).last, const Offset(0, -400));
-      await tester.enterText(field, 'klingon');
+      expect(find.byTooltip('Hear the next voice'), findsNothing);
+
+      await tester.tap(find.byTooltip('Star WaveNet G'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('No voice or language goes by'), findsOneWidget);
-      await tester.enterText(field, 'wavenet d us');
+      expect(prefs.starredVoices, {'cloud:google:en-GB-Wavenet-G'});
+      expect(controller.voiceName, usual);
+
+      await tester.tap(find.text('WaveNet G'));
       await tester.pumpAndSettle();
-      expect(find.text('Wavenet D'), findsOneWidget);
-      expect(find.byType(ListView), findsOneWidget, reason: 'no empty row of languages over it');
-      await tester.tap(find.text('Wavenet D'));
+      await tester.tap(find.text('Use this voice'));
       await tester.pumpAndSettle();
-      expect(controller.voiceName, 'cloud:google:en-US-Wavenet-D');
+      expect(controller.voiceName, 'cloud:google:en-GB-Wavenet-G');
+      expect(prefs.voiceByLanguage['en'], 'cloud:google:en-GB-Wavenet-G');
+      expect(prefs.voiceByBook['ferry'], '', reason: 'it keeps none of its own');
+      expect(find.text('WaveNet G is now your English voice'), findsOneWidget);
+      expect(restarts, 1);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(controller.voiceName, usual);
+      expect(prefs.voiceByBook.containsKey('ferry'), isFalse);
+
+      await tester.enterText(find.byType(TextField), 'klingon');
+      await tester.pumpAndSettle();
+      expect(find.text('No English voice matches that.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'american d');
+      await tester.pumpAndSettle();
+      expect(find.text('WaveNet D'), findsOneWidget, reason: 'whatever the filters say');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    test('articles each kept the voice they were started in: they follow the usual one now', () {
+      ListeningPrefs.reset();
+      addTearDown(ListeningPrefs.reset);
+      final prefs = ListeningPrefs.memory
+        ..voiceByLanguage['en'] = 'cloud:google:en-GB-Chirp3-HD-Algenib'
+        ..voiceByBook.addAll({
+          'old': 'cloud:google:en-US-Wavenet-D',
+          'french': 'cloud:google:fr-FR-Wavenet-A',
+          'greek': 'cloud:google:en-US-Wavenet-D',
+          'book': 'cloud:google:en-US-Wavenet-D',
+        });
+      followUsualVoice(prefs, {'old': 'en-GB', 'french': 'en', 'greek': 'el', 'new': 'en'});
+      expect(prefs.voiceByBook, {
+        'old': '',
+        'french': 'cloud:google:fr-FR-Wavenet-A',
+        'greek': 'cloud:google:en-US-Wavenet-D',
+        'book': 'cloud:google:en-US-Wavenet-D',
+      });
+      expect(
+          ListenController(prefs: prefs, language: 'en', bookId: 'old', onChanged: ({required bool restart}) {}).voiceName,
+          'cloud:google:en-GB-Chirp3-HD-Algenib');
+    });
+  });
+
+  group('what is sent is counted, and stops before it costs', () {
+    const newest = 'cloud:google:en-US-Chirp3-HD-Aoede';
+    const neural = 'cloud:google:en-GB-Neural2-A';
+    final use = VoiceUse.instance;
+    late String out;
+
+    Future<void> counted(int chirp, {double? limit, bool any = false, String? month}) async {
+      File('${tmp.path}/${VoiceUse.file}').writeAsStringSync(jsonEncode({
+        'month': month ?? VoiceUse.billedIn(DateTime.now()),
+        'sent': {'google.chirp': chirp},
+        'spent': <String, Object?>{},
+        'limits': {if (any || limit != null) 'google': limit},
+      }));
+      await use.open(tmp);
+    }
+
+    Future<void> say(String voice, String text) => cloud.synthesise(voiceName: voice, text: text, speed: 1, outDir: out);
+
+    setUp(() async {
+      out = (Directory('${tmp.path}/out')..createSync()).path;
+      await cloud.setKey(CloudService.google, 'good-key');
+    });
+    tearDown(() => VoiceUse.now = DateTime.now);
+
+    test('by the character, each kind by itself, and once', () async {
+      await say(newest, 'Fish and chips.');
+      expect(use.sent(VoicePot.googleNewest), 15);
+      await say(newest, 'Fish and chips.');
+      expect(use.sent(VoicePot.googleNewest), 15, reason: 'kept on the phone, and not sent again');
+      await say(neural, 'Fish & chips');
+      expect(use.sent(VoicePot.googleNeural), '<speak>Fish &amp; chips</speak>'.length,
+          reason: 'Google counts every tag but its marks');
+      expect(use.spent(CloudService.google), 0);
+      await use.settle();
+      await use.open(tmp);
+      expect(use.sent(VoicePot.googleNewest), 15, reason: 'kept when the app closes');
+      expect(use.since, isNotNull);
+    });
+
+    test('one Google never had is not counted', () async {
+      final google = CloudVoices.googleApi;
+      final shut = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      CloudVoices.googleApi = 'http://127.0.0.1:${shut.port}';
+      await shut.close();
+      await expectLater(say(newest, 'Nobody home.'), throwsA(isA<CloudError>()));
+      CloudVoices.googleApi = google;
+      expect(use.sent(VoicePot.googleNewest), 0);
+    });
+
+    test("nothing goes past the month's free characters, unless its reader says how much may", () async {
+      await counted(979990);
+      final before = fake.speechAsked;
+      await expectLater(
+        say(newest, 'A sentence too many.'),
+        throwsA(isA<CloudError>()
+            .having((e) => e.passing, 'passing', isFalse)
+            .having((e) => e.message, 'message', "This month's free hours of Google's newest voices are used up.")),
+      );
+      expect(fake.speechAsked, before, reason: 'it was never sent');
+      expect(use.stopped(VoicePot.googleNewest, 30), isTrue);
+      expect(use.leftLine(VoicePot.googleNewest, 30), 'free hours used up');
+      await say(neural, 'The others still read.');
+
+      use.setLimit(CloudService.google, 5);
+      await say(newest, 'A sentence too many.');
+      expect(use.spent(CloudService.google), closeTo(10 * 30 / 1e6, 1e-9), reason: 'the ten past the free ones');
+      expect(use.leftLine(VoicePot.googleNewest, 30), r'about $1.68 an hour');
+
+      // A new month begins with all of it.
+      VoiceUse.now = () => DateTime.now().add(const Duration(days: 40));
+      expect(use.sent(VoicePot.googleNewest), 0);
+      expect(use.spent(CloudService.google), 0);
+      expect(use.limitOf(CloudService.google), 5);
+      expect(use.since, isNull, reason: 'counted from its first day');
+    });
+
+    test("a month is Google's own: it turns at midnight in California", () {
+      expect(VoiceUse.billedIn(DateTime.utc(2027, 1, 1, 7, 59)), '2026-12');
+      expect(VoiceUse.billedIn(DateTime.utc(2027, 1, 1, 8)), '2027-01');
+      expect(VoiceUse.billedIn(DateTime.utc(2027, 7, 1, 6, 59)), '2027-06');
+      expect(VoiceUse.billedIn(DateTime.utc(2027, 7, 1, 7)), '2027-07');
+    });
+
+    testWidgets('Settings shows it, and where it stops', (tester) async {
+      tester.view.physicalSize = const Size(1080, 3400);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      ListeningPrefs.reset();
+      addTearDown(ListeningPrefs.reset);
+      await tester.runAsync(() => counted(435556));
+      await tester.pumpWidget(const MaterialApp(home: VoiceSettingsScreen()));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('10 free hours left'), findsOneWidget);
+      expect(find.text('70 free hours left'), findsOneWidget);
+      expect(find.text('A voice on your phone reads on from there. What the same key is used for elsewhere is not counted.'),
+          findsOneWidget);
+      await tester.tap(find.text(r'Up to $10'));
+      await tester.pumpAndSettle();
+      expect(use.limitOf(CloudService.google), 10);
+      use.setLimit(CloudService.google, 0);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 

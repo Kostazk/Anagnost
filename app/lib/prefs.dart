@@ -141,6 +141,7 @@ class ListeningPrefs implements PageType {
     Map<String, String>? voiceByLanguage,
     Map<String, String>? standbyByLanguage,
     Map<String, String>? voiceByBook,
+    Set<String>? starredVoices,
     Map<String, String>? dialogueByBook,
     Map<String, BookCast>? castByBook,
     Set<String>? narratedBooks,
@@ -265,6 +266,7 @@ class ListeningPrefs implements PageType {
         voiceByLanguage = voiceByLanguage ?? {},
         standbyByLanguage = standbyByLanguage ?? {},
         voiceByBook = voiceByBook ?? {},
+        starredVoices = starredVoices ?? {},
         dialogueByBook = dialogueByBook ?? {},
         castByBook = castByBook ?? {},
         narratedBooks = narratedBooks ?? {},
@@ -293,8 +295,14 @@ class ListeningPrefs implements PageType {
   /// place of an online one that is out of reach.
   final Map<String, String> standbyByLanguage;
 
-  /// Book id -> voice name, for a book given its own voice on its page.
+  /// Book id -> voice name, for a book given its own voice on its page. An
+  /// article read in a voice rather than in its site's recording has none of
+  /// its own (""): it is read in its language's, as every article is.
   final Map<String, String> voiceByBook;
+
+  /// The voices the reader starred, in the order they were: the short list
+  /// the player opens.
+  final Set<String> starredVoices;
 
   /// Book id -> the voice its dialogue (words in quotation marks) is read
   /// in, when not the narrator's.
@@ -971,6 +979,7 @@ class ListeningPrefs implements PageType {
         'voiceByLanguage': voiceByLanguage,
         if (standbyByLanguage.isNotEmpty) 'standbyByLanguage': standbyByLanguage,
         'voiceByBook': voiceByBook,
+        if (starredVoices.isNotEmpty) 'starredVoices': [...starredVoices],
         'dialogueByBook': dialogueByBook,
         if (castByBook.isNotEmpty) 'castByBook': {for (final e in castByBook.entries) e.key: e.value.toJson()},
         if (narratedBooks.isNotEmpty) 'narratedBooks': [...narratedBooks],
@@ -1112,6 +1121,10 @@ class ListeningPrefs implements PageType {
         voiceByBook: {
           for (final e in (json['voiceByBook'] as Map? ?? const {}).entries)
             e.key.toString(): e.value.toString(),
+        },
+        starredVoices: {
+          for (final v in json['starredVoices'] is List ? json['starredVoices'] as List : const [])
+            if (v is String && v.isNotEmpty) v,
         },
         castByBook: {
           for (final e in (json['castByBook'] is Map ? json['castByBook'] as Map : const {}).entries)

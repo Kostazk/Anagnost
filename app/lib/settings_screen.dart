@@ -31,7 +31,6 @@ import 'library_store.dart';
 import 'local_article_model.dart' show localArticleBuild;
 import 'listen_sheet.dart';
 import 'journal_questions_screen.dart';
-import 'neural_screen.dart';
 import 'novel_updates.dart';
 import 'our_app.dart';
 import 'own_colours.dart';
@@ -56,7 +55,7 @@ import 'speech_service.dart';
 import 'sync.dart';
 import 'sync_screen.dart';
 import 'theme.dart';
-import 'voice_keys_screen.dart';
+import 'voice_settings_screen.dart';
 import 'ui.dart';
 import 'updates.dart';
 import 'update_flow.dart';
@@ -806,31 +805,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                           style: Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
                         ),
                         const SizedBox(height: Gap.l),
-                        _Link(
-                          icon: Icons.auto_awesome_rounded,
-                          title: 'Natural voices',
-                          subtitle: 'Voices that sound like people, made on your phone',
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(builder: (_) => const NeuralVoicesScreen()),
-                          ),
-                        ),
-                        // ElevenLabs, OpenAI, Google and Azure on the reader's
-                        // own keys: added once, here; each book then picks
-                        // from their voices. In both builds.
-                        _Link(
-                          icon: Icons.key_rounded,
-                          title: 'Voices on your own key',
-                          subtitle: 'ElevenLabs, OpenAI, Google or Azure: add a key once, then pick its voices for any book',
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(builder: (_) => const VoiceKeysScreen()),
-                          ),
-                        ),
+                        // The usual voices, the keys of online ones and what
+                        // they were used for, downloads and the phone's speech
+                        // engine: all on one page.
                         _Link(
                           icon: Icons.record_voice_over_outlined,
                           title: 'Voices',
-                          subtitle: 'Each book picks its voice on its own page. '
-                              'Install more voices in the phone’s speech settings.',
-                          onTap: () => _svc.openTtsSettings(),
+                          subtitle: 'Who reads, keys and downloads, and this month’s use',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(builder: (_) => const VoiceSettingsScreen()),
+                          ),
                         ),
                       ],
                     ),

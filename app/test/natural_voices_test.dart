@@ -9,10 +9,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tomevoice_spike/listen_sheet.dart';
+import 'package:tomevoice_spike/find_voice_screen.dart';
 import 'package:tomevoice_spike/neural_screen.dart';
 import 'package:tomevoice_spike/neural_voices.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/voice_offers.dart';
 import 'package:tomevoice_spike/voices.dart';
 
 NeuralCatalog readCatalog() => NeuralCatalog.parse(File('assets/voices/catalog.json').readAsStringSync());
@@ -502,7 +503,7 @@ void main() {
       expect(find.byTooltip('Hear Alpha'), findsOneWidget);
     });
 
-    testWidgets("the reader's voice picker leads to its language's natural voices", (tester) async {
+    testWidgets('Find a voice has those to download, and how to get one where there are none', (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
@@ -512,43 +513,34 @@ void main() {
       ];
       catalog.loaded = true;
       addTearDown(() => catalog.voices = const []);
-      ListenController controller(String language) => ListenController(
-            prefs: ListeningPrefs.memory,
-            language: language,
-            onChanged: ({required bool restart}) {},
-          );
-      Future<void> pick(String language) async {
+      Future<void> find_(String language) async {
         await tester.pumpWidget(MaterialApp(
           key: ValueKey(language),
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showVoicePicker(context, controller(language)),
-              child: const Text('Open the picker'),
-            ),
-          ),
+          home: FindVoiceScreen(controller: usualVoiceOf(language, ListeningPrefs.memory)),
         ));
-        await tester.tap(find.text('Open the picker'));
         await tester.pumpAndSettle();
       }
 
-      await pick('bn');
+      await find_('bn');
       expect(find.text('No Bengali voice in this speech engine.'), findsOneWidget);
-      expect(find.textContaining('Natural voices for'), findsNothing);
+      expect(find.text('Open speech settings'), findsOneWidget);
 
-      await pick('hi');
-      expect(find.text('Natural voices for Hindi'), findsOneWidget);
-      expect(find.text('3 to download: voices that sound like people, made on your phone'), findsOneWidget,
-          reason: "Piper's three; Kokoro's need more memory than this phone has");
-      await tester.tap(find.text('Natural voices for Hindi'));
+      await find_('hi');
+      expect(find.text('No Hindi voice in this speech engine.'), findsNothing);
+      expect(find.text('On this phone'), findsOneWidget);
+      final list = find.descendant(of: find.byKey(const Key('voices')), matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(find.text('Rohan'), 200, scrollable: list);
+      expect(find.byTooltip(RegExp('^Hear ')), findsNWidgets(4),
+          reason: "the phone's own and Piper's three; Kokoro's need more memory than this phone has");
+      await tester.tap(find.text('Rohan'));
       await tester.pumpAndSettle();
-      expect(find.byType(NeuralVoicesScreen), findsOneWidget);
-      await tester.tap(find.text('Piper'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Rohan'), 200, scrollable: find.byType(Scrollable).first);
-      expect(find.text('Rohan'), findsOneWidget);
+      expect(find.textContaining('Download, '), findsOneWidget);
+      expect(find.text('Use this voice'), findsNothing, reason: 'not before it is here');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('a downloaded model starts folded and the default shows its speed support', (tester) async {
+    testWidgets('a downloaded voice is one of those on the phone, said once', (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
@@ -558,25 +550,23 @@ void main() {
       NeuralVoices.instance.attach(root);
       await tester.runAsync(() => NeuralVoices.instance.rememberSpeed(alpha, 2.4));
       final voices = VoiceCatalog.instance;
-      voices.voices = const [];
+      // Another app on the phone has its own copy.
+      voices.voices = const [
+        VoiceInfo(name: 'hf_alpha', locale: 'hi-IN', quality: 400, networkRequired: false, installed: true),
+      ];
       voices.loaded = true;
+      addTearDown(() => voices.voices = const []);
+      expect([for (final v in voicesFor('hi')) if (v.name == 'Alpha') v.voiceName], [alpha.voiceName]);
+      expect([for (final v in voicesFor('hi')) if (v.kind == VoiceKind.phone && v.name == 'Alpha') v.woman], [true]);
       final prefs = ListeningPrefs.memory;
       prefs.voiceByLanguage['hi'] = alpha.voiceName;
-      final controller = ListenController(prefs: prefs, language: 'hi', onChanged: ({required bool restart}) {});
-      await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
-        onPressed: () => showVoicePicker(context, controller), child: const Text('Open picker'),
-      ))));
-      await tester.tap(find.text('Open picker'));
+      addTearDown(() => prefs.voiceByLanguage.remove('hi'));
+      await tester.pumpWidget(MaterialApp(home: FindVoiceScreen(controller: usualVoiceOf('hi', prefs))));
       await tester.pumpAndSettle();
-      expect(find.text('Default for Hindi'), findsOneWidget);
-      expect(find.text('Speed adjustable (0.5–3×) · Model test: 2.4× real time at 1×'), findsWidgets);
-      expect(find.text('Alpha · Kokoro'), findsNothing);
-      await tester.tap(find.text('Kokoro'));
-      await tester.pumpAndSettle();
-      expect(find.text('Alpha · Kokoro'), findsOneWidget);
-      await tester.tap(find.text('Kokoro'));
-      await tester.pumpAndSettle();
-      expect(find.text('Alpha · Kokoro'), findsNothing);
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('In use'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
     });
   });
 }

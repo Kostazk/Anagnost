@@ -59,6 +59,8 @@ import 'theme.dart';
 import 'translated_text.dart' show languageOf, translationLanguages;
 import 'ui.dart';
 import 'video.dart' show SavedVideo, videoLength;
+import 'voice_offers.dart';
+import 'voice_sheet.dart';
 import 'voices.dart';
 import 'skeleton.dart';
 import 'rolling_text.dart';
@@ -377,24 +379,33 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
         bookId: _entry.id,
         bookTitle: _entry.title,
         article: _article,
-        onChanged: ({required bool restart}) => _rebuild(),
+        onChanged: ({required bool restart}) {
+          // Heard at once in what reads on in the background.
+          if (restart) BackgroundReading.voiceChanged();
+          _rebuild();
+        },
         onPreview: _preview,
+        passage: _passage,
         narration: _layout?.book.narration != null,
         recording: _store.recordingOf(_entry.id),
       );
 
-  Future<void> _preview(String voiceName) async {
+  /// The sentence it was left at, for a voice to be tried on.
+  String _passage() {
     final l = _layout;
-    var text = 'This is how I will sound reading ${_entry.title}.';
     if (l != null && !l.isEmpty) {
       final u = l.unitForCursor(_cursor, saved: true);
       final first = l.units[u].text;
-      if (first.length >= 30) text = first.length > 200 ? '${first.substring(0, 200)}…' : first;
+      if (first.length >= 30) return first.length > 200 ? '${first.substring(0, 200)}…' : first;
     }
+    return 'This is how I will sound reading ${_entry.title}.';
+  }
+
+  Future<void> _preview(String voiceName) async {
     try {
       await speakSample(
         voiceName: voiceName,
-        text: text,
+        text: _passage(),
         settings: _prefs.settingsFor(voiceName, book: _entry.id, language: _language),
         engineId: _prefs.engineId ?? _catalog.engineId,
       );
@@ -951,7 +962,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                       _listen.narrated ? recordingTitle : 'Has a recording',
                       if (recording.about.seconds case final s?) '${math.max(1, (s / 60).round())} min',
                     ].join(' · '),
-              onTap: () => showVoicePicker(context, _listen),
+              onTap: () => showVoiceSheet(context, _listen),
               more: Icons.chevron_right_rounded,
             ),
           ),
@@ -1449,7 +1460,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
 
   Widget _voice(BuildContext context) {
     final controller = _listen;
-    final v = _catalog.byName(controller.voiceName);
+    final v = offerOf(controller.voiceName);
     // This book's own speed, when it has one ("For this book only").
     final speed = trimSpeed(_prefs.speedFor(_entry.id, language: _language));
     return Material(
@@ -1457,7 +1468,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
       shape: Skin.cardShape(context, Radii.row + 4),
       child: InkWell(
         borderRadius: BorderRadius.circular(Radii.row + 4),
-        onTap: () => showVoicePicker(context, controller),
+        onTap: () => showVoiceSheet(context, controller),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 14),
           child: Row(
@@ -1468,7 +1479,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Eyebrow('Voice for this book'),
+                    Eyebrow(_article ? '${languageName(_language)} voice' : 'Voice for this book'),
                     const SizedBox(height: 2),
                     Text(
                       controller.narrated
@@ -1477,7 +1488,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                           ? 'Loading voices…'
                           : v == null
                               ? 'No ${languageName(_language)} voice yet'
-                              : '${v.languageLabel} · ${_catalog.friendlyName(v)} · $speed×',
+                              : '${v.name}${v.region.isEmpty ? '' : ' · ${accentName(v.region)}'} · $speed×',
                       style: Skin.ui(size: 15.5, weight: FontWeight.w600, color: Skin.inkOn(context)),
                     ),
                   ],

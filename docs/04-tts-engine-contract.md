@@ -479,9 +479,15 @@ service the reader picks).
 
 A key is kept only once the service has answered to it (its voice list, or for OpenAI its
 models), in `Secrets` in the app's own storage, never in a backup, and shown only as its
-last four characters. Once added, the voices that speak the book's language show in every
-book's voice list under *On your own key*, a few per service with *All … voices* for the
-rest; a book in a language the phone has no voice for gets them too.
+last four characters. Once added, its voices are in Find a voice (`find_voice_screen.dart`)
+beside the phone's own, a few per group with *Show … more* for the rest; a book in a language
+the phone has no voice for gets them too.
+
+**What is sent is counted, and stops before it costs** (`voice_use.dart`, kept in
+`voice_use.json`). Google gives some characters free each month, a separate amount for each
+kind of voice. Each sentence is counted before it is sent, and given back if it was refused;
+at 98% of the free amount the service is not asked again until the next month, and a voice on
+the phone reads on. The reader may allow a sum past that in Settings → Voices.
 
 **Each sentence is asked for once, at normal speed, and kept.** The request is for Opus
 (`opus` at OpenAI, `OGG_OPUS` at Google, `ogg-24khz-16bit-mono-opus` at Azure,

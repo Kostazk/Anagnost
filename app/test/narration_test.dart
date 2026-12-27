@@ -28,6 +28,8 @@ import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/recordings.dart';
 import 'package:tomevoice_spike/scheduler.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/voice_offers.dart';
+import 'package:tomevoice_spike/voice_sheet.dart';
 import 'package:tomevoice_spike/voices.dart';
 import 'package:tomevoice_spike/zip_entries.dart';
 
@@ -343,7 +345,7 @@ void main() {
       expect(none.narrated, isFalse, reason: 'a book with no narration cannot be read in one');
     });
 
-    testWidgets("offered in the voice picker of a book that has one, and only there", (tester) async {
+    testWidgets("offered among the voices of a book that has one, and only there", (tester) async {
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
@@ -366,7 +368,7 @@ void main() {
         await tester.pumpWidget(MaterialApp(
           key: ValueKey(narration),
           home: Builder(
-            builder: (context) => TextButton(onPressed: () => showVoicePicker(context, c), child: const Text('Voices')),
+            builder: (context) => TextButton(onPressed: () => showVoiceSheet(context, c), child: const Text('Voices')),
           ),
         ));
         await tester.tap(find.text('Voices'));
@@ -379,13 +381,13 @@ void main() {
 
       final c = await pick(narration: true);
       expect(find.text("Book's own narration"), findsOneWidget);
-      expect(find.text('IN USE'), findsOneWidget);
+      expect(find.text('In use'), findsOneWidget, reason: 'the voice');
       await tester.tap(find.text("Book's own narration"));
       await tester.pumpAndSettle();
       expect(c.narrated, isTrue);
       expect(restarts, 1, reason: 'a book being read goes on in the narration at once');
-      expect(find.text('READS WHAT THE NARRATION LEAVES OUT'), findsOneWidget);
-      expect(find.text('IN USE'), findsNothing);
+      expect(find.textContaining('lit as it is read · in use'), findsOneWidget);
+      expect(find.text('In use'), findsNothing);
     });
 
     testWidgets("an article is read in its site's own recording until a voice is picked", (tester) async {
@@ -411,7 +413,7 @@ void main() {
         await tester.pumpWidget(MaterialApp(
           key: UniqueKey(),
           home: Builder(
-            builder: (context) => TextButton(onPressed: () => showVoicePicker(context, c), child: const Text('Voices')),
+            builder: (context) => TextButton(onPressed: () => showVoiceSheet(context, c), child: const Text('Voices')),
           ),
         ));
         await tester.tap(find.text('Voices'));
@@ -422,16 +424,15 @@ void main() {
       addTearDown(() => prefs.voiceByBook.remove('made'));
       final away = await pick(SiteRecording.forTests('made', dir.path, about));
       expect(find.text(recordingTitle), findsOneWidget);
-      expect(find.text('50 min · comes as you play it, and goes once the article is finished'), findsOneWidget);
+      expect(find.text('50 min · comes as you play it, and goes once the article is finished · in use'), findsOneWidget);
       expect(away.narrated, isTrue, reason: 'nobody asked for another');
 
       File('${dir.path}/recording/sound')
         ..createSync(recursive: true)
         ..writeAsBytesSync(List.filled(2000000, 0));
       final here = await pick(SiteRecording.forTests('made', dir.path, about));
-      expect(find.text('50 min · on the phone, 2 MB · lit as it is read'), findsOneWidget);
+      expect(find.text('50 min · on the phone, 2 MB · lit as it is read · in use'), findsOneWidget);
       expect(here.narrated, isTrue);
-      expect(find.text('READS WHEN THE RECORDING CANNOT'), findsOneWidget);
       here.chooseVoice('en-us-x-sfg-local');
       expect(here.narrated, isFalse);
       here.chooseNarration();
@@ -443,7 +444,6 @@ void main() {
     });
 
     testWidgets('offered with no voice of the book\'s language on the phone too', (tester) async {
-      // With none, the picker said only that there was none.
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
@@ -462,19 +462,19 @@ void main() {
       );
       await tester.pumpWidget(MaterialApp(
         home: Builder(
-          builder: (context) => TextButton(onPressed: () => showVoicePicker(context, c), child: const Text('Voices')),
+          builder: (context) => TextButton(onPressed: () => showVoiceSheet(context, c), child: const Text('Voices')),
         ),
       ));
       await tester.tap(find.text('Voices'));
       await tester.pumpAndSettle();
-      expect(find.text('No English voice in this speech engine.'), findsOneWidget);
+      expect(find.textContaining('Bengali'), findsOneWidget, reason: 'the voice that stands in, and what it is');
       await tester.tap(find.text("Book's own narration"));
       await tester.pumpAndSettle();
       expect(c.narrated, isTrue);
     });
 
     testWidgets('the player names it as the voice, not the one it stands in for', (tester) async {
-      // The player bar and Now Playing said "EN · US" over the narration.
+      // The player bar and Now Playing named the voice over the narration.
       tester.view.physicalSize = const Size(1080, 2340);
       tester.view.devicePixelRatio = 2.75;
       addTearDown(tester.view.reset);
@@ -492,7 +492,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: ReaderScreen(layout: layout)));
       await tester.pumpAndSettle();
       expect(find.text('Narration'), findsOneWidget);
-      expect(find.text('EN · US'), findsNothing);
+      expect(find.text(offerOf('en-us-x-sfg-local')!.name), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
     });

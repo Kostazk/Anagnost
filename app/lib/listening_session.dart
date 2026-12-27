@@ -600,6 +600,38 @@ class BackgroundReading {
     unawaited(AudiobookSession.stopCurrent());
   }
 
+  /// Whatever is reading aloud waits, on a page or in the background, or an
+  /// audiobook: for a voice's sample, played apart from it. Handed back is
+  /// what lets it go on from that very place; null when nothing was playing.
+  static Future<void> Function()? hold() {
+    final b = current.value;
+    final page = _claimed;
+    final audiobook = AudiobookSession.current.value;
+    if (b != null && b.playing) {
+      unawaited(b.pause(now: true));
+      return () async {
+        if (identical(current.value, b) && !b.playing) await b.resume();
+      };
+    }
+    if (b == null && page != null && page.isPlaying) {
+      unawaited(page.pause(now: true));
+      return () async {
+        if (page.state.value == PlayState.paused) await page.resume();
+      };
+    }
+    if (audiobook != null && audiobook.playing) {
+      unawaited(audiobook.pause());
+      return () async {
+        if (audiobook.isCurrent && !audiobook.playing) await audiobook.play();
+      };
+    }
+    return null;
+  }
+
+  /// A voice was chosen away from the page of what is being read: heard in
+  /// what reads on in the background too.
+  static void voiceChanged() => current.value?.player.remake();
+
   /// An audiobook is about to play (audiobook_player.dart): the voice
   /// reading stops, in the background or on a book's page.
   static void silence() {

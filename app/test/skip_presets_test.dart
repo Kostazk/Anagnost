@@ -515,6 +515,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Voice'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
+      await tester.pumpAndSettle();
       final card = find.text('Words said your way');
       await tester.scrollUntilVisible(card, 200,
           scrollable: find.descendant(of: find.byKey(const Key('reader-settings')), matching: find.byType(Scrollable)).first);

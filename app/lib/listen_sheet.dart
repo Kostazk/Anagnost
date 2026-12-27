@@ -6,16 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_document/tomevoice_document.dart' show PdfColumns;
 
-import 'auto_download.dart' show onWifi;
 import 'auto_scroll.dart';
 import 'book_tint.dart';
-import 'cloud_screen.dart';
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
-import 'eleven_screen.dart';
 import 'look_rows.dart';
-import 'voice_keys_screen.dart';
-import 'neural_screen.dart';
 import 'neural_voices.dart';
 import 'own_fonts.dart';
 import 'page_light.dart';
@@ -32,8 +27,10 @@ import 'scroll_swipe.dart';
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'voice_offers.dart';
+import 'voice_rows.dart';
+import 'voice_sheet.dart';
 import 'voices.dart';
-import 'skeleton.dart';
 
 enum ListenFocus { all, speed, read }
 
@@ -52,6 +49,7 @@ class ListenController {
     this.sleep = SleepChoice.off,
     this.onSleep,
     this.onPreview,
+    this.passage,
     this.isPlaying,
     this.isPdf = false,
     this.pdfPath,
@@ -103,6 +101,9 @@ class ListenController {
 
   /// Say a short sample in the named voice.
   final Future<void> Function(String voiceName)? onPreview;
+
+  /// The words at the place in the book, for a voice to be tried on.
+  final String Function()? passage;
 
   /// Whether the book is being read aloud right now. A change is then heard
   /// in the book itself, so no sample is played over it.
@@ -156,6 +157,7 @@ class ListenController {
     prefs.save();
     onChanged(restart: true);
   }
+
   /// The page's light, moved by the Read tab's sliders as they move, and
   /// auto-scroll, started there: only an open book's page has them.
   final ValueNotifier<PageLight>? light;
@@ -178,7 +180,7 @@ class ListenController {
     // Only a voice of this language: a Bengali voice chosen for a Bengali
     // novel once taken for English was saved as English's default.
     final usual = catalog.byName(prefs.voiceByLanguage[language]);
-    if (usual != null && usual.language == language) return usual.name;
+    if (usual != null && (usual.language == language || readsAnyLanguage(usual.name))) return usual.name;
     // None of its own on the phone: the usual voice of the language read
     // in its place (a Ukrainian book in the reader's Russian voice).
     final near = catalog.voiceLanguageFor(language);
@@ -189,21 +191,48 @@ class ListenController {
     return catalog.bestFor(language)?.name;
   }
 
-  /// Use [name] for this book, and as the default for its language when it
+  /// Whether [name] reads this language, so that it can be its usual voice.
+  bool _speaksIt(String name) =>
+      VoiceCatalog.instance.byName(name)?.language == language || readsAnyLanguage(name);
+
+  /// Use [name] for this book, and as the usual voice of its language when it
   /// speaks that language (another language's voice stays this book's own).
+  /// An article keeps none of its own: they are all read in the usual one, so
+  /// a voice chosen on one is heard in every other, started before or not.
   void chooseVoice(String name) {
     // The natural voice an online one takes over from: it reads while that is
     // out of reach.
     for (final v in [voiceName, name]) {
       if (isNeural(v) && VoiceCatalog.instance.byName(v)?.language == language) prefs.standbyByLanguage[language] = v!;
     }
+    final usual = _speaksIt(name);
     if (bookId != null) {
-      prefs.voiceByBook[bookId!] = name;
+      prefs.voiceByBook[bookId!] = article && usual ? '' : name;
       prefs.narratedBooks.remove(bookId);
     }
-    if (VoiceCatalog.instance.byName(name)?.language == language) prefs.voiceByLanguage[language] = name;
+    if (usual) prefs.voiceByLanguage[language] = name;
     prefs.save();
     onChanged(restart: true);
+  }
+
+  /// How the voice is chosen now, to be put back by an Undo.
+  void Function() rememberVoice() {
+    final id = bookId;
+    final own = id == null ? null : prefs.voiceByBook[id];
+    final narrated = id != null && prefs.narratedBooks.contains(id);
+    final usual = prefs.voiceByLanguage[language];
+    final standby = prefs.standbyByLanguage[language];
+    void put(Map<String, String> map, String key, String? value) => value == null ? map.remove(key) : map[key] = value;
+    return () {
+      if (id != null) {
+        put(prefs.voiceByBook, id, own);
+        narrated ? prefs.narratedBooks.add(id) : prefs.narratedBooks.remove(id);
+      }
+      put(prefs.voiceByLanguage, language, usual);
+      put(prefs.standbyByLanguage, language, standby);
+      prefs.save();
+      onChanged(restart: true);
+    };
   }
 
   /// The voice dialogue is read in, when this book has its own for it.
@@ -513,7 +542,8 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
         SectionTitle('Voice', note: '${widget.controller.article ? 'Article' : 'Book'}: ${languageName(widget.controller.language)}'),
         const SizedBox(height: Gap.m),
         _voiceCard(context),
-        if (widget.controller.bookId != null) ...[
+        // (An article's quotations are its writer's too.)
+        if (widget.controller.bookId != null && !widget.controller.article) ...[
           const SizedBox(height: Gap.s),
           _dialogueCard(context),
         ],
@@ -560,7 +590,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
       };
 
   Widget _voiceNow(BuildContext context) {
-    final v = _catalog.byName(widget.controller.voiceName);
+    final v = offerOf(widget.controller.voiceName);
     final String title;
     final String detail;
     final recording = widget.controller.recording;
@@ -574,15 +604,18 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
       title = 'No ${languageName(widget.controller.language)} voice';
       detail = 'Tap to choose one or install one';
     } else {
-      title = '${v.languageLabel} · ${_catalog.friendlyName(v)}';
-      detail = _availability(v);
+      title = v.name;
+      detail = voiceWords([v.word, if (v.region.isNotEmpty) accentName(v.region), voicePlace(v)]);
     }
     return Material(
       color: Skin.raisedOn(context),
       borderRadius: BorderRadius.circular(Radii.row),
       child: InkWell(
         borderRadius: BorderRadius.circular(Radii.row),
-        onTap: () => showVoicePicker(context, widget.controller),
+        onTap: () async {
+          await showVoiceSheet(context, widget.controller);
+          if (mounted) setState(() {});
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 14),
           child: Row(
@@ -611,7 +644,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
   /// Dialogue in a second voice: what is in quotation marks, read by another.
   Widget _dialogueCard(BuildContext context) {
     final c = widget.controller;
-    final v = _catalog.byName(c.dialogueVoice);
+    final v = offerOf(c.dialogueVoice);
     return Material(
       color: Skin.raisedOn(context),
       borderRadius: BorderRadius.circular(Radii.row),
@@ -630,7 +663,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
                   children: [
                     Text('Dialogue', style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context))),
                     Text(
-                      v == null ? 'In the same voice' : 'Words in quotation marks: ${_catalog.friendlyName(v)}',
+                      v == null ? 'In the same voice' : 'Words in quotation marks: ${v.name}',
                       style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
                     ),
                   ],
@@ -786,7 +819,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
                 for (final v in voices)
                   SheetAction(
                     icon: isNeural(v.name) ? Icons.auto_awesome_rounded : Icons.record_voice_over_outlined,
-                    label: _catalog.friendlyName(v),
+                    label: offerOf(v.name)?.name ?? _catalog.friendlyName(v),
                     detail: oneAtATime && isNeural(v.name)
                         ? '${v.languageLabel} · pauses at each quote here'
                         : v.languageLabel,
@@ -1922,921 +1955,27 @@ class LabeledSlider extends StatelessWidget {
       );
 }
 
-/// Voices for the book's language (or any other), grouped by region, each
-/// with a sample to listen to.
-/// What the recording an article's site has made of it is called.
-const recordingTitle = "The site's own recording";
-
-/// How long [r] is, where it is, and how far, in a line.
-String recordingLine(SiteRecording r) {
-  final minutes = switch (r.about.seconds) {
-    final s? => '${math.max(1, (s / 60).round())} min',
-    null => null,
-  };
-  if (r.fetching) {
-    final done = r.progress;
-    return done == null ? '${r.phase}…' : '${r.phase}, ${(done * 100).floor()}%. It plays meanwhile';
+/// Takes from each of [articles] (id to language) the voice of its own that
+/// it was given before articles were all read in the usual one. One in a
+/// voice of another language keeps it: that was asked for on purpose.
+void followUsualVoice(ListeningPrefs prefs, Map<String, String> articles) {
+  var changed = false;
+  for (final MapEntry(key: id, value: spoken) in articles.entries) {
+    final own = prefs.voiceByBook[id];
+    if (own == null || own.isEmpty) continue;
+    final language = spoken.toLowerCase().split(RegExp('[-_]')).first;
+    if (!prefs.voiceByLanguage.containsKey(language)) continue;
+    if (!readsAnyLanguage(own) && VoiceCatalog.instance.byName(own)?.language != language) continue;
+    prefs.voiceByBook[id] = '';
+    changed = true;
   }
-  if (r.problem case final problem? when !r.waitsForWifi) return problem;
-  if (!r.here) {
-    return [
-      if (minutes != null) minutes,
-      if (r.waitsForWifi) 'waits for Wi-Fi' else 'comes as you play it, and goes once the article is finished',
-    ].join(' · ');
-  }
-  final size = '${math.max(1, (r.bytes / 1e6).round())} MB';
-  if (r.listened case final share?) return 'Lining up the text, ${(share * 100).floor()}%. It can play meanwhile';
-  if (r.following?.follows == false) {
-    return 'On the phone, $size. It does not say what the text does, so the place shown is a guess';
-  }
-  return [if (minutes != null) minutes, 'on the phone, $size', 'lit as it is read'].join(' · ');
-}
-
-Future<void> showVoicePicker(BuildContext context, ListenController controller) =>
-    showModalBottomSheet<void>(
-      context: context,
-      sheetAnimationStyle: sheetMotion(context),
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => carryTint(context, _VoicePicker(controller: controller)),
-    );
-
-/// A voice on the reader's own key, as a list shows it.
-typedef KeyVoice = ({
-  String service,
-
-  /// What the preferences know it by.
-  String voiceName,
-  String title,
-  String note,
-
-  /// "en-US", "en", or nothing where the service does not say.
-  String language,
-});
-
-/// The voices on the reader's keys that [query] asks for, those that speak
-/// [language] first: every word of it found in the voice's name, its
-/// language, its country (or its accent, "american"), what is said of it, or
-/// the service's name.
-///
-/// Where some have every word of it whole, only those: "wavenet d us" is one
-/// voice of Google's two thousand, though most have a "d" in them somewhere,
-/// and "male" is not "female".
-List<KeyVoice> findKeyVoices(String query, {required String language}) {
-  final apart = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
-  final words = query.toLowerCase().split(apart).where((w) => w.isNotEmpty).toList();
-  if (words.isEmpty) return const [];
-  final eleven = ElevenLabs.instance;
-  final cloud = CloudVoices.instance;
-  final all = <KeyVoice>[
-    if (eleven.hasKey)
-      for (final v in eleven.voices)
-        (service: 'ElevenLabs', voiceName: v.voiceName, title: v.name, note: v.description, language: v.language),
-    for (final s in CloudService.values)
-      for (final v in cloud.voicesOf(s))
-        (service: s.label, voiceName: v.voiceName, title: v.name, note: v.note, language: v.language),
-  ];
-  final whole = <KeyVoice>[];
-  final part = <KeyVoice>[];
-  for (final v in all) {
-    final [spoken, ...more] = v.language.split('-');
-    final region = more.isEmpty ? '' : more.last.toUpperCase();
-    final about = [
-      v.title,
-      // Not its price: "a million" would answer to "a".
-      v.note.split(r'$').first,
-      v.language,
-      if (spoken.isNotEmpty) languageName(spoken.toLowerCase()),
-      if (region.isNotEmpty) ...[regionLabel(region), ...accentWords(region)],
-      v.service,
-      'online network internet',
-    ].join(' ').toLowerCase();
-    if (!words.every(about.contains)) continue;
-    part.add(v);
-    if (about.split(apart).toSet().containsAll(words)) whole.add(v);
-  }
-  final found = whole.isEmpty ? part : whole;
-  bool speaks(KeyVoice v) => v.language.split('-').first.toLowerCase() == language.toLowerCase();
-  return [...found.where(speaks), ...found.where((v) => !speaks(v))];
-}
-
-class _VoicePicker extends StatefulWidget {
-  const _VoicePicker({required this.controller});
-
-  final ListenController controller;
-
-  @override
-  State<_VoicePicker> createState() => _VoicePickerState();
-}
-
-class _VoicePickerState extends State<_VoicePicker> {
-  final _catalog = VoiceCatalog.instance;
-  late String _language = widget.controller.language;
-  String? _previewing;
-
-  /// Another speech engine with a voice for [_language], asked once.
-  Future<({String id, String label})?>? _otherEngine;
-
-  /// Words typed to find a language or a voice, lower case.
-  String _query = '';
-  final _find = TextEditingController();
-  final _openGroups = <String, bool>{};
-
-  ListeningPrefs get _prefs => widget.controller.prefs;
-
-  String _groupOf(VoiceInfo v) {
-    final natural = neuralVoiceFor(v.name);
-    if (natural != null) return natural.pack?.name ?? 'Piper';
-    final region = regionLabel(v.region);
-    return region.isEmpty ? 'Phone voices' : 'Phone voices · $region';
-  }
-
-  VoiceGroupHeader _groupHeader(String scope, String name, int count, {bool initiallyOpen = false, String? detail}) {
-    final key = '$scope/$name';
-    final open = _openGroups[key] ?? initiallyOpen;
-    return VoiceGroupHeader(
-      name: name,
-      count: count,
-      open: open,
-      detail: detail,
-      onTap: () => setState(() => _openGroups[key] = !open),
-    );
-  }
-
-  List<Widget> _voiceGroups(BuildContext context, Map<String, List<VoiceInfo>> groups,
-      String scope, String? selected, {bool initiallyOpen = false}) {
-    final children = <Widget>[];
-    for (final group in groups.entries) {
-      final model = neuralVoiceFor(group.value.first.name)?.pack;
-      final shared = model != null && group.value.every((v) => neuralVoiceFor(v.name)?.modelId == model.id);
-      children.add(Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-        child: _groupHeader(scope, group.key, group.value.length,
-            initiallyOpen: initiallyOpen, detail: shared ? _speedInfo(group.value.first) : null),
-      ));
-      if (_openGroups['$scope/${group.key}'] ?? initiallyOpen) {
-        children.addAll(group.value.map((voice) =>
-            _voiceRow(context, voice, selected: voice.name == selected, showSpeed: !shared)));
-      }
-    }
-    return children;
-  }
-
-  bool _isDefault(VoiceInfo v) {
-    final usual = _catalog.byName(_prefs.voiceByLanguage[v.language]);
-    final effective = usual?.language == v.language ? usual : _catalog.bestFor(v.language);
-    return effective?.name == v.name;
-  }
-
-  String _speedInfo(VoiceInfo v) {
-    final natural = neuralVoiceFor(v.name);
-    if (natural == null) {
-      return isEleven(v.name) || isCloud(v.name) ? 'Speed adjustable (0.5–3×)' : 'Speed set by the phone engine';
-    }
-    final measured = NeuralVoices.instance.speedOf(natural);
-    final test = measured == null ? 'Not speed tested' : 'Model test: ${measured.toStringAsFixed(1)}× real time at 1×';
-    return '$neuralSpeedControlLabel · $test';
-  }
-
-  /// Whether [v] answers [_query]: its language, country, name, or "online"
-  /// or "offline", every word somewhere.
-  bool _matches(VoiceInfo v) {
-    final hay = [
-      languageName(v.language),
-      v.language,
-      v.locale,
-      regionLabel(v.region),
-      _catalog.friendlyName(v),
-      v.networkRequired ? 'online network internet' : 'offline',
-    ].join(' ').toLowerCase();
-    return _query.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).every(hay.contains);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _catalog.addListener(_refresh);
-    widget.controller.recording?.addListener(_refresh);
-  }
-
-  @override
-  void dispose() {
-    _catalog.removeListener(_refresh);
-    widget.controller.recording?.removeListener(_refresh);
-    _find.dispose();
-    super.dispose();
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _preview(VoiceInfo v) async {
-    final preview = widget.controller.onPreview;
-    if (preview == null) return;
-    setState(() => _previewing = v.name);
-    try {
-      await preview(v.name);
-    } finally {
-      if (mounted) setState(() => _previewing = null);
-    }
-  }
-
-  /// Use [v]. While the book plays, the change is heard in the book; when
-  /// it is quiet, the voice introduces itself.
-  void _choose(VoiceInfo v) {
-    setState(() => widget.controller.chooseVoice(v.name));
-    if (!widget.controller.playing) unawaited(_preview(v));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final narrated = widget.controller.narrated;
-    final selected = widget.controller.voiceName;
-    final current = _catalog.byName(selected);
-    final voices = _catalog.forLanguage(_language, keep: selected);
-    final byGroup = <String, List<VoiceInfo>>{};
-    for (final v in voices) {
-      byGroup.putIfAbsent(_groupOf(v), () => []).add(v);
-    }
-    final finding = _query.isNotEmpty;
-    final languages = [
-      for (final l in [
-        widget.controller.language,
-        for (final l in _catalog.languages())
-          if (l != widget.controller.language) l,
-      ])
-        if (!finding || '${languageName(l)} $l'.toLowerCase().contains(_query.trim())) l,
-    ];
-    // While finding: every language's voices that answer, by language.
-    final found = <String, List<VoiceInfo>>{};
-    if (finding) {
-      for (final l in _catalog.languages()) {
-        for (final v in _catalog.forLanguage(l, keep: selected)) {
-          if (_matches(v)) found.putIfAbsent(v.languageLabel, () => []).add(v);
-        }
-      }
-    }
-    final onKeys = finding ? findKeyVoices(_query, language: widget.controller.language) : const <KeyVoice>[];
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SheetHeader('Voices', subtitle: 'Play to hear one, tap a name to use it'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.m),
-            child: SearchField(
-              controller: _find,
-              hint: 'Find a language or voice',
-              onChanged: (q) => setState(() {
-                _query = q.trim().toLowerCase();
-                _openGroups.removeWhere((key, _) => key.startsWith('search/'));
-              }),
-              onClear: _query.isEmpty
-                  ? null
-                  : () {
-                      _find.clear();
-                      setState(() => _query = '');
-                    },
-            ),
-          ),
-          // None is called what is typed: no strip left empty for them.
-          if (languages.isNotEmpty) ...[
-            SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-                children: [
-                  for (final l in languages) ...[
-                    _LanguagePill(
-                      label: languageName(l),
-                      selected: l == _language,
-                      onTap: () => setState(() {
-                        _language = l;
-                        _otherEngine = null;
-                      }),
-                    ),
-                    const SizedBox(width: Gap.s),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: Gap.s),
-          ],
-          Flexible(
-            // Another language's voices (or the list after loading) fade in.
-            child: FadeIn(
-              trigger: '${_catalog.loaded}/$_language/$finding',
-              child: finding
-                  ? _found(context, found, onKeys, selected)
-                  : !_catalog.loaded || voices.isEmpty
-                      // The book's own narration is offered all the same:
-                      // with no voice of its language on the phone, it was
-                      // not offered at all.
-                      ? ListView(
-                          shrinkWrap: true,
-                          children: [
-                            ..._narrationRows(context, narrated),
-                            if (!_catalog.loaded)
-                              const Skeleton.rows(count: 4, leading: 0)
-                            else ...[
-                              // A language the phone has no voice for may
-                              // well have one on the reader's key.
-                              ..._keyVoices(context, selected),
-                              _noVoices(context),
-                            ],
-                          ],
-                        )
-                      : ListView(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.only(bottom: Gap.xl),
-                          children: [
-                            ..._narrationRows(context, narrated),
-                            // The voice in use, on its own; the list below keeps
-                            // its order and marks it where it stands.
-                            if (current != null) ...[
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.s),
-                                child: Eyebrow(!narrated
-                                    ? 'In use'
-                                    : widget.controller.recording == null
-                                        ? 'Reads what the narration leaves out'
-                                        : 'Reads when the recording cannot'),
-                              ),
-                              _selectedCard(context, current),
-                              const SizedBox(height: Gap.s),
-                            ],
-                            if (ListeningPrefs.loaded?.naturalVoices != false) _naturalVoices(context),
-                            // The voices of the reader's own keys, ready to pick.
-                            ..._keyVoices(context, selected),
-                            ..._voiceGroups(context, byGroup, _language, narrated ? null : selected),
-                            if (_catalog.engines.length > 1) ...[
-                              const Padding(
-                                padding: EdgeInsets.fromLTRB(Gap.xl, Gap.xl, Gap.xl, Gap.s),
-                                child: Eyebrow('Speech engine'),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-                                child: ChoiceRow<String?>(
-                                  options: [
-                                    for (final e in _catalog.engines)
-                                      (e['name'], (e['label'] ?? '').isEmpty ? e['name']! : e['label']!),
-                                  ],
-                                  value: _catalog.engineId,
-                                  minSegment: 120,
-                                  onChanged: (id) async {
-                                    _prefs.engineId = id;
-                                    _prefs.save();
-                                    await _catalog.switchEngine(id!);
-                                    widget.controller.onChanged(restart: true);
-                                  },
-                                ),
-                              ),
-                            ],
-                            // Voices from the reader's own ElevenLabs account.
-                            const SizedBox(height: Gap.m),
-                            _ownKeyRow(context),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, 0),
-                              child: TextButton.icon(
-                                onPressed: () => const SpeechService().openTtsSettings(),
-                                icon: const Icon(Icons.download_rounded, size: 18),
-                                label: const Text('Get more voices in phone settings'),
-                              ),
-                            ),
-                          ],
-                        ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// This many of a service's voices are shown found; a word more narrows
-  /// them down.
-  static const _mostFound = 40;
-
-  /// The voices found: the phone's by language, then those on the reader's
-  /// keys ([onKeys]) by service; a word that finds nothing says so.
-  Widget _found(BuildContext context, Map<String, List<VoiceInfo>> found, List<KeyVoice> onKeys, String? selected) {
-    if (found.isEmpty && onKeys.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(Gap.xl),
-        child: Text(
-          'No voice or language goes by "$_query". Try a language ("Bengali"), a country ("India") '
-          'or "offline".',
-          textAlign: TextAlign.center,
-          style: Skin.label(context, size: 14),
-        ),
-      );
-    }
-    final byService = <String, List<KeyVoice>>{};
-    for (final v in onKeys) {
-      byService.putIfAbsent(v.service, () => []).add(v);
-    }
-    // Few: open to pick from. So are one service's, where nothing else is found.
-    final few = found.values.fold(onKeys.length, (n, voices) => n + voices.length) <= 8;
-    final open = few || (found.isEmpty && byService.length == 1);
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.only(bottom: Gap.xl),
-      children: [
-        ..._voiceGroups(context,
-            {for (final group in found.entries) group.key.toUpperCase(): group.value},
-            'search', selected, initiallyOpen: few),
-        for (final MapEntry(key: service, value: voices) in byService.entries) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-            child: _groupHeader('search', service, voices.length, initiallyOpen: open),
-          ),
-          if (_openGroups['search/$service'] ?? open) ...[
-            for (final v in voices.take(_mostFound))
-              _keyVoiceRow(context, v.voiceName, v.title,
-                  [if (v.language.isNotEmpty) v.language, if (v.note.isNotEmpty) v.note].join(' · '),
-                  selected: v.voiceName == selected),
-            if (voices.length > _mostFound)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.s),
-                child: Text('And ${voices.length - _mostFound} more. Add a language or a country to find yours.',
-                    style: Skin.label(context, size: 13)),
-              ),
-          ],
-        ],
-      ],
-    );
-  }
-
-  Widget _selectedCard(BuildContext context, VoiceInfo v) {
-    final busy = _previewing == v.name;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      child: Material(
-        color: Skin.accentOf(context).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(Radii.row),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
-          child: Row(
-            children: [
-              Icon(Icons.record_voice_over_rounded, color: Skin.accentInkOf(context)),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('${v.languageLabel} · ${_catalog.friendlyName(v)}',
-                        style: Skin.ui(size: 16, weight: FontWeight.w700, color: Skin.inkOn(context))),
-                    Text(
-                      '${_availability(v)} · ${trimSpeed(_prefs.speedFor(widget.controller.bookId, language: widget.controller.language))}×',
-                      style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
-                    ),
-                    Text(_speedInfo(v), style: Skin.label(context, size: 12.5)),
-                    if (_isDefault(v))
-                      Text('Default for ${languageName(v.language)}',
-                          style: Skin.ui(size: 12.5, weight: FontWeight.w600, color: Skin.accentInkOf(context))),
-                  ],
-                ),
-              ),
-              if (widget.controller.onPreview != null)
-                TextButton.icon(
-                  onPressed: busy ? null : () => _preview(v),
-                  icon: busy
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.volume_up_rounded, size: 20),
-                  label: const Text('Hear it'),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Above the voices: the book's own narration, or the recording an
-  /// article's site has made of it, and how far it is.
-  List<Widget> _narrationRows(BuildContext context, bool narrated) => [
-        if (widget.controller.narration)
-          _narrationRow(
-            context,
-            selected: narrated,
-            title: "Book's own narration",
-            detail: 'The recording that came with the book, lit as it is read',
-            onTap: () => setState(widget.controller.chooseNarration),
-          )
-        else if (widget.controller.recording case final r?) ...[
-          _narrationRow(
-            context,
-            selected: narrated,
-            title: recordingTitle,
-            detail: recordingLine(r),
-            onTap: () => unawaited(_chooseRecording(r)),
-            trailing: r.fetching ? TextButton(onPressed: r.stop, child: const Text('Stop')) : null,
-          ),
-          if (r.fetching)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xl + 36, 0, Gap.xl, Gap.s),
-              child: Progress(r.progress ?? 0, height: 4),
-            ),
-        ],
-      ];
-
-  /// Reads the article in [r], fetched when it is not here: off Wi-Fi only
-  /// when the reader says so.
-  Future<void> _chooseRecording(SiteRecording r) async {
-    if (!r.fetching && await r.wanting) {
-      if (!await onWifi()) {
-        if (!mounted) return;
-        // As recordings go, a megabyte a minute.
-        final sound = r.here ? 0 : r.about.seconds == null ? null : (r.about.seconds! / 60).ceil();
-        final more = EarModel.instance.here ? 0 : EarModel.megabytes;
-        if (!await confirm(
-          context,
-          title: 'Fetch it without Wi-Fi?',
-          body: sound == null
-              ? 'It would come over mobile data, about 1 MB for each minute of it'
-                  '${more == 0 ? '' : ', and ${EarModel.size} for what finds its place in the text'}.'
-              : 'It would come over mobile data: about ${sound + more} MB.',
-          action: 'Fetch it',
-        )) {
-          return;
-        }
-      }
-      unawaited(r.fetch());
-    } else if (!r.fetching) {
-      r.again();
-    }
-    if (mounted) {
-      setState(widget.controller.chooseNarration);
-    } else {
-      widget.controller.chooseNarration();
-    }
-  }
-
-  Widget _narrationRow(
-    BuildContext context, {
-    required bool selected,
-    required String title,
-    required String detail,
-    required VoidCallback onTap,
-    Widget? trailing,
-  }) => InkWell(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Motion.of(context, Motion.standard),
-          curve: Motion.out,
-          color: Skin.accentOf(context).withValues(alpha: selected ? 0.12 : 0),
-          padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.m, Gap.m),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                size: 22,
-                color: selected ? Skin.accentInkOf(context) : Skin.inkFaintOn(context),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Skin.ui(size: 16, weight: FontWeight.w600, color: Skin.inkOn(context))),
-                    Text(detail,
-                        style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context))),
-                  ],
-                ),
-              ),
-              trailing ?? Icon(Icons.headphones_rounded, color: Skin.accentInkOf(context), size: 24),
-            ],
-          ),
-        ),
-      );
-
-  Widget _voiceRow(BuildContext context, VoiceInfo v, {required bool selected, bool showSpeed = true}) {
-    final note = _availability(v);
-    final busy = _previewing == v.name;
-    final duration = Motion.of(context, Motion.standard);
-    return InkWell(
-      onTap: () => _choose(v),
-      // The wash moves from the old voice to the new one rather than jumping.
-      child: AnimatedContainer(
-        duration: duration,
-        curve: Motion.out,
-        color: Skin.accentOf(context).withValues(alpha: selected ? 0.12 : 0),
-        padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.m, Gap.s),
-        child: Row(
-          children: [
-            AnimatedSwitcher(
-              duration: duration,
-              switchInCurve: Motion.out,
-              switchOutCurve: const Interval(0.5, 1),
-              child: Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                key: ValueKey(selected),
-                size: 22,
-                color: selected ? Skin.accentInkOf(context) : Skin.inkFaintOn(context),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(_catalog.friendlyName(v),
-                      style: Skin.ui(size: 16, weight: FontWeight.w600, color: Skin.inkOn(context))),
-                  if (note != 'Works offline')
-                    Text(note, style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context))),
-                  if (neuralVoiceFor(v.name) != null && (showSpeed || v.region.isNotEmpty))
-                    Text([if (v.region.isNotEmpty) regionLabel(v.region), if (showSpeed) _speedInfo(v)].join(' · '),
-                        style: Skin.label(context, size: 12.5)),
-                  if (_isDefault(v))
-                    Text('Default for ${languageName(v.language)}',
-                        style: Skin.ui(size: 12.5, weight: FontWeight.w600, color: Skin.accentInkOf(context))),
-                ],
-              ),
-            ),
-            if (widget.controller.onPreview != null)
-              IconButton(
-                tooltip: 'Hear ${_catalog.friendlyName(v)}',
-                onPressed: busy ? null : () => _preview(v),
-                icon: busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(Icons.play_circle_outline_rounded, color: Skin.accentInkOf(context), size: 28),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _noVoices(BuildContext context) => Padding(
-        padding: const EdgeInsets.all(Gap.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('No ${languageName(_language)} voice in this speech engine.',
-                style: Skin.ui(size: 16, weight: FontWeight.w600, color: Skin.inkOn(context))),
-            // Another engine on the phone with one (Google's, beside
-            // Samsung's): a tap away.
-            FutureBuilder<({String id, String label})?>(
-              future: _otherEngine ??= _catalog.otherEngineFor(_language),
-              builder: (context, snap) {
-                final other = snap.data;
-                if (other == null) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: Gap.m),
-                  child: FilledButton(
-                    onPressed: () async {
-                      _prefs.engineId = other.id;
-                      _prefs.save();
-                      await _catalog.switchEngine(other.id);
-                      widget.controller.onChanged(restart: true);
-                      if (mounted) setState(() => _otherEngine = null);
-                    },
-                    child: Text('Use ${other.label}, which has one'),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: Gap.m),
-            Text(
-              'Or install one in the speech settings (Speech Services by Google, then Install voice data), '
-              'then come back.',
-              style: Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context)),
-            ),
-            const SizedBox(height: Gap.l),
-            OutlinedButton(
-              onPressed: () => const SpeechService().openTtsSettings(),
-              child: const Text('Open speech settings'),
-            ),
-            // Or a natural voice of this language, where there is one.
-            if (ListeningPrefs.loaded?.naturalVoices != false &&
-                NeuralVoices.instance.offeredFor(_language).isNotEmpty) ...[
-              const SizedBox(height: Gap.m),
-              _naturalVoices(context, inset: false),
-            ],
-          ],
-        ),
-      );
-
-  /// The voices of the reader's own keys (ElevenLabs, OpenAI, Google,
-  /// Azure) that speak the language shown, a tap to use one: a few of each
-  /// service, the rest on its screen. Nothing while no key is set.
-  List<Widget> _keyVoices(BuildContext context, String? selected) {
-    final eleven = ElevenLabs.instance;
-    final cloud = CloudVoices.instance;
-    final lang = _language.toLowerCase();
-    bool speaks(CloudVoice v) {
-      final l = v.language.toLowerCase();
-      return l.isEmpty || l == lang || l.startsWith('$lang-') || v.id.contains('Multilingual');
-    }
-
-    const most = 4;
-    final groups = <(String, List<(String, String, String)>, int, VoidCallback)>[
-      if (eleven.hasKey && eleven.voices.isNotEmpty)
-        (
-          'ElevenLabs',
-          [for (final v in eleven.voices.take(most)) (v.voiceName, v.name, v.description)],
-          eleven.voices.length,
-          () => _openKeyScreen(ElevenLabsScreen(selected: selected, onChoose: _chooseKeyVoice)),
-        ),
-      for (final s in CloudService.values)
-        if (cloud.hasKey(s))
-          () {
-            final all = cloud.voicesOf(s).where(speaks).toList();
-            return (
-              s.label,
-              [for (final v in all.take(most)) (v.voiceName, v.name, [if (v.language.isNotEmpty) v.language, if (v.note.isNotEmpty) v.note].join(' · '))],
-              all.length,
-              () => _openKeyScreen(CloudVoicesScreen(service: s, selected: selected, language: _language, onChoose: _chooseKeyVoice)),
-            );
-          }(),
-    ];
-    final shown = groups.where((g) => g.$2.isNotEmpty).toList();
-    if (shown.isEmpty) return const [];
-    return [
-      const Padding(
-        padding: EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.xs),
-        child: Eyebrow('On your own key'),
-      ),
-      for (final (label, voices, total, more) in shown) ...[
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-          child: _groupHeader('cloud/$_language', label, total),
-        ),
-        if (_openGroups['cloud/$_language/$label'] ?? false) ...[
-          for (final (name, title, note) in voices) _keyVoiceRow(context, name, title, note.isEmpty ? label : '$label · $note', selected: name == selected),
-          if (total > voices.length)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xl - Gap.s, 0, Gap.xl, Gap.xs),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(onPressed: more, child: Text('All $total $label voices')),
-              ),
-            ),
-        ],
-      ],
-    ];
-  }
-
-  /// A voice on the reader's key, used for this book. Not sampled on
-  /// choosing, as the phone's voices are: a sample would be paid for.
-  void _chooseKeyVoice(String name) {
-    if (!mounted) return;
-    setState(() => widget.controller.chooseVoice(name));
-  }
-
-  void _openKeyScreen(Widget screen) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen)).then((_) {
-        if (mounted) setState(() {});
-      });
-
-  Widget _keyVoiceRow(BuildContext context, String name, String title, String note, {required bool selected}) => InkWell(
-        onTap: () => _chooseKeyVoice(name),
-        child: AnimatedContainer(
-          duration: Motion.of(context, Motion.standard),
-          curve: Motion.out,
-          color: Skin.accentOf(context).withValues(alpha: selected ? 0.12 : 0),
-          padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.m, Gap.s),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                size: 22,
-                color: selected ? Skin.accentInkOf(context) : Skin.inkFaintOn(context),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Skin.ui(size: 16, weight: FontWeight.w600, color: Skin.inkOn(context))),
-                    Text(note,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context))),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  /// Where keys are added: one screen for every service on the reader's key.
-  Widget _ownKeyRow(BuildContext context) {
-    final eleven = ElevenLabs.instance;
-    final cloud = CloudVoices.instance;
-    final keys = [
-      if (eleven.hasKey) 'ElevenLabs',
-      for (final s in CloudService.values)
-        if (cloud.hasKey(s)) s.label,
-    ];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-      child: SheetAction(
-        icon: Icons.key_rounded,
-        label: 'Voices on your own key',
-        detail: keys.isEmpty
-            ? 'ElevenLabs, OpenAI, Google or Azure: add a key once, use its voices in any book'
-            : 'Keys: ${keys.join(', ')}. Their voices are listed above',
-        onTap: () => _openKeyScreen(VoiceKeysScreen(
-          selected: widget.controller.voiceName,
-          language: _language,
-          onChoose: _chooseKeyVoice,
-        )),
-      ),
-    );
-  }
-
-  /// The way to natural voices of the language shown, saying how many there
-  /// are to have; where there are none, that the phone's voice reads it.
-  Widget _naturalVoices(BuildContext context, {bool inset = true}) {
-    final name = languageName(_language);
-    final offered = NeuralVoices.instance.offeredFor(_language);
-    final padding = inset ? const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0) : EdgeInsets.zero;
-    if (offered.isEmpty) {
-      // The catalog is read a moment after start: nothing said until then.
-      if (NeuralVoices.instance.catalog == null) return const SizedBox.shrink();
-      return Padding(
-        padding: inset ? const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0) : EdgeInsets.zero,
-        child: Text(
-          'No natural voices for $name yet; your phone\'s voice is used.',
-          style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
-        ),
-      );
-    }
-    final natural = NeuralVoices.instance;
-    final here = offered.where(natural.readable).length;
-    // Not "to download" if it is here already (a Kokoro too slow to read with).
-    final toGet = offered.where((v) => !natural.installed(v)).length;
-    return Padding(
-      padding: padding,
-      child: SheetAction(
-        icon: Icons.auto_awesome_rounded,
-        label: 'Natural voices for $name',
-        detail: here == 0
-            ? '$toGet to download: voices that sound like people, made on your phone'
-            : '$here on this phone${toGet == 0 ? '' : ', $toGet more to download'}',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => NeuralVoicesScreen(language: _language)),
-        ),
-      ),
-    );
-  }
-}
-
-class _LanguagePill extends StatelessWidget {
-  const _LanguagePill({required this.label, required this.selected, required this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final duration = Motion.of(context, Motion.standard);
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: selected ? Skin.accentFillOf(context) : Skin.raisedOn(context)),
-      duration: duration,
-      curve: Motion.out,
-      builder: (context, fill, child) => Material(
-        color: fill,
-        borderRadius: BorderRadius.circular(Radii.pill),
-        child: child,
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Radii.pill),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: AnimatedDefaultTextStyle(
-            duration: duration,
-            curve: Motion.out,
-            style: Skin.ui(
-              size: 14,
-              weight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? Skin.onAccentOf(context) : Skin.inkOn(context),
-            ),
-            child: Text(label),
-          ),
-        ),
-      ),
-    );
-  }
+  if (changed) prefs.save();
 }
 
 /// Whether [voiceName] takes the pitch set in Fine-tune. Only the phone's
 /// own voices do: natural, ElevenLabs and cloud voices speak at their own.
 bool takesPitch(String voiceName) =>
     !isNeural(voiceName) && !isEleven(voiceName) && !isCloud(voiceName);
-
-String _availability(VoiceInfo v) {
-  if (!v.installed) return 'Downloads on first use';
-  if (v.networkRequired) return 'Needs internet';
-  return 'Works offline';
-}
 
 /// "1.25", "1.5", "2" for speeds.
 String trimSpeed(double v) {

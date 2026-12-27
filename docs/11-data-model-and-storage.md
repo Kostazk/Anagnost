@@ -556,7 +556,8 @@ Files and keys added from 2.1 to 2.11.0, each where it is read; those added afte
   (`LibraryStore.clearSpeech`). Until then at most 200 MB is kept, and the sentences heard
   least lately go first; a folder with `offline.json` in it (the voice, and whether all of
   it came) was asked for with Keep for offline, is not counted, and stays. The voice lists
-  are kept as `elevenlabs_voices.json` and `cloud_voices_<service>.json`. The natural voice
+  are kept as `elevenlabs_voices.json` and `cloud_voices_<service>.json`, and how much was
+  sent to each service this month as `voice_use.json`. The natural voice
   that stands in for them, per language, is `standbyByLanguage` in `prefs.json`.
 - **Logs to share**: the voice log (2.6.1) and the tap log (2.6.4) are described in
   11.1. Both are on `note_log.dart`: off unless a flag file (`voice-log.on`,

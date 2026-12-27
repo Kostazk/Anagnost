@@ -86,6 +86,8 @@ import 'ui.dart';
 import 'video.dart' show clockTime, videoFrom;
 import 'voice_glow.dart';
 import 'vocabulary.dart';
+import 'voice_offers.dart';
+import 'voice_sheet.dart';
 import 'voices.dart';
 import 'x_thread.dart' show xPostOf;
 import 'web_reader.dart';
@@ -1537,6 +1539,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         sleep: _reader.sleep,
         onSleep: _reader.setSleep,
         onPreview: _previewVoice,
+        passage: _passage,
         isPlaying: () =>
             _player.state.value == PlayState.playing || _player.state.value == PlayState.loading,
         isPdf: _isPdf,
@@ -1602,10 +1605,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
   }
 
-  /// Say the sentence under the cursor in [voiceName], so a voice is judged
-  /// on this book's own text.
-  Future<void> _previewVoice(String voiceName) async {
-    if (_player.state.value != PlayState.idle) await _player.stop();
+  /// The sentence under the cursor (two, when it is a short one), so that a
+  /// voice is judged on this book's own text.
+  String _passage() {
     final u = _cursor.value.clamp(0, math.max(0, _l.units.length - 1)).toInt();
     var text = _l.isEmpty ? '' : _l.units[u].text;
     if (text.length < 40 && !_l.isEmpty && u + 1 < _l.units.length) {
@@ -1613,10 +1615,16 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     if (text.trim().isEmpty) text = 'This is how I will sound reading your book.';
     if (text.length > 220) text = '${text.substring(0, text.lastIndexOf(' ', 220).clamp(80, 220))}.';
+    return text;
+  }
+
+  /// Say it in [voiceName]: a setting that can be heard was changed.
+  Future<void> _previewVoice(String voiceName) async {
+    if (_player.state.value != PlayState.idle) await _player.stop();
     try {
       await speakSample(
         voiceName: voiceName,
-        text: text,
+        text: _passage(),
         settings: _prefs.settingsFor(voiceName, book: _book.id, language: _reader.language),
         engineId: _prefs.engineId ?? _catalog.engineId,
       );
@@ -2745,7 +2753,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       looking: voice == null ? _detached : null,
       viewChapter: voice == null ? _viewChapter : null,
       onSpeed: () => showListenSheet(context, _listen, focus: ListenFocus.speed),
-      onVoice: _scan ? () => unawaited(_askOcr()) : () => showListenSheet(context, _listen),
+      onVoice: _scan
+          ? () => unawaited(_askOcr())
+          : () => unawaited(showVoiceSheet(context, _listen, settings: () => unawaited(showListenSheet(context, _listen)))),
       onExpand: voice != null ? () => _reader.follow() : _openNowPlaying,
       dock: rail,
       expanded: _playerExpanded,
@@ -3891,7 +3901,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             onNextChapter: () => _reader.goChapter(1),
             moreAfter: widget.onReachedEnd != null,
             onSpeed: () => showListenSheet(tinted, _listenFor(autoScroll: false), focus: ListenFocus.speed),
-            onVoice: () => showListenSheet(tinted, _listenFor(autoScroll: false)),
+            onVoice: () => unawaited(showVoiceSheet(tinted, _listenFor(autoScroll: false),
+                settings: () => unawaited(showListenSheet(tinted, _listenFor(autoScroll: false))))),
             onSleep: () => showListenSheet(tinted, _listenFor(autoScroll: false)),
             onSave: () => _save(MarkKind.quote),
             onHold: (unit, word) => unawaited(_onLongPress(unit, word)),
@@ -3911,8 +3922,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // phone's says it.
     if (_l.book.narration != null && _prefs.narratedBooks.contains(_book.id)) return 'Narration';
     if (Recordings.instance.reads(_book.id, _prefs)) return 'Recording';
-    final v = _catalog.byName(_listen.voiceName);
-    if (v != null) return v.region.isEmpty ? languageName(v.language) : '${v.language.toUpperCase()} · ${regionLabel(v.region)}';
+    if (offerOf(_listen.voiceName) case final v?) return v.name;
     if (!_catalog.loaded) return 'Voice…';
     return 'No voice';
   }

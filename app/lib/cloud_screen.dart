@@ -3,28 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'cloud_voices.dart';
-import 'online_speech.dart';
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
 
-/// Cloud voices on the reader's own key: OpenAI, Google Cloud or Microsoft
-/// Azure. One service at a time: its key, what it costs, and its voices in
-/// the book's language.
+/// One online voice service (OpenAI, Google Cloud or Microsoft Azure): the
+/// reader's key to it, what it costs, and how it is told to read. Its voices
+/// are among all the others in Find a voice (find_voice_screen.dart), and
+/// what it has been used for in Voices (voice_settings_screen.dart).
 class CloudVoicesScreen extends StatefulWidget {
-  const CloudVoicesScreen({super.key, this.selected, this.onChoose, this.language = 'en', this.service});
+  const CloudVoicesScreen({super.key, required this.service});
 
-  /// The voice in use, to mark.
-  final String? selected;
-
-  /// Use this voice ("cloud:<service>:<id>"); null shows the lists only.
-  final ValueChanged<String>? onChoose;
-
-  /// The book's language ("en"): the voices shown first.
-  final String language;
-
-  /// The service to open on (else the one in use, or the first with a key).
-  final CloudService? service;
+  final CloudService service;
 
   @override
   State<CloudVoicesScreen> createState() => _CloudVoicesScreenState();
@@ -35,21 +25,14 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
   final _key = TextEditingController();
   final _region = TextEditingController();
   late final _style = TextEditingController(text: _cloud.openAiStyle);
-  late CloudService _service = widget.service ??
-      _cloud.byVoiceName(widget.selected)?.service ??
-      CloudService.values.where(_cloud.hasKey).firstOrNull ??
-      CloudService.openai;
+  CloudService get _service => widget.service;
   bool _busy = false;
-  bool _allLanguages = false;
   String? _problem;
-  String _query = '';
-  ({int sentences, int bytes})? _kept;
 
   @override
   void initState() {
     super.initState();
     _cloud.addListener(_refresh);
-    unawaited(_loadKept());
   }
 
   @override
@@ -63,11 +46,6 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
 
   void _refresh() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _loadKept() async {
-    final k = await OnlineSpeech.instance.kept();
-    if (mounted) setState(() => _kept = k);
   }
 
   static const _sites = {
@@ -86,10 +64,11 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
   };
 
   static const _price = {
-    CloudService.openai: 'About \$15 for a million characters (a long novel), \$30 with TTS-1 HD.',
-    CloudService.google: 'Standard and WaveNet voices about \$4 a million characters, Neural2 about \$16, Chirp HD \$30. '
-        'The first million a month is free, or the first four million with Standard and WaveNet.',
-    CloudService.azure: 'About \$15 a million characters; the free tier covers half a million a month.',
+    CloudService.openai: 'About \$0.85 for an hour of reading, twice that with TTS-1 HD.',
+    CloudService.google: 'Free each month: about 70 hours of its WaveNet voices and 18 of its newest. '
+        'Past that Google charges, about \$0.22 an hour for WaveNet and \$1.70 for the newest, so Anagnost '
+        'stops there unless you raise the limit in Voices.',
+    CloudService.azure: 'About \$0.85 for an hour of reading; its free tier covers about 9 hours a month.',
   };
 
   Future<void> _saveKey() async {
@@ -116,7 +95,7 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
       animationStyle: sheetMotion(context),
       builder: (ctx) => AlertDialog(
         title: Text('Remove the ${s.label} key?'),
-        content: const Text("Its voices leave the voice list, and a book read in one goes back to the phone's voice. "
+        content: const Text("Its voices leave Find a voice, and a book read in one goes back to the phone's voice. "
             'What is kept on the phone stays until you finish what it is in, or clear it.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
@@ -141,25 +120,13 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
     }
   }
 
-  bool _speaks(CloudVoice v) {
-    if (v.language.isEmpty) return true;
-    final l = v.language.toLowerCase();
-    return l == widget.language.toLowerCase() || l.startsWith('${widget.language.toLowerCase()}-') || v.id.contains('Multilingual');
-  }
-
   @override
   Widget build(BuildContext context) {
     final soft = Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.45);
     final faint = Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkFaintOn(context)).copyWith(height: 1.4);
     final s = _service;
     final has = _cloud.hasKey(s);
-    final q = _query.trim().toLowerCase();
-    final all = _cloud.voicesOf(s);
-    final ours = s == CloudService.openai || _allLanguages ? all : all.where(_speaks).toList();
-    final voices = [
-      for (final v in ours)
-        if (q.isEmpty || '${v.name} ${v.note} ${v.language} ${v.id}'.toLowerCase().contains(q)) v,
-    ];
+    final voices = _cloud.voicesOf(s).length;
     return Scaffold(
       body: DecoratedBox(
         decoration: Skin.groundDecoration(context),
@@ -168,31 +135,19 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ScreenTopBar(title: 'Cloud voices', onBack: () => Navigator.of(context).maybePop()),
+              ScreenTopBar(title: s.label, onBack: () => Navigator.of(context).maybePop()),
               Expanded(
                 child: ListView(
                   padding: EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.xxl + MediaQuery.viewPaddingOf(context).bottom),
                   children: [
                     Text(
-                      'Read in OpenAI, Google or Microsoft voices on your own key, paid by your account with them: '
-                      'a tenth of ElevenLabs\' price or less. Anagnost has no account of its own: what is read goes '
-                      'from your phone straight to the service, and nowhere else. That is the first sentence or two '
-                      'as you open something, and a minute ahead as you listen. Each sentence is made once and kept '
-                      'on the phone until you finish what it is in, so hearing it again, at any speed, costs nothing '
-                      'more.',
+                      'With one of its voices, what is read goes from your phone straight to ${s.label}, with your '
+                      'key, and nowhere else: the first sentence or two as you open something, and a minute ahead as '
+                      'you listen. Each sentence is made once and kept on the phone until you finish what it is in, '
+                      'so hearing it again, at any speed, costs nothing more.',
                       style: soft,
                     ),
-                    const SizedBox(height: Gap.l),
-                    ChoiceRow<CloudService>(
-                      options: [for (final c in CloudService.values) (c, c == CloudService.azure ? 'Azure' : c == CloudService.google ? 'Google' : c.label)],
-                      value: s,
-                      onChanged: (c) => setState(() {
-                        _service = c;
-                        _problem = null;
-                        _query = '';
-                      }),
-                    ),
-                    const SizedBox(height: Gap.s),
+                    const SizedBox(height: Gap.m),
                     Text(_price[s]!, style: faint),
                     const SizedBox(height: Gap.l),
                     SectionTitle('Your ${s.label} key'),
@@ -253,61 +208,19 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
                       const SizedBox(height: Gap.xl),
                       Row(
                         children: [
-                          const Expanded(child: SectionTitle('Voices')),
+                          Expanded(child: Text('$voices voices, in Find a voice', style: Skin.label(context, size: 15))),
                           if (s != CloudService.openai)
-                            TextButton.icon(
+                            TextButton(
                               onPressed: _busy ? null : () => unawaited(_refreshVoices()),
-                              icon: const Icon(Icons.refresh_rounded, size: 18),
-                              label: const Text('Refresh'),
+                              child: const Text('Refresh'),
                             ),
                         ],
                       ),
-                      if (s != CloudService.openai) ...[
-                        SwitchRow(
-                          title: 'Every language',
-                          subtitle: _allLanguages
-                              ? 'All ${all.length} voices'
-                              : '${all.where(_speaks).length} that speak this book\'s language',
-                          value: _allLanguages,
-                          padding: EdgeInsets.zero,
-                          onChanged: (v) => setState(() => _allLanguages = v),
-                        ),
-                        const SizedBox(height: Gap.s),
-                      ],
-                      if (ours.length > 8) ...[
-                        SearchField(hint: 'Find a voice', onChanged: (v) => setState(() => _query = v)),
-                        const SizedBox(height: Gap.m),
-                      ],
                       if (s == CloudService.openai)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: Gap.s),
-                          child: Text(
-                              'OpenAI\'s voices read every language; they sound most at home in English. '
-                              'The words are lit as measured from the speech, a little less exactly than with other voices.',
-                              style: faint),
-                        ),
-                      if (voices.isEmpty) Text('No voices here.', style: faint),
-                      for (final v in voices) _voiceRow(context, v),
-                    ],
-                    if (_kept != null && _kept!.sentences > 0) ...[
-                      const SizedBox(height: Gap.xl),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Kept on the phone: ${_kept!.sentences} sentences · ${(_kept!.bytes / 1048576).round()} MB',
-                              style: Skin.meta(context),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              await OnlineSpeech.instance.clear();
-                              await _loadKept();
-                            },
-                            child: const Text('Clear'),
-                          ),
-                        ],
-                      ),
+                        Text(
+                            'They read every language, and sound most at home in English. The words are lit as '
+                            'measured from the speech, a little less exactly than with other voices.',
+                            style: faint),
                     ],
                   ],
                 ),
@@ -347,50 +260,5 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
             style: faint),
       ],
     ];
-  }
-
-  Widget _voiceRow(BuildContext context, CloudVoice v) {
-    final chosen = v.voiceName == widget.selected;
-    final choose = widget.onChoose;
-    final detail = [
-      if (v.language.isNotEmpty) v.language,
-      if (v.note.isNotEmpty) v.note,
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Gap.s),
-      child: Material(
-        color: chosen ? Skin.accentOf(context).withValues(alpha: 0.14) : Skin.capsuleOn(context),
-        shape: Skin.cardShape(context, Radii.row),
-        child: InkWell(
-          customBorder: Skin.cardShape(context, Radii.row),
-          onTap: choose == null
-              ? null
-              : () {
-                  choose(v.voiceName);
-                  Navigator.of(context).maybePop();
-                },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-            child: Row(
-              children: [
-                Icon(chosen ? Icons.check_circle_rounded : Icons.graphic_eq_rounded,
-                    size: 20, color: chosen ? Skin.accentInkOf(context) : Skin.inkSoftOn(context)),
-                const SizedBox(width: Gap.m),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(v.name, style: Skin.label(context, size: 15, color: Skin.inkOn(context))),
-                      if (detail.isNotEmpty)
-                        Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis, style: Skin.meta(context, size: 10.5)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

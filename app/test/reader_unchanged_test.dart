@@ -267,6 +267,8 @@ void main() {
   Future<void> sleepChoice(WidgetTester tester, String label) async {
     await tester.tap(find.byTooltip('Voice'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Speed, sleep timer and style'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text(label).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text(label).first);
@@ -703,7 +705,7 @@ void main() {
           tester.widget<IconButton>(find.ancestor(of: find.byTooltip(tip), matching: find.byType(IconButton))).onPressed;
       expect(line(), barLine(layout, 0));
       expect(find.text('1×'), findsOneWidget);
-      expect(find.text('EN · UK'), findsOneWidget);
+      expect(find.text('Voice 1'), findsOneWidget);
       expect(button('Previous chapter'), isNull);
       expect(button('Previous sentence'), isNull);
 
@@ -753,6 +755,8 @@ void main() {
       final layout = numbered();
       await open(tester, layout);
       await tester.tap(find.byTooltip('Voice'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Speed, sleep timer and style'));
       await tester.pumpAndSettle();
       final sheet = find.descendant(of: find.byKey(const Key('reader-settings')), matching: find.byType(Scrollable)).first;
       final rules = find.byIcon(Icons.rule_rounded);

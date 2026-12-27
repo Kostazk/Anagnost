@@ -28,6 +28,7 @@ import 'instapaper.dart';
 import 'instapaper_screen.dart';
 import 'library_groups.dart';
 import 'library_store.dart';
+import 'listen_sheet.dart' show followUsualVoice;
 import 'listening_session.dart';
 import 'novel_link.dart';
 import 'novel_screen.dart';
@@ -406,6 +407,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       // Only if a change showed the shelves before this: then the pager
       // was made on the first shelf.
       if (_pager?.positions.length == 1) _pager!.jumpToPage(_page);
+      unawaited(_followUsualVoice(idx));
       final pending = await _svc.pendingOpen();
       if (pending.isNotEmpty && _handled.add(pending.first.path)) {
         await _importAll(pending, openAfter: true);
@@ -426,6 +428,17 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       );
       _snack('Could not open the library: $e');
     }
+  }
+
+  /// Articles once kept the voice each was started in: those that did follow
+  /// the usual voice of their language now, as every article does.
+  Future<void> _followUsualVoice(LibraryIndex idx) async {
+    await VoiceCatalog.instance.ensureLoaded();
+    if (!mounted) return;
+    followUsualVoice(_prefs, {
+      for (final e in idx.entries)
+        if (_isArticle(e)) e.id: e.language ?? 'en',
+    });
   }
 
   Timer? _tending;
