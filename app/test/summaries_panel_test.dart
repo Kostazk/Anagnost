@@ -215,10 +215,14 @@ void main() {
 
   testWidgets('in the menu: each with how far it is, a way out, and then what to do of short ones', (tester) async {
     Future<void> settle([bool Function()? ready]) async {
+      // Ready for a while, not just come: what opens takes a moment to, and a
+      // tap on it before that is lost.
+      var been = 0;
       for (var i = 0; i < 300; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 50));
-        if (i > 8 && (ready == null || ready())) return;
+        been = ready == null || ready() ? been + 1 : 0;
+        if (been > 8) return;
       }
       fail('never came');
     }
