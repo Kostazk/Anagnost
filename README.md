@@ -105,7 +105,7 @@ when you ask. To be translated, an article is sent to DeepL.
 - **To read, Started, Finished**, with short things, essays, papers and videos told apart.
 - **An anthology** of what you want to have by you, and your tags as topics.
 - **Quotes** and notes, as a file for each article in a folder you choose, for Obsidian, Logseq or
-  anything that reads text.
+  anything that reads text. The whole text of an article can be copied from its menu.
 - **Backups** by themselves to a folder, or to your own server over WebDAV.
 
 ## What it does not do

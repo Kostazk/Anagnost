@@ -23,6 +23,7 @@ import 'cast.dart';
 import 'cast_sheet.dart';
 import 'comic_reader.dart' show openComic;
 import 'chapter_finder.dart';
+import 'copy_text.dart';
 import 'export_audio_sheet.dart';
 import 'found_via.dart';
 import 'fast_scroller.dart';
@@ -714,6 +715,8 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                     await translateArticle(context, _store, _entry, 'el');
                   case 'passage':
                     await _findPassage();
+                  case 'copy':
+                    if (_layout case final l?) await copyArticle(context, _entry, l.book);
                   case 'audio':
                     final l = _layout;
                     if (l == null) break;
@@ -802,6 +805,8 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                     child: Text(_entry.onlyWatched && _entry.video!.wordsAt != null ? 'Get its words' : 'Get it again from the site'),
                   ),
                 if (_layout?.isEmpty == false && !_comic) const PopupMenuItem(value: 'passage', child: Text('Find a passage')),
+                if (_article && _layout?.isEmpty == false && !_entry.onlyWatched)
+                  const PopupMenuItem(value: 'copy', child: Text('Copy the text')),
                 if (_layout?.isEmpty == false && !_entry.scan && !_comic)
                   const PopupMenuItem(value: 'audio', child: Text('Save as audio…')),
                 // Any PDF: the words inside one can be wrong (an old font, a
