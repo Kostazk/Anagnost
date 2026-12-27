@@ -398,11 +398,13 @@ class CloudVoices extends ChangeNotifier {
   }
 
   /// [text] as [voiceName] says it, asked for now and kept for when it is
-  /// read; nothing, when it is kept already.
+  /// read; nothing, when it is kept already. Throws where it cannot be kept.
   Future<void> fetch({required String voiceName, required String text, String? of}) async {
     final v = _voice(voiceName);
     final name = _nameOf(v, text);
-    if (!OnlineSpeech.instance.has(name, of: of)) await _made(v, text, name, of: of, soon: false);
+    if (OnlineSpeech.instance.has(name, of: of)) return;
+    if (!_rawOnly.contains(v.service)) await _made(v, text, name, of: of, soon: false);
+    if (_rawOnly.contains(v.service)) throw CloudError(cannotKeep(v.service.label), passing: false);
   }
 
   /// The sentences being asked for now: one wanted again meanwhile (read

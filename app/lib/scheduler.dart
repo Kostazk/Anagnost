@@ -1525,7 +1525,8 @@ class PlaybackScheduler {
   }
 
   /// Whether [voice] says the first sentence from here that it has not said
-  /// yet (kept, so it is not asked for in vain).
+  /// yet (kept, so it is not asked for in vain). Or says why it will not, for
+  /// good: that is for the reading to find out, and to tell.
   Future<bool> _answers(String voice) async {
     // The one being made is the other voice's.
     final from = _room == null ? _next + 1 : _next;
@@ -1537,6 +1538,8 @@ class PlaybackScheduler {
           return true;
         }
       }
+    } on PaidVoiceError catch (e) {
+      return !e.passing;
     } on Object {
       // Not yet.
     }
