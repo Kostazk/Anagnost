@@ -278,11 +278,14 @@ class ReaderTopBar extends StatelessWidget {
         position: PopupMenuPosition.under,
         onSelected: (act) => act(),
         itemBuilder: (_) => [
-          if (onContents case final open?) PopupMenuItem(value: open, child: const Text('Contents')),
-          PopupMenuItem(value: onSearch, child: const Text('Search')),
-          PopupMenuItem(value: onBookmark, child: Text(bookmarked.value ? 'Remove bookmark' : 'Bookmark this page')),
-          PopupMenuItem(value: onBookmarks, child: const Text('Bookmarks')),
-          if (onOriginal case final open?) PopupMenuItem(value: open, child: const Text('Open the original')),
+          if (onContents case final open?) menuLine(open, Icons.toc_rounded, 'Contents'),
+          menuLine(onSearch, Icons.search_rounded, 'Search'),
+          if (bookmarked.value)
+            menuLine(onBookmark, Icons.bookmark_rounded, 'Remove bookmark')
+          else
+            menuLine(onBookmark, Icons.bookmark_border_rounded, 'Bookmark this page'),
+          menuLine(onBookmarks, Icons.bookmarks_outlined, 'Bookmarks'),
+          if (onOriginal case final open?) menuLine(open, Icons.open_in_new_rounded, 'Open the original'),
         ],
         child: const IgnorePointer(child: RoundButton(frosted: true, icon: Icons.more_vert_rounded)),
       );

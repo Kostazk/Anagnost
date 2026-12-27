@@ -566,6 +566,22 @@ class SettingRow extends StatelessWidget {
 Widget _tagged(String kind, String name, VoidCallback? onTap, Widget child) =>
     onTap == null ? child : tapTagged(kind, name, child);
 
+/// A line of a page's three-dots menu: an icon to find it by, and what it
+/// does. Such a menu can be some twenty lines long; the icons are those the
+/// same things have elsewhere in the app.
+PopupMenuItem<T> menuLine<T>(T value, IconData icon, String label) => PopupMenuItem<T>(
+      value: value,
+      child: Builder(
+        builder: (context) => Row(
+          children: [
+            Icon(icon, size: 20, color: Skin.inkSoftOn(context)),
+            const SizedBox(width: Gap.m),
+            Flexible(child: Text(label)),
+          ],
+        ),
+      ),
+    );
+
 /// A setting that is on or off.
 class SwitchRow extends StatelessWidget {
   const SwitchRow({
