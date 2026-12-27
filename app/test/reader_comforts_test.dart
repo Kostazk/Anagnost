@@ -199,6 +199,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('look-held')), findsOneWidget);
       expect(find.text('Margins: Wide'), findsOneWidget);
+      // Over the player, not on it, its handle and its speed above the button.
+      expect(
+        tester.getRect(find.byKey(const Key('look-held'))).bottom,
+        lessThan(tester.getRect(find.byTooltip('Play').first).top - 60),
+      );
       expect(tester.widget<AnimatedOpacity>(faded).opacity, 0);
       expect(ListeningPrefs.memory.margin, 34);
       await finger.up();

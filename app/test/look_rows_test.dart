@@ -15,7 +15,7 @@ void main() {
   Finder choice(String label) =>
       find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label, description: label);
 
-  Future<List<String?>> open(WidgetTester tester, ListeningPrefs prefs, {double width = 360}) async {
+  Future<List<String?>> open(WidgetTester tester, ListeningPrefs prefs, {double width = 360, String language = 'en'}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 800);
     addTearDown(tester.view.reset);
@@ -25,6 +25,7 @@ void main() {
         body: StatefulBuilder(
           builder: (context, set) => LookRows(
             prefs: prefs,
+            language: language,
             onChanged: () => set(() {}),
             onHeld: (h) => set(() => held.add(h)),
           ),
@@ -103,13 +104,46 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: LookScope(prefs: prefs, onChanged: () {})),
     ));
-    expect(find.text('For all but Greek'), findsOneWidget);
+    expect(find.text('For all languages except Greek'), findsOneWidget);
     await tester.tap(find.text('Restore defaults'));
     await tester.pumpAndSettle();
     expect((prefs.textSize, prefs.justify, prefs.greek.textSize), (19, false, 23));
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect((prefs.textSize, prefs.justify), (25, true));
+    await close(tester);
+  });
+
+  testWidgets('it says whose settings they are only where there are others', (tester) async {
+    Future<void> scope(ListeningPrefs prefs, String language) => tester.pumpWidget(MaterialApp(
+          home: Scaffold(body: LookScope(prefs: prefs, language: language, onChanged: () {})),
+        ));
+    await scope(ListeningPrefs.memory, 'en');
+    expect(find.textContaining('For '), findsNothing, reason: 'one screen, and no Greek');
+    await scope(ListeningPrefs(voiceByLanguage: {'el': 'a Greek voice'}), 'en');
+    expect(find.text('For all languages except Greek'), findsOneWidget);
+    final two = ListeningPrefs()
+      ..useScreen(ScreenKind.large)
+      ..useScreen(ScreenKind.small);
+    await scope(two, 'en');
+    expect(find.text('For this screen'), findsOneWidget);
+    two.greek.textSize = 24;
+    await scope(two, 'fr');
+    expect(find.text('For this screen, except Greek'), findsOneWidget);
+    await scope(two, 'el');
+    expect(find.text('For Greek, on this screen'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('Greek is not offered the same letters twice', (tester) async {
+    await open(tester, ListeningPrefs.memory, language: 'el');
+    // Literata stands in for Newsreader, which has no Greek.
+    expect(choice('Font: Literata'), findsOneWidget);
+    expect(choice('Font: Newsreader'), findsNothing);
+    await close(tester);
+    await open(tester, ListeningPrefs.memory);
+    expect(choice('Font: Literata'), findsOneWidget);
+    expect(choice('Font: Newsreader'), findsOneWidget);
     await close(tester);
   });
 

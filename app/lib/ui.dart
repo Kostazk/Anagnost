@@ -279,7 +279,7 @@ class _ChoiceRowState<T> extends State<ChoiceRow<T>> {
       constraints: BoxConstraints(minWidth: c.maxWidth),
       // A row that scrolls has its ground on the window round it (below).
       // Glass: the track is clear glass round it (below), not a fill.
-      decoration: !fits || glass ? null : BoxDecoration(color: Skin.raisedOn(context), borderRadius: pill),
+      decoration: !fits || glass ? null : BoxDecoration(color: Skin.trackOn(context), borderRadius: pill),
       child: Stack(
         children: [
           if (options.isNotEmpty)
@@ -323,7 +323,7 @@ class _ChoiceRowState<T> extends State<ChoiceRow<T>> {
       child: _onGlassOr(
         glass,
         (child) => Skin.glass(context, fill: Skin.capsuleOn(context), radius: pill, child: child),
-        (child) => DecoratedBox(decoration: BoxDecoration(color: Skin.raisedOn(context)), child: child),
+        (child) => DecoratedBox(decoration: BoxDecoration(color: Skin.trackOn(context)), child: child),
         ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (rect) => const LinearGradient(

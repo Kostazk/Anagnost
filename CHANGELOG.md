@@ -33,7 +33,10 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   They now take the lower part of the screen and leave the rest as it is, undimmed. Text size, line
   spacing, margins, font and weight come first, each on one line with its choices as small signs.
   Hold a choice and the settings step aside to show the whole page with it; let go and it is as
-  before. Hold the size's buttons and it goes on step by step.
+  before. Hold the size's buttons and it goes on step by step. The page's colours come next, where
+  they were under the layout and its settings.
+- **Choices stand on a track by day too.** In the light themes the ground a few choices share could
+  not be seen, so they seemed to float.
 - **Greek is set at the size English is.** The default font has no Greek letters, and the one that
   stands in for it is larger. It is now set a little smaller, with the lines as far apart as before.
 - **Greek has page settings of its own.** Size, font, spacing, margins and the like, set with a Greek

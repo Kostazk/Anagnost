@@ -394,6 +394,13 @@ class Skin {
   static Color raisedFor(Brightness b) => raised;
   static final raised = Colors.white.withValues(alpha: 0.07);
 
+  /// The track a few choices stand in, so that they are seen to belong
+  /// together. By night it is lit a little, as what is [raised] is. That is
+  /// not seen on light paper: by day it is a shade darker than what it is on.
+  static Color trackOn(BuildContext c) => trackFor(paletteOf(c), Theme.of(c).brightness);
+  static Color trackFor(Palette p, Brightness b) =>
+      b == Brightness.dark ? raised : p.inkFor(b).withValues(alpha: 0.05);
+
   /// The discs for the prev/next pair: by day in the theme's own tint.
   static Color disc(BuildContext c) =>
       isDark(c) ? const Color(0x2EF2EADA) : Color.lerp(paletteOf(c).daySheet, paletteOf(c).day[1], 0.45)!;

@@ -7,6 +7,7 @@ import 'own_fonts.dart';
 import 'prefs.dart';
 import 'premium.dart';
 import 'theme.dart';
+import 'ui.dart';
 
 /// What is set by eye, over the page it changes: size, line spacing,
 /// margins, font and weight, each on a line of its own with its few choices
@@ -144,12 +145,22 @@ class _LookRowsState extends State<LookRows> {
               child: Text(name, style: Skin.ui(size: 14.5, weight: FontWeight.w500, color: Skin.inkOn(context))),
             ),
             const SizedBox(width: Gap.s),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: Skin.raisedOn(context),
-                borderRadius: BorderRadius.circular(Radii.pill),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: choices),
+            Stack(
+              children: [
+                // Drawn as the app's other choices are (ChoiceRow): 38 tall,
+                // the chosen one 32 in it, and more than either to touch.
+                Positioned.fill(
+                  top: 3,
+                  bottom: 3,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Skin.trackOn(context),
+                      borderRadius: BorderRadius.circular(Radii.pill),
+                    ),
+                  ),
+                ),
+                Row(mainAxisSize: MainAxisSize.min, children: choices),
+              ],
             ),
           ],
         ),
@@ -186,7 +197,7 @@ class _LookRowsState extends State<LookRows> {
           baseline: 17.5,
           baselineType: TextBaseline.alphabetic,
           child: Text(
-            'Aa',
+            isGreekLanguage(widget.language) ? 'Αα' : 'Aa',
             // A sign, not text to read: it keeps its size with large text.
             textScaler: TextScaler.noScaling,
             style: Skin.page(
@@ -200,6 +211,19 @@ class _LookRowsState extends State<LookRows> {
           ),
         ),
       );
+
+  /// Whether [f] is one of the fonts to choose from. Newsreader has no Greek
+  /// and Literata stands in for it there, at the size that matches the rest
+  /// (Skin.page): offered beside it, Literata was the same letters twice.
+  bool _offered(BookFont f) => switch (f) {
+        BookFont.own => _prefs.ownFont != null,
+        BookFont.literata => !isGreekLanguage(widget.language) || _type.bookFont == f,
+        _ => true,
+      };
+
+  /// The name of the letters [f] is read in.
+  String _nameOf(BookFont f) =>
+      f == BookFont.newsreader && isGreekLanguage(widget.language) ? BookFont.literata.label : f.label;
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +298,7 @@ class _LookRowsState extends State<LookRows> {
           'Font',
           [
             for (final f in BookFont.values)
-              if (f != BookFont.own || _prefs.ownFont != null) (f, f.label),
+              if (_offered(f)) (f, _nameOf(f)),
           ],
           value: type.bookFont,
           set: (f) => type.bookFont = f,
@@ -349,37 +373,51 @@ class _LookScopeState extends State<LookScope> {
       (final was, final screen) when plain && screen == prefs.screen => was,
       _ => null,
     };
-    final screen = prefs.looks.isEmpty
-        ? ''
-        : prefs.screen == ScreenKind.small
-            ? ' on the cover screen'
-            : ' on the inside screen';
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            isGreekLanguage(widget.language) ? 'For Greek$screen' : 'For all but Greek$screen',
-            style: Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkFaintOn(context)),
-          ),
-        ),
-        if (before != null)
-          TextButton(
-            onPressed: () {
-              _before = null;
-              _set(before);
-            },
-            child: const Text('Undo'),
-          )
-        else if (!plain)
-          TextButton(
-            onPressed: () {
-              _before = (OwnType.of(type), prefs.screen);
-              _set(prefs.defaultType);
-            },
-            child: const Text('Restore defaults'),
-          ),
-      ],
+    final greek = isGreekLanguage(widget.language);
+    final here = prefs.looks.isNotEmpty;
+    // Greek is named to whoever reads it, and to nobody else.
+    final what = greek
+        ? 'For Greek${here ? ', on this screen' : ''}'
+        : [
+            if (here) 'For this screen' else if (prefs.readsGreek) 'For all languages',
+            if (prefs.readsGreek) 'except Greek',
+          ].join(here ? ', ' : ' ');
+    if (what.isEmpty && plain && before == null) return growIn(context, null);
+    // In line with the rows over it, at both its ends.
+    final button = TextButton.styleFrom(padding: EdgeInsets.zero);
+    // As tall with the button as without, so nothing under it moves as the
+    // first thing is changed. With large text the button takes its own line.
+    final line = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48, minWidth: double.infinity),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runAlignment: WrapAlignment.center,
+        spacing: Gap.m,
+        children: [
+          Text(what, style: Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkFaintOn(context))),
+          if (before != null)
+            TextButton(
+              style: button,
+              onPressed: () {
+                _before = null;
+                _set(before);
+              },
+              child: const Text('Undo'),
+            )
+          else if (!plain)
+            TextButton(
+              style: button,
+              onPressed: () {
+                _before = (OwnType.of(type), prefs.screen);
+                _set(prefs.defaultType);
+              },
+              child: const Text('Restore defaults'),
+            ),
+        ],
+      ),
     );
+    return growIn(context, line);
   }
 }
 
@@ -435,8 +473,8 @@ class _Choice extends StatelessWidget {
             child: AnimatedContainer(
               duration: Motion.of(context, Motion.quick),
               curve: Motion.out,
-              width: 40,
-              height: 36,
+              width: 38,
+              height: 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: on ? Skin.accentFillOf(context) : Colors.transparent,
