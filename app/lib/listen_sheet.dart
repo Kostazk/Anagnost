@@ -1619,7 +1619,7 @@ class ReadingControls extends StatelessWidget {
           const SizedBox(height: Gap.s),
           SwitchRow(
             title: 'Keep screen on',
-            subtitle: 'While a book is open',
+            subtitle: 'While an article or a book is open',
             value: prefs.keepScreenOn,
             padding: EdgeInsets.zero,
             onChanged: (v) => _apply(() => prefs.keepScreenOn = v),

@@ -11,6 +11,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   email. It comes under its title, who wrote it, where it is from and its address, with its headings,
   lists and tables, and without its pictures. A translation is copied when that is what you are
   reading. One too long for the clipboard is offered to your other apps as a text file.
+- **Keep screen on stays on.** Opening another article from the one you were in, or closing Anagnost and
+  coming back to the same page, let the screen go dark as usual, though the switch was on. Full screen
+  and turning pages with the volume keys could be lost the same way.
 
 ## 1.2.0 (2026-12-27)
 
