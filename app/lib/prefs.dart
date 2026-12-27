@@ -6,12 +6,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:tomevoice_audio/tomevoice_audio.dart';
+import 'package:tomevoice_document/tomevoice_document.dart' show articleChapterWords;
 
 import 'backup_server.dart';
 import 'folders.dart';
 import 'pdf_look.dart';
 import 'safe_file.dart';
 import 'speakers.dart' show BookCast;
+import 'summary_tally.dart';
 import 'theme.dart';
 
 enum ArticleImages {
@@ -115,6 +117,7 @@ class ListeningPrefs {
     this.offerCopiedLinks = true,
     this.copiedLinkSeen = 0,
     this.articleSummaries = true,
+    this.summariesFrom = articleChapterWords,
     this.screen,
     Map<ScreenKind, Map<String, Object?>>? looks,
     this.checkStartedOnly = false,
@@ -608,6 +611,10 @@ class ListeningPrefs {
   /// writes them is on the phone.
   bool articleSummaries;
 
+  /// How many words an article is to have for that summary (see
+  /// summarySteps); shorter, it gets its tags alone.
+  int summariesFrom;
+
   /// Only the web novels already begun are checked for new chapters.
   bool checkStartedOnly;
 
@@ -907,6 +914,7 @@ class ListeningPrefs {
         if (!offerCopiedLinks) 'offerCopiedLinks': false,
         if (copiedLinkSeen > 0) 'copiedLinkSeen': copiedLinkSeen,
         if (!articleSummaries) 'articleSummaries': false,
+        if (summariesFrom != articleChapterWords) 'summariesFrom': summariesFrom,
         if (screen != null) 'screen': screen!.name,
         if (looks.isNotEmpty) 'looks': {for (final e in looks.entries) e.key.name: e.value},
         if (checkStartedOnly) 'checkStartedOnly': true,
@@ -1099,6 +1107,7 @@ class ListeningPrefs {
         offerCopiedLinks: json['offerCopiedLinks'] != false,
         copiedLinkSeen: json['copiedLinkSeen'] is int ? json['copiedLinkSeen'] as int : 0,
         articleSummaries: json['articleSummaries'] != false,
+        summariesFrom: summarySteps.contains(json['summariesFrom']) ? json['summariesFrom'] as int : articleChapterWords,
         screen: ScreenKind.values.asNameMap()[json['screen']],
         looks: {
           for (final e in (json['looks'] is Map ? json['looks'] as Map : const {}).entries)

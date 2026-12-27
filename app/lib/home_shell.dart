@@ -24,6 +24,7 @@ import 'auto_download.dart';
 import 'background_check.dart';
 import 'backup.dart';
 import 'backup_flow.dart';
+import 'book_screen.dart';
 import 'book_tint.dart';
 import 'brand.dart';
 import 'browse_screen.dart';
@@ -56,6 +57,7 @@ import 'scheduler.dart' show PlaybackScheduler;
 import 'secrets.dart';
 import 'stats.dart';
 import 'stats_screen.dart';
+import 'summaries_panel.dart';
 import 'settings_screen.dart';
 import 'sources/bridge.dart';
 import 'sync.dart';
@@ -939,6 +941,14 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
                   ],
                 ),
               ),
+              // What the phone is summarising, while it is.
+              if (_store case final store?)
+                SummariesPanel(
+                  store: store,
+                  heading: _heading(context, 'Summaries', first: true),
+                  foot: _rule(context),
+                  onOpen: (e) => _openArticle(store, e),
+                ),
               // Grouped by what each is for, a quiet heading over each group.
               _heading(context, 'Your books', first: true),
               _item(context, Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library',
@@ -1056,26 +1066,43 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!first) ...[
-              // Glass where controls are glass: its hairline and bead.
-              if (Skin.sceneOf(context) case final scene?)
-                SceneDivider(scene)
-              // Glass buttons on a plain theme: the glass hairline and bead
-              // in the plain rule's one line of room, so every row stays
-              // where it is without glass.
-              else if (Skin.glassOn(context))
-                SizedBox(
-                  height: 1,
-                  child: OverflowBox(maxHeight: 12, child: SceneDivider(Skin.glassLookOf(context))),
-                )
-              else
-                Divider(height: 1, color: Skin.inkOn(context).withValues(alpha: 0.12)),
-              const SizedBox(height: Gap.m),
-            ],
+            if (!first) ...[_rule(context), const SizedBox(height: Gap.m)],
             Eyebrow(label),
           ],
         ),
       );
+
+  /// The rule between two groups.
+  Widget _rule(BuildContext context) {
+    // Glass where controls are glass: its hairline and bead.
+    if (Skin.sceneOf(context) case final scene?) return SceneDivider(scene);
+    // Glass buttons on a plain theme: the glass hairline and bead in the
+    // plain rule's one line of room, so every row stays where it is without
+    // glass.
+    if (Skin.glassOn(context)) {
+      return SizedBox(
+        height: 1,
+        child: OverflowBox(maxHeight: 12, child: SceneDivider(Skin.glassLookOf(context))),
+      );
+    }
+    return Divider(height: 1, color: Skin.inkOn(context).withValues(alpha: 0.12));
+  }
+
+  /// An article's page, from the drawer: over what is on screen, which Back
+  /// comes back to.
+  Future<void> _openArticle(LibraryStore store, LibraryEntry entry) async {
+    final nav = Navigator.of(context);
+    nav.pop(); // The drawer.
+    await store.attached;
+    if (!mounted) return;
+    await nav.push(MaterialPageRoute<void>(
+      builder: (_) => BookTint(
+        bookId: entry.id,
+        cover: entry.shownCover,
+        child: BookScreen(store: store, entry: entry),
+      ),
+    ));
+  }
 
   Widget _item(BuildContext context, IconData icon, IconData selectedIcon, String label,
       {bool selected = false, required VoidCallback onTap}) {

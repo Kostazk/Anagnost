@@ -121,6 +121,11 @@ the same reading as the summary. The names are not read aloud, as the author did
 The work goes on with the screen off, gives way while the voice needs the processor, and picks up at the
 part it had reached if the phone stops it.
 
+The side menu lists the articles being summarised, with how far the present one is, and any of them can
+be cancelled there; it still gets its tags. What was cancelled is remembered, as an article's length and
+nothing else. When most of the shorter ones are, the menu asks whether to summarise only longer ones by
+themselves. It changes nothing without an answer, and the length can also be set in Settings.
+
 ## Translation
 
 [DeepL](https://developers.deepl.com/docs) puts an article, or the words of a video, into English or Greek,

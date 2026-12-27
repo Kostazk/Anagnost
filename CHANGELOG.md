@@ -10,6 +10,12 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **An article opens at its top.** One with a picture over its text opened a screen down, at its
   first sentence, with the title and the picture out of sight above. So did a chapter with one. One
   you have begun still opens where you were.
+- **What is being summarised.** While your phone summarises articles, the menu at the side lists
+  them: the one it is at, with how far that is, and those that wait. A tap opens an article's page,
+  and the cross cancels its summary, which can be asked for again there. It still gets its tags. If
+  most of the shorter ones are cancelled, the menu asks whether to summarise only longer ones, and
+  nothing changes unless you say so. How short an article may be is in Settings too, under Tag and
+  summarise articles.
 
 ## 1.1.0 (2026-12-27)
 

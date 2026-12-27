@@ -17,6 +17,7 @@ import 'organise.dart' show distinctTags, tagKey;
 import 'prefs.dart';
 import 'relayout.dart' show takeArticleParts;
 import 'safe_file.dart';
+import 'summary_tally.dart';
 import 'title_names.dart';
 import 'voices.dart' show languageName;
 
@@ -252,6 +253,10 @@ List<String> articleTags(Object? picked, List<String> labels, String title) {
 /// Words an article needs before a summary of it is worth having: as many
 /// as before it has chapters.
 const articleSummaryWords = articleChapterWords;
+
+/// Words an article needs before it gets one by itself: that, or as many as
+/// its reader has said (see [summarySteps]).
+int get summariesFrom => ListeningPrefs.loaded?.summariesFrom ?? articleSummaryWords;
 
 /// A limited list chosen before inference. Match whole terms to avoid
 /// incidental substrings; title matches and specific phrases carry weight.
@@ -693,13 +698,99 @@ class ArticleMetadataJobs extends ChangeNotifier {
     for (final e in entries) {
       if (_work.containsKey(e.id)) continue;
       if (_waiting.containsKey(e.id)) {
-        final whole = _byHand.contains(e.id) || e.wordCount >= articleSummaryWords;
+        final whole = _byHand.contains(e.id) || e.wordCount >= summariesFrom;
         _work[e.id] = articleWork(e.wordCount, summary: whole || store.wantsTitle(e));
       }
     }
   }
 
   bool isWaiting(String id) => id != activeId && _waiting.containsKey(id);
+
+  /// The article being worked on and those that wait for it, in their turn.
+  /// One that is stopping is no longer among them.
+  List<String> get line => [
+        for (final id in _waiting.keys)
+          if (id == activeId) id,
+        for (final id in _waiting.keys)
+          if (id != activeId) id,
+      ];
+
+  /// Whether [e], in that [line], is to have a summary, which takes minutes,
+  /// and not its tags alone.
+  bool writesFor(LibraryEntry e) =>
+      (_stand != null || LocalArticleModel.summaries.ready) &&
+      (_byHand.contains(e.id) || e.wordCount >= summariesFrom || (e.id == activeId && _long));
+
+  /// The one being worked on is long enough, by what was so when it began.
+  bool _long = false;
+
+  /// Whether those that wait do so for their reader, who stopped them all
+  /// from the notification.
+  bool get paused => _stopped && activeId == null && _waiting.isNotEmpty;
+
+  /// What became of the last summaries that came by themselves.
+  final _fates = <SummaryFate>[];
+
+  /// A length to begin at instead, going by what was cancelled.
+  ({int from, int cancelled, int of})? get suggested =>
+      ListeningPrefs.loaded?.articleSummaries ?? true ? betterStart(_fates, summariesFrom) : null;
+
+  File _fatesFile(LibraryStore store) => File('${store.root.path}/article-summaries.json');
+
+  Future<void> _tally(LibraryStore store, SummaryFate? fate) async {
+    if (fate == null) {
+      _fates.clear();
+    } else {
+      _fates.add(fate);
+      if (_fates.length > summaryFates) _fates.removeAt(0);
+    }
+    try {
+      await writeSafely(
+        _fatesFile(store),
+        jsonEncode({'last': [for (final f in _fates) {'words': f.words, if (f.cancelled) 'cancelled': true}]}),
+      );
+    } on Object {
+      // Counted again from the next one.
+    }
+  }
+
+  /// The answer to [suggested]: summaries begin at [from] words, or, with
+  /// null, where they do now. Either way it is not asked again until as many
+  /// more have been cancelled.
+  Future<void> beginAt(LibraryStore store, int? from) async {
+    if (from != null) {
+      final prefs = await ListeningPrefs.load(store.root.path);
+      prefs
+        ..summariesFrom = from
+        ..save();
+      // Those that wait may have only their tags to come now.
+      _work.removeWhere((id, _) => id != activeId);
+      _weigh(store, (await store.index()).entries);
+    }
+    await _tally(store, null);
+    notifyListeners();
+  }
+
+  /// No summary of [id], its reader says: it stops, or is not waited for any
+  /// longer. One not begun still gets its tags, which take seconds. One that
+  /// came by itself is counted (see [suggested]).
+  Future<void> leaveOut(LibraryStore store, String id) async {
+    final byItself = _waiting.remove(id) != null && !_byHand.contains(id);
+    _byHand.remove(id);
+    if (activeId == id) {
+      cancel();
+      phase = 'Stopping…';
+    } else {
+      _work.remove(id);
+    }
+    notifyListeners();
+    await _keepQueue(store);
+    final entry = (await store.index(all: true)).entries.where((e) => e.id == id).firstOrNull;
+    if (entry == null) return;
+    if (_pumping && activeId != id && !((await read(store, id))?.tagged ?? false)) _untagged.add(id);
+    if (byItself && entry.wordCount >= summariesFrom) await _tally(store, (words: entry.wordCount, cancelled: true));
+    notifyListeners();
+  }
 
   File _queueFile(LibraryStore store) => File('${store.root.path}/article-queue.json');
 
@@ -717,6 +808,15 @@ class ArticleMetadataJobs extends ChangeNotifier {
       }
     } on Object {
       // None kept.
+    }
+    try {
+      final raw = jsonDecode(await _fatesFile(store).readAsString()) as Map;
+      _fates.insertAll(0, [
+        for (final f in (raw['last'] as List).cast<Map<Object?, Object?>>())
+          (words: (f['words'] as num).toInt(), cancelled: f['cancelled'] == true),
+      ]);
+    } on Object {
+      // None yet.
     }
   }
 
@@ -842,17 +942,21 @@ class ArticleMetadataJobs extends ChangeNotifier {
             await _leave(store, id);
             continue;
           }
+          // Left out while it was looked up (see [leaveOut]).
+          if (!_waiting.containsKey(id)) continue;
           _waiting[id] = begun + 1;
           await _keepQueue(store);
           _gone = null;
           try {
-            await _generate(store, entry, await store.loadLayout(id), byHand: byHand);
+            final layout = await store.loadLayout(id);
+            if (!_waiting.containsKey(id)) continue;
+            await _generate(store, entry, layout, byHand: byHand);
           } on Object {
             // Its text could not be read: nothing to summarise.
           }
-          if (_onHold) {
+          if (_onHold && _waiting.containsKey(id)) {
             // Begun, but not its own fault it did not end.
-            _waiting[id] = math.max(0, (_waiting[id] ?? 1) - 1);
+            _waiting[id] = math.max(0, _waiting[id]! - 1);
             await _keepQueue(store);
             break;
           }
@@ -1026,7 +1130,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       final choices = articleTagChoices(title, text, index.entries.expand((e) => e.tags));
       final summarises = await _has(LocalArticleModel.summaries);
       final pasted = store.wantsTitle(entry);
-      final long = byHand || entry.wordCount >= articleSummaryWords;
+      final long = byHand || entry.wordCount >= summariesFrom;
+      _long = long && !tagsOnly;
       final of = '${long ? 'long' : 'short'} ${sha256.convert(utf8.encode(text))}';
       final before = tagsOnly ? null : await _progress(store, entry.id, of);
       var tags = before?.tags;
@@ -1184,6 +1289,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           await takeArticleParts(store, entry.id);
         }
         await _forgetProgress(store, entry.id);
+        if (long && !byHand) await _tally(store, (words: entry.wordCount, cancelled: false));
       }
     } on LocalModelGone catch (e) {
       if (!_cancelled) _gone = e;
@@ -1291,7 +1397,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       await save(store, entry.id, ArticleDraft('', '', draft.tags, tagged: draft.tagged));
       if (draft.titled && entry.isRenamed && takesTitle(entry, draft)) await store.renameBook(entry.id, entry.ownTitle);
       // A short one had its summary because its reader asked.
-      if (draft.summary.isNotEmpty && entry.wordCount < articleSummaryWords) _byHand.add(entry.id);
+      if (draft.summary.isNotEmpty && entry.wordCount < summariesFrom) _byHand.add(entry.id);
       _waiting.putIfAbsent(entry.id, () => 0);
       again = true;
     }

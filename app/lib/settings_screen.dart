@@ -49,6 +49,8 @@ import 'sources/source_engine.dart';
 import 'secret_shelf.dart';
 import 'sources_screen.dart';
 import 'stats_screen.dart' show addWidget;
+import 'summaries_panel.dart' show summaryLength;
+import 'summary_tally.dart';
 import 'speech_service.dart';
 import 'sync.dart';
 import 'sync_screen.dart';
@@ -999,6 +1001,20 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                             padding: EdgeInsets.zero,
                             onChanged: (v) => _change(() => _prefs.articleSummaries = v),
                           ),
+                          if (_prefs.articleSummaries) ...[
+                            const SizedBox(height: Gap.l),
+                            const SectionTitle('Shortest article to summarise'),
+                            const SizedBox(height: Gap.m),
+                            ChoiceRow<int>(
+                              options: [for (final words in summarySteps) (words, summaryLength(words))],
+                              value: _prefs.summariesFrom,
+                              onChanged: (words) => _change(() => _prefs.summariesFrom = words),
+                            ),
+                            const SizedBox(height: Gap.s),
+                            Text('Shorter ones get their tags only. Any article can be summarised from its own menu.',
+                                style: Skin.label(context, size: 14)),
+                            const SizedBox(height: Gap.s),
+                          ],
                           _Link(
                             icon: Icons.memory_rounded,
                             title: 'Article models',
