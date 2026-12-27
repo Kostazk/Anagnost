@@ -46,6 +46,10 @@ double _speedFor(Article article) =>
 Future<ArticleAction> showArticlePreview(BuildContext context, Article? article, String? problem, Uri url) async {
   final short = article == null || article.suspicious;
   final video = article?.video;
+  // Only a count that says there is more: some sites count Latin letters
+  // alone, and make seven words of a page of Greek.
+  final said = article?.expectedWords;
+  final more = said != null && said > article!.words ? said : null;
   return await showDialog<ArticleAction>(
     context: context,
     builder: (context) => AlertDialog(
@@ -68,7 +72,7 @@ Future<ArticleAction> showArticlePreview(BuildContext context, Article? article,
             const SizedBox(height: 16),
             Text(
               problem ?? 'This may be only the start of the article'
-                  '${article?.expectedWords == null ? '' : ': the site says it has ${article!.expectedWords} words, and ${article.words} were found'}. '
+                  '${more == null ? '' : ': the site says it has $more words, and ${article!.words} were found'}. '
                   'Open the page here to look, and to sign in if it asks.',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),

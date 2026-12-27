@@ -67,4 +67,15 @@ void main() {
     await show(tester, article(200, expected: 3000));
     expect(find.textContaining('the site says it has 3000 words, and 200 were found.'), findsOneWidget);
   });
+
+  testWidgets('but not that there should be less, nor when a short one is all there', (tester) async {
+    await show(tester, article(123, expected: 7));
+    expect(find.textContaining('This may be only the start of the article. Open the page'), findsOneWidget);
+    expect(find.textContaining('the site says'), findsNothing);
+    Navigator.of(tester.element(find.text('The Garden'))).pop();
+    await tester.pumpAndSettle();
+    await show(tester, article(123, expected: 118));
+    expect(find.textContaining('to listen to.'), findsOneWidget);
+    expect(find.textContaining('only the start'), findsNothing);
+  });
 }
