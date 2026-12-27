@@ -463,6 +463,10 @@ void main() {
       await tester.tap(find.byTooltip('Book options'));
       await tester.pumpAndSettle();
       expect(find.text('Find a passage'), findsOneWidget);
+      // Behind a line of its own: the menu is long enough without.
+      expect(find.text('Change cover'), findsNothing);
+      await tester.tap(find.text('Edit details…'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Change cover'));
       await tester.pumpAndSettle();
       expect(find.text('Choose a different picture'), findsOneWidget);

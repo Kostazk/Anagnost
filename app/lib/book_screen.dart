@@ -701,7 +701,9 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
               popUpAnimationStyle: sheetMotion(context),
               tooltip: _article ? 'Article options' : 'Book options',
               position: PopupMenuPosition.under,
-              onSelected: (v) async {
+              onSelected: (line) async {
+                final v = line == 'edit' ? await _editDetails() : line;
+                if (v == null || !context.mounted) return;
                 switch (v) {
                   case 'original':
                     if (_address case final address?) await openOriginal(context, address);
@@ -841,15 +843,10 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                     menuLine('recording', Icons.mic_off_outlined, 'Remove the recording'),
                 ],
                 menuLine('rules', Icons.rule_rounded, 'Reading rules'),
-                menuLine('cover', Icons.image_outlined, 'Change cover'),
-                menuLine('rename', Icons.edit_outlined, 'Rename…'),
+                menuLine('edit', Icons.edit_outlined, 'Edit details…'),
                 // A file's book only: a web novel's chapters are the site's.
                 if (!_entry.isWeb && !_comic && !_article && _entry.sourcePath.isNotEmpty)
                   menuLine('replace', Icons.upload_file_outlined, 'Replace the file…'),
-                if ((ListeningPrefs.loaded ?? ListeningPrefs.memory).byProgress && groupable(_entry))
-                  menuLine('group', Icons.splitscreen_rounded, 'Change its group…'),
-                menuLine('move', Icons.drive_file_move_outline, 'Move to…'),
-                menuLine('organise', Icons.sell_outlined, 'Tags and series…'),
                 if (_entry.finished || _entry.anthology)
                   menuLine(
                     'anthology',
@@ -864,6 +861,37 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
               child: const IgnorePointer(child: RoundButton(icon: Icons.more_vert_rounded)),
             ),
           ],
+        ),
+      );
+
+  /// What the page's menu keeps behind its Edit details: how the book looks,
+  /// what it is called and where it stands. Gives the one chosen, by the name
+  /// it has among the menu's own.
+  Future<String?> _editDetails() => showModalBottomSheet<String>(
+        context: context,
+        sheetAnimationStyle: sheetMotion(context),
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SheetHeader('Edit details'),
+                for (final (act, icon, label) in [
+                  ('rename', Icons.edit_outlined, 'Rename…'),
+                  ('cover', Icons.image_outlined, 'Change cover'),
+                  ('organise', Icons.sell_outlined, 'Tags and series…'),
+                  if ((ListeningPrefs.loaded ?? ListeningPrefs.memory).byProgress && groupable(_entry))
+                    ('group', Icons.splitscreen_rounded, 'Change its group…'),
+                  ('move', Icons.drive_file_move_outline, 'Move to…'),
+                ])
+                  SheetAction(icon: icon, label: label, onTap: () => Navigator.pop(ctx, act)),
+                const SizedBox(height: Gap.s),
+              ],
+            ),
+          ),
         ),
       );
 

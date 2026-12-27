@@ -246,6 +246,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Book options'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit details…'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Rename…'));
     await tester.pumpAndSettle();
     final field = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
@@ -285,6 +287,8 @@ void main() {
     expect(await readerTitle(), 'Tide tables', reason: 'the reader goes by the name, not the one the page opened with');
 
     await tester.tap(find.byTooltip('Book options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit details…'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename…'));
     await tester.pumpAndSettle();
