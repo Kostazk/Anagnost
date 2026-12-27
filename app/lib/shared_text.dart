@@ -312,8 +312,8 @@ Future<SharedOutcome> _readText(
     final file = made.changed || (fetch && made.images.isNotEmpty)
         ? await packPage(html: made.html, images: made.images, title: title, identifier: '${source ?? id}',
             language: made.language, download: fetch)
-        : (extension: 'html', bytes: Uint8List.fromList(utf8.encode(page)));
-    pictured = file.extension == 'epub';
+        : (extension: 'html', bytes: Uint8List.fromList(utf8.encode(page)), pictured: false);
+    pictured = file.pictured;
     entry = await store.importMade(id: id, name: '$title.${file.extension}', bytes: file.bytes, details: details);
   } else {
     entry = await store.importMade(
@@ -703,7 +703,7 @@ Future<SharedOutcome> _readLink(
       description: '${accepted.dateline}\n$url',
     ),
   );
-  if (fetch && file.extension != 'epub') {
+  if (fetch && !file.pictured) {
     // No picture of its own: the site's icon stands on its cover.
     final icon = await fetchSiteIcon(accepted.icons);
     if (icon != null) entry = await store.keepSiteIcon(entry.id, icon.bytes, icon.extension) ?? entry;

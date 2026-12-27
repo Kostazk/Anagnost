@@ -78,6 +78,10 @@ Captions that a machine wrote have no full stops, which leaves a voice without b
 the app (from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)) puts them in, in English, and changes no
 word. The time of every word is kept, for "Watch from here".
 
+A video inside an article is a picture that leads to it. The page seldom has that picture, so it is asked
+of the video's own site, in the way that site shows it to any page with the video in it. That changes now
+and then too. When it does, a plain picture with the same button stands there, and nothing else is lost.
+
 ## The site's own recording
 
 Many magazines have their articles read out, by people or by machines, and do not say which second belongs
@@ -102,6 +106,9 @@ Two models from Alibaba's [Qwen](https://github.com/QwenLM/Qwen3) family run on 
 |---|---|---|
 | 0.8B | 563 MB | up to three tags for everything saved, in seconds |
 | 4B | 2.7 GB | summaries, better titles, names for parts: minutes for a long article |
+
+Of several articles that wait, all get their tags before the next summary is begun, unless you asked for
+that one yourself.
 
 They were picked by trying several on real articles in English and Greek. A smaller one for summaries
 got people and arguments wrong too often to be worth its speed.

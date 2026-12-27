@@ -372,13 +372,23 @@ Book mendArticle(Book book) {
             publisher: m.publisher,
             publicationDate: m.publicationDate,
             identifier: m.identifier,
-            cover: pictures.where((b) => !off.contains(b) && !isTinyPicture(b.imageWidth, b.imageHeight)).firstOrNull?.image,
+            cover: pictures
+                .where((b) => !off.contains(b) && !isTinyPicture(b.imageWidth, b.imageHeight) && !isNoStill(b.image))
+                .firstOrNull
+                ?.image,
             description: m.description,
             series: m.series,
             seriesIndex: m.seriesIndex,
           ),
   );
 }
+
+/// The file that stands in an article for a video whose site gave no picture
+/// of it: something to tap, and nothing to know the article by.
+const noStillPicture = 'no-still.png';
+
+/// Whether picture [path] of a book is that one.
+bool isNoStill(String? path) => path != null && path.endsWith('/$noStillPicture');
 
 /// Whether [b] is only the name of an account, and a link to it.
 bool _isAccount(Block b) {

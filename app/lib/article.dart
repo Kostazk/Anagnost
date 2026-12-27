@@ -162,6 +162,11 @@ typedef _Embed = ({String kind, String? site, Uri to, Uri? picture, String? titl
 /// On an embed's figure: where it leads (see [_xhtml]).
 const _embedHref = 'data-tv-href';
 
+/// On an embed's picture that the page itself does not have: it is to be asked
+/// of the video's own site (see [stillPage]), so its address here is the
+/// video's.
+const _stillToCome = 'data-tv-still';
+
 /// The address a frame shows, wherever a page that waits for consent, or for
 /// the reader to come near, has put it.
 const _frameSources = [
@@ -293,6 +298,78 @@ VideoPage? videoPage(String html, {required Uri url, String? fallbackTitle}) {
   );
 }
 
+/// Where the site of the video, or the sound, at [to] shows its still to
+/// anybody: the card it has for pages that show it, or its own page. Null for
+/// a site not known to, and for a file.
+Uri? stillPage(Uri to) {
+  Uri card(String at, [Map<String, String> more = const {}]) =>
+      Uri.parse(at).replace(queryParameters: {...more, 'url': '$to'});
+  return switch (to.host) {
+    'www.instagram.com' => to.replace(path: '${to.path.replaceFirst(RegExp(r'/$'), '')}/embed/captioned/'),
+    'vimeo.com' => card('https://vimeo.com/api/oembed.json'),
+    'streamable.com' => card('https://api.streamable.com/oembed.json'),
+    'open.spotify.com' => card('https://open.spotify.com/oembed'),
+    'soundcloud.com' => card('https://soundcloud.com/oembed', const {'format': 'json'}),
+    'www.tiktok.com' || 'www.ted.com' || 'podcasts.apple.com' => to,
+    _ => null,
+  };
+}
+
+/// The still that [page], what [stillPage] led to, has of its video; null
+/// when it has none.
+Uri? stillIn(String page) {
+  Uri? at(Object? s) {
+    final said = s is String ? s.trim() : '';
+    final u = Uri.tryParse(said.startsWith('//') ? 'https:$said' : said);
+    return u != null && u.isScheme('https') && u.host.isNotEmpty ? u : null;
+  }
+
+  if (page.trimLeft().startsWith('{')) {
+    try {
+      final card = jsonDecode(page);
+      return card is Map ? at(card['thumbnail_url']) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+  // TikTok's, in the data its page is drawn from.
+  for (final m in RegExp(r'"(?:originCover|cover)":("https:[^"]+")').allMatches(page)) {
+    try {
+      if (at(jsonDecode(m[1]!)) case final still?) return still;
+    } on FormatException {
+      continue;
+    }
+  }
+  Uri? shared;
+  for (final e in parseHtml(page).elements) {
+    if (e.tag == 'img' && (e.attr('class') ?? '').contains('EmbeddedMediaImage')) return at(e.attr('src'));
+    if (e.tag == 'meta' && (e.attr('property') ?? e.attr('name')) == 'og:image') shared ??= at(e.attr('content'));
+  }
+  return shared;
+}
+
+/// The video that picture [key] of [html] stands for; null for a picture
+/// that is only itself.
+Uri? videoBehind(String html, String key) {
+  final to = RegExp('<img src="${RegExp.escape(key)}"[^>]* data-href="([^"]*)"').firstMatch(html)?[1];
+  return to == null ? null : Uri.tryParse(to.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
+}
+
+/// What a page says of a post it shows: its words, where it has them, and
+/// whose it is ("The garden at noon (@ada)").
+String? _postOf(HtmlNode e, Uri to) {
+  final account = RegExp(r'@[\w.]*\w');
+  final who = account.firstMatch(to.path)?[0] ??
+      e.elements.where((a) => a.tag == 'a').map((a) => account.firstMatch(_clean(a.textContent))?[0]).nonNulls.firstOrNull;
+  // Instagram's are "A post shared by…", in the language of whoever put it there.
+  var says = to.host != 'www.tiktok.com'
+      ? ''
+      : _clean([for (final p in e.elements) if (p.tag == 'p') p.textContent].join(' ')).replaceFirst(RegExp(r'(\s*#\S+)+$'), '');
+  if (says.length > 160) says = '${says.substring(0, says.lastIndexOf(' ', 160).clamp(80, 160))}…';
+  if (says.isEmpty) return who;
+  return who == null ? says : '$says ($who)';
+}
+
 /// How many seconds schema.org's "PT1H2M3S" is.
 int? _lasting(Object? iso) {
   final m = iso is String ? RegExp(r'^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?$').firstMatch(iso.trim()) : null;
@@ -341,9 +418,14 @@ _Embed? _embedOf(HtmlNode e, Uri base) {
       if (cls.contains('instagram-media')) {
         final u = at(e.attr('data-instgrm-permalink')) ??
             e.elements.where((a) => a.tag == 'a').map((a) => at(a.attr('href'))).nonNulls.firstOrNull;
-        return u == null ? null : _embedAt(u);
+        final to = u == null ? null : _embedAt(u)?.to;
+        return to == null ? null : _embedAt(u!, title: _postOf(e, to));
       }
-      if (cls.contains('tiktok-embed')) return at(e.attr('cite')) == null ? null : _embedAt(at(e.attr('cite'))!);
+      if (cls.contains('tiktok-embed')) {
+        final u = at(e.attr('cite')) ?? at('https://www.tiktok.com/embed/${e.attr('data-video-id')}');
+        final to = u == null ? null : _embedAt(u)?.to;
+        return to == null ? null : _embedAt(u!, title: _postOf(e, to));
+      }
       if (RegExp(r'(^|\s)fb-(video|post)(\s|$)').hasMatch(cls)) {
         final to = at(e.attr('data-href'));
         if (to == null) return null;
@@ -369,7 +451,7 @@ const _besidePage = {'sidebar', 'footer', 'ad', 'ads', 'advert', 'advertisement'
 
 /// The videos [doc] shows from elsewhere, which are frames and scripts that
 /// a reader has no use for, each put as a figure that leads to it: its
-/// picture, when it has one to be had, and a line that says what it is.
+/// picture, or where to ask for one, and a line that says what it is.
 void _placeEmbeds(HtmlNode doc, Uri base, {required bool pictures}) {
   final met = <Uri>{};
   for (final e in doc.elements.toList()) {
@@ -406,7 +488,14 @@ void _placeEmbeds(HtmlNode doc, Uri base, {required bool pictures}) {
       if (found.title != null) found.title!,
     ].join(': ');
     final figure = HtmlNode.element('figure', {_embedHref: '${found.to}'});
-    if (pictures && found.picture != null) figure.append(HtmlNode.element('img', {'src': '${found.picture}', 'alt': ''}));
+    // A post is more words than picture, and may be no video.
+    if (pictures && (found.picture != null || found.kind != 'Post')) {
+      figure.append(HtmlNode.element('img', {
+        'src': '${found.picture ?? found.to}',
+        'alt': '',
+        if (found.picture == null) _stillToCome: '',
+      }));
+    }
     figure.append(HtmlNode.element('figcaption')..append(HtmlNode.text(says)));
     figure.parent = parent;
     parent.children[parent.children.indexOf(top)] = figure;
@@ -1250,7 +1339,7 @@ bool _isRule(Uri url) {
   for (final n in root.descendants) {
     if (n.isText) {
       before += _visible(n.text);
-    } else if (n.tag == 'img') {
+    } else if (n.tag == 'img' && !n.attrs.containsKey(_stillToCome)) {
       if (before < 600) return (pictures: best, opens: true);
       final src = Uri.tryParse(n.attr('src') ?? '');
       if (src != null && name.isNotEmpty && _pictureName(src) == name) return none;

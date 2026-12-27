@@ -4383,8 +4383,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return LayoutBuilder(
       builder: (context, c) {
         final dpr = MediaQuery.devicePixelRatioOf(context);
-        // Small ornaments stay small; plates and maps fill the column.
-        final width = math.min(c.maxWidth, iw / dpr * 2.2);
+        // Small ornaments stay small; plates and maps fill the column. One of
+        // a video filmed upright would be a screen by itself.
+        var width = math.min(c.maxWidth, iw / dpr * 2.2);
+        if (block.links.isNotEmpty && ih > 0) width = math.min(width, MediaQuery.sizeOf(context).height * 0.55 * iw / ih);
         final height = width * ih / iw;
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -4432,7 +4434,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         onTap: () => unawaited(openOriginal(context, video.href)),
         child: Semantics(
           button: true,
-          label: 'Video. Double tap to open it',
+          label: 'Plays on its own site. Double tap to open it',
           child: ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: Stack(

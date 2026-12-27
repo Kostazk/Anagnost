@@ -643,7 +643,10 @@ class _PagedBookState extends State<PagedBook> {
     var h = w * ih / iw;
     // On one page with the headings over it and its caption, as far as that
     // leaves it most of the page.
-    final most = math.max(_pageHeight * 0.6, _pageHeight - 28 - _besidePicture(item));
+    // One of a video filmed upright leaves room for the text.
+    final most = b.links.isNotEmpty
+        ? _pageHeight * 0.55
+        : math.max(_pageHeight * 0.6, _pageHeight - 28 - _besidePicture(item));
     if (h > most) {
       w = w * most / h;
       h = most;

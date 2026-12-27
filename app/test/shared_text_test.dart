@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
@@ -334,8 +335,8 @@ void main() {
       expect(l.units.any((u) => u.text.contains('7 mins')), isFalse);
     });
 
-    test('a caption goes with a picture that will not come, but not the link to a video', () async {
-      final file = await packPage(
+    test('a caption goes with a picture that will not come, but a video keeps its place', () async {
+      Future<({String extension, Uint8List bytes, bool pictured})> pack({required bool download}) => packPage(
         html: '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Harbour</title></head><body><p>$words</p>'
             '<figure><img src="images/article-1" alt=""/><figcaption>The pier at noon.</figcaption></figure>'
             '<figure><img src="images/article-2" alt="" data-href="https://video.test/1"/>'
@@ -343,9 +344,29 @@ void main() {
         images: {for (final n in [1, 2]) 'images/article-$n': Uri.parse('${site.base}/none-$n.png')},
         title: 'Harbour',
         identifier: '${site.base}/harbour',
-        download: true,
+        download: download,
       );
-      expect(utf8.decode(file.bytes), allOf(isNot(contains('The pier at noon')), contains('<a href="https://video.test/1">Video</a>')));
+      final without = await pack(download: false);
+      expect((without.extension, without.pictured), ('html', false));
+      expect(utf8.decode(without.bytes), allOf(isNot(contains('The pier at noon')), contains('<a href="https://video.test/1">Video</a>')));
+
+      // Where pictures are wanted: a plain one, to be tapped.
+      final file = await pack(download: true);
+      expect((file.extension, file.pictured), ('epub', false));
+      final entry = await store.importMade(
+        id: '0123456789abcdef',
+        name: 'Harbour.epub',
+        bytes: file.bytes,
+        details: const BookMetadata(title: 'Harbour', publisher: 'The Pier', identifier: 'https://pier.test/harbour', description: 'From The Pier'),
+      );
+      expect(entry.cover, isNull, reason: 'it says nothing of the article');
+      final l = await store.loadLayout(entry.id);
+      final shown = [for (final i in l.items) if (i.isImage) i.block!].single;
+      expect((shown.imageWidth, shown.imageHeight, shown.links.single.href), (960, 540, 'https://video.test/1'));
+      final drawn = Directory('${store.bookDir(entry.id)}/img').listSync().whereType<File>().single;
+      final frame = await (await ui.instantiateImageCodec(drawn.readAsBytesSync())).getNextFrame();
+      expect((frame.image.width, frame.image.height), (960, 540));
+      expect(l.items.any((i) => i.block?.text.contains('The pier at noon') ?? false), isFalse);
     });
 
     test('goes from one saved before, and the page is asked for its own picture', () async {

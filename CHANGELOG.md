@@ -16,6 +16,14 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   most of the shorter ones are cancelled, the menu asks whether to summarise only longer ones, and
   nothing changes unless you say so. How short an article may be is in Settings too, under Tag and
   summarise articles.
+- **Tags do not wait for summaries.** Tags take seconds and a summary minutes, so of several
+  articles saved together all have their tags first, and then their summaries one by one. An article
+  whose summary you ask for still comes before the rest.
+- **Videos in articles can be seen.** One from TikTok, Instagram, Vimeo and the like, or a sound from
+  Spotify or SoundCloud, was a small line under the text. It now has its picture, with a button that
+  plays it on its own site, and says whose it is. Where the site gives no picture, a plain one stands
+  in its place. One filmed upright leaves room for the text. An article saved before has them once
+  you choose Get it again from the site.
 
 ## 1.1.0 (2026-12-27)
 
