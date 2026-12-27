@@ -119,7 +119,8 @@ your speed is made on the phone. It stays with its article until that is finishe
 nothing. Beyond 200 MB, what was heard longest ago goes first, but never what you kept for offline.
 
 *Where it stops:* a jump to another chapter is silent for as long as the service takes to answer, usually
-under a second. A phone that cannot read a service's Opus is sent plain sound, which is heard and not kept.
+under a second. A phone that cannot read a service's Opus is sent plain sound, which is heard and not kept,
+so there Keep for offline says it cannot be done.
 
 ## Tags, summaries and chapters
 

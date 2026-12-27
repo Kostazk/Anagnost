@@ -104,16 +104,17 @@ class ElevenUsage {
 
 /// Why ElevenLabs said no, said for the reader.
 class ElevenError implements PaidVoiceError {
-  const ElevenError(this.message, {this.status});
+  const ElevenError(this.message, {this.status, bool? passing}) : _passing = passing;
 
   @override
   final String message;
   final int? status;
+  final bool? _passing;
 
   /// It will likely pass: no answer (the network), busy, or ElevenLabs'
   /// own trouble. Not so for the key, the plan or the credits.
   @override
-  bool get passing => status == null || status == 429 || status! >= 500;
+  bool get passing => _passing ?? (status == null || status == 429 || status! >= 500);
 
   @override
   String toString() => message;
@@ -265,7 +266,10 @@ class ElevenLabs extends ChangeNotifier {
   }) async {
     final name = _nameOf(voiceId, text);
     if (OnlineSpeech.instance.has(name, of: of)) return;
-    await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: false);
+    if (!_rawOnly) {
+      await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: false);
+    }
+    if (_rawOnly) throw ElevenError(cannotKeep('ElevenLabs'), passing: false);
   }
 
   /// [text] said by [voiceId] at [speed], as reading aloud takes a sentence
@@ -283,7 +287,7 @@ class ElevenLabs extends ChangeNotifier {
     String? of,
     bool soon = false,
   }) async {
-    if (!hasKey) throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.');
+    if (!hasKey) throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.', passing: false);
     final name = _nameOf(voiceId, text);
     final made = await _kept(name, of) ??
         await _made(voiceId, text, name, of: of, previousText: previousText, nextText: nextText, soon: soon);
@@ -373,7 +377,7 @@ class ElevenLabs extends ChangeNotifier {
   }) async {
     final key = _secrets?[_keyName];
     if (key == null || key.isEmpty) {
-      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.');
+      throw const ElevenError('No ElevenLabs key. Add yours in Settings, Voices on your own key.', passing: false);
     }
     // What comes before and after, so the voice goes on in one tone across
     // sentences (ElevenLabs reads them for context and does not charge for

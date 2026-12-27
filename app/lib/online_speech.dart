@@ -134,6 +134,11 @@ class SoundUnread implements Exception {
   String toString() => 'The speech that came could not be read ($why)';
 }
 
+/// What is said of [service] where its speech was to be fetched for later and
+/// cannot be: it comes in no form this phone keeps ([SoundUnread]), so it
+/// would be paid for and thrown away.
+String cannotKeep(String service) => 'This phone cannot read the compressed speech of $service, so none of it can be kept.';
+
 /// The sentences online voices have said, kept on the phone so that hearing
 /// one again, at any speed, is neither asked for nor paid for twice.
 ///

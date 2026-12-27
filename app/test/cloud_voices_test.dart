@@ -279,6 +279,12 @@ void main() {
     expect((await OnlineSpeech.instance.kept()).sentences, 0);
     await cloud.synthesise(voiceName: voice, text: 'And peas.', speed: 1, outDir: out.path);
     expect(fake.speechAsked, 3, reason: 'not asked for compressed again');
+    // Fetched for later it would be paid for, and lost.
+    await expectLater(
+      cloud.fetch(voiceName: voice, text: 'And vinegar.'),
+      throwsA(isA<CloudError>().having((e) => e.passing, 'passing', isFalse)),
+    );
+    expect(fake.speechAsked, 3);
     cloud.forgetRawOnly();
   });
 
