@@ -38,7 +38,8 @@ object LibraryBackup {
      *   which is the library's folder too only on a phone with no storage
      *   outside the app.
      * - The voices made on the reader's own keys (ElevenLabs, cloud voices),
-     *   up to 400 MB each: a cache, kept in the app's private storage too.
+     *   up to 200 MB, or more kept for offline: a cache, in the app's
+     *   private storage too.
      * - The reader's StarDict dictionaries (dictionaries/), up to hundreds
      *   of MB, their own files to add again; the list of them
      *   (dictionaries.json) is backed up.
@@ -59,6 +60,7 @@ object LibraryBackup {
         "voice-log.on",
         "tap-log.jsonl",
         "tap-log.on",
+        "online_voices",
         "elevenlabs",
         "cloud_voices",
         "dictionaries",

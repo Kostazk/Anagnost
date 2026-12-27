@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'eleven_labs.dart';
+import 'online_speech.dart';
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
@@ -52,7 +53,7 @@ class _ElevenLabsScreenState extends State<ElevenLabsScreen> {
   }
 
   Future<void> _loadUsage() async {
-    final kept = await _eleven.kept();
+    final kept = await OnlineSpeech.instance.kept();
     final usage = _eleven.hasKey ? await _eleven.usage() : null;
     if (!mounted) return;
     setState(() {
@@ -88,7 +89,7 @@ class _ElevenLabsScreenState extends State<ElevenLabsScreen> {
         title: const Text('Remove the ElevenLabs key?'),
         content: const Text(
             'Its voices leave the voice list, and a book read in one goes back to the phone\'s voice. '
-            'Sentences kept on the phone stay until you clear them.'),
+            'What is kept on the phone stays until you finish what it is in, or clear it.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
@@ -115,7 +116,7 @@ class _ElevenLabsScreenState extends State<ElevenLabsScreen> {
   }
 
   Future<void> _clearKept() async {
-    await _eleven.clearKept();
+    await OnlineSpeech.instance.clear();
     await _loadUsage();
   }
 
@@ -155,9 +156,10 @@ class _ElevenLabsScreenState extends State<ElevenLabsScreen> {
                   children: [
                     Text(
                       'Read in the voices of your own ElevenLabs account, paid from its credits. '
-                      'Anagnost has no account of its own: the sentences being read go from your phone '
-                      'straight to ElevenLabs, with your key, and nowhere else. Each sentence is made once '
-                      'and kept on the phone, so hearing it again, at any speed, costs nothing more.',
+                      'Anagnost has no account of its own: what is read goes from your phone straight to '
+                      'ElevenLabs, with your key, and nowhere else. That is the first sentence or two as you open '
+                      'something, and a minute ahead as you listen. Each sentence is made once and kept on the '
+                      'phone until you finish what it is in, so hearing it again, at any speed, costs nothing more.',
                       style: soft,
                     ),
                     const SizedBox(height: Gap.l),

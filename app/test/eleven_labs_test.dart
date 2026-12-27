@@ -8,7 +8,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_spike/eleven_labs.dart';
+import 'package:tomevoice_spike/online_speech.dart';
 import 'package:tomevoice_spike/secrets.dart';
+
+import 'online_fixtures.dart';
 
 /// ElevenLabs as far as TomeVoice asks it: voices, credits, and a sentence
 /// with when each letter is said.
@@ -18,6 +21,7 @@ class _FakeEleven {
   final HttpServer server;
   int speechAsked = 0;
   String? lastKey;
+  String? lastFormat;
   Map<String, Object?>? lastBody;
 
   /// What the next answer is when not 200.
@@ -79,8 +83,10 @@ class _FakeEleven {
       for (var i = 0; i < ElevenLabs.rate; i++) {
         pcm.setInt16(i * 2, (i % 100 < 50 ? 2000 : -2000), Endian.little);
       }
+      lastFormat = req.uri.queryParameters['output_format'];
+      final sound = pcm.buffer.asUint8List();
       res.write(jsonEncode({
-        'audio_base64': base64Encode(pcm.buffer.asUint8List()),
+        'audio_base64': base64Encode(lastFormat!.startsWith('pcm') ? sound : opusOf(sound)),
         'alignment': {
           'characters': [for (final c in text.split('')) c],
           'character_start_times_seconds': [for (var i = 0; i < text.length; i++) i / 40],
@@ -106,12 +112,15 @@ void main() {
     Secrets.home = tmp;
     fake = await _FakeEleven.start();
     ElevenLabs.api = fake.url;
+    OnlineSpeech.decode = readOpus;
+    OnlineLine.instance.reset();
     await eleven.open(tmp);
   });
 
   tearDown(() async {
     await eleven.setKey(null);
-    await eleven.clearKept();
+    await OnlineSpeech.instance.clear();
+    OnlineSpeech.decode = OnlineSpeech.readSound;
     ElevenLabs.api = realApi;
     await fake.server.close(force: true);
     Secrets.home = null;
@@ -166,7 +175,8 @@ void main() {
     final fastAudio = WavCodec.decode(File(fast['wavPath']! as String).readAsBytesSync());
     expect(fastAudio.frameCount, closeTo(ElevenLabs.rate / 2, ElevenLabs.rate * 0.05));
     expect((fast['rangeEvents']! as List)[2], {'start': 10, 'end': 14, 'frame': 3000});
-    expect((await eleven.kept()).sentences, 1);
+    expect((await OnlineSpeech.instance.kept()).sentences, 1);
+    expect(fake.lastFormat, 'opus_48000_32', reason: 'fetched and kept compressed');
 
     // Another model is another voice: asked for.
     await eleven.setModel(ElevenModel.multilingual);

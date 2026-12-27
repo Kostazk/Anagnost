@@ -22,7 +22,8 @@ Something leaves the phone only when a feature needs it. This is all of it.
 | back up to a server of your own | the backup, with your user name and password | the address you typed, and nobody else |
 | sync your places over WebDAV or KOReader | places, quotes, bookmarks and reading time. Never the articles, nor anything on a secret shelf | the address you typed |
 | download a voice or a model | a request for the file | GitHub or Hugging Face |
-| use the older features for books: catalogues, web novels, cloud voices, the AI companion | what each says when you set it up. Cloud voices and the companion need a key of your own, and nothing goes to them without one | the service you choose |
+| have something read in an online voice, on a key of your own | its words: the first sentence or two as you open it, a minute ahead as you listen, and the rest only if you keep it for offline | the service whose voice you picked: Google, OpenAI, Microsoft or ElevenLabs |
+| use the older features for books: catalogues, web novels, the AI companion | what each says when you set it up. The companion needs a key of your own, and nothing goes to it without one | the service you choose |
 
 The app also asks GitHub every few hours whether there is a newer version. That can be turned off in
 Settings.

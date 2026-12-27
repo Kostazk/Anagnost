@@ -493,9 +493,11 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
   Timer? _clearTimer;
 
   /// An article may have been finished: a while later, its site's recording
-  /// of it goes, with nobody listening to its end any more.
+  /// of it goes, and what an online voice said of it, with nobody listening
+  /// to its end any more.
   void _scheduleClear() => _clearTimer ??= Timer(const Duration(minutes: 3), () async {
         final again = await _store?.clearRecordings() ?? false;
+        await _store?.clearSpeech();
         _clearTimer = null;
         if (again && mounted) _scheduleClear();
       });
@@ -643,6 +645,7 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
       _clearTimer = Timer(const Duration(seconds: 15), () {
         _clearTimer = null;
         unawaited(store.clearRecordings(all: true));
+        unawaited(store.clearSpeech());
       });
       _lifecycle = AppLifecycleListener(onHide: () {
         _voiceTimer?.cancel();

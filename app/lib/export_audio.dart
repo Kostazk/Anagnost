@@ -259,7 +259,7 @@ PlaybackScheduler exportVoice({
   required ReadingLayout layout,
   required String bookId,
   required String language,
-  SpeechService service = const SpeechService(),
+  SpeechService? service,
 }) {
   final now = ListeningPrefs.loaded ?? ListeningPrefs.memory;
   final frozen = ListeningPrefs.fromJson(now.toJson());

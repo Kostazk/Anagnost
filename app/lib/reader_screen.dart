@@ -50,6 +50,7 @@ import 'listen_sheet.dart';
 import 'marks.dart';
 import 'novel_move.dart' show chapterNumberOf;
 import 'neural_voices.dart';
+import 'online_speech.dart';
 import 'ocr_sheet.dart' show askForOcr;
 import 'now_playing.dart';
 import 'overview_shape.dart';
@@ -1061,8 +1062,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       here: (v) => _catalog.byName(v) != null,
     );
     if (character != null) voices.add(character);
-    if (voices.isEmpty) return;
     _warmTimer?.cancel();
+    if (voices.isEmpty) {
+      // Nothing to load for an online voice: what Play will say is fetched.
+      if (isOnline(listen.voiceName)) _warmTimer = Timer(const Duration(milliseconds: 300), _makeOpeningAhead);
+      return;
+    }
     _warmTimer = Timer(const Duration(milliseconds: 1200), () async {
       for (final v in voices) {
         if (!mounted || _player.state.value != PlayState.idle) return;
@@ -1078,12 +1083,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// The voice warm and the page settled: the first words at the place made
   /// now, quietly, and held, so Play is heard at once (see
-  /// PlaybackScheduler.makeAhead). Only with a natural voice, only for this
+  /// PlaybackScheduler.makeAhead). Not with the phone's own voice; only for this
   /// page's own player (not a reading taken back from the background), and
   /// let go if the page closes first.
   void _makeOpeningAhead() {
     if (!mounted || _scan || _l.isEmpty || _reader.tookBack || _player.state.value != PlayState.idle) return;
-    if (!isNeural(_listen.voiceName)) return;
+    if (!isNeural(_listen.voiceName) && !isOnline(_listen.voiceName)) return;
     unawaited(_player.makeAhead(_cursor.value));
   }
 

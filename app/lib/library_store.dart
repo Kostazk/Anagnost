@@ -24,6 +24,7 @@ import 'library_groups.dart' show SaveKind;
 import 'marks.dart';
 import 'narration.dart' show BookNarrationReader, epubHasNarration;
 import 'ocr.dart';
+import 'online_speech.dart';
 import 'organise.dart' show distinctTags, seriesNamed, tagKey, tagNamed;
 import 'prefs.dart';
 import 'recordings.dart';
@@ -2080,6 +2081,16 @@ class LibraryStore {
       for (final e in await list(all: true))
         if (e.finished && (all || Recordings.instance[e.id] != null)) (e.id, bookDir(e.id)),
     ]);
+  }
+
+  /// What online voices said of what is finished since, or gone from the
+  /// library, goes.
+  Future<void> clearSpeech() async {
+    if (_held || readOnly || !await OnlineSpeech.instance.any) return;
+    await OnlineSpeech.instance.keepOnly({
+      for (final e in await list(all: true))
+        if (!e.finished) e.id,
+    });
   }
 
   /// Notes that article [id]'s page has the recording [about], or none.

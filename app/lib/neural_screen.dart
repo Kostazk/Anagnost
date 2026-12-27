@@ -280,6 +280,7 @@ class _NeuralVoicesScreenState extends State<NeuralVoicesScreen> {
     final p = _prefs;
     p.voiceByBook.removeWhere((_, v) => names.contains(v));
     p.voiceByLanguage.removeWhere((_, v) => names.contains(v));
+    p.standbyByLanguage.removeWhere((_, v) => names.contains(v));
     p.dialogueByBook.removeWhere((_, v) => names.contains(v));
     for (final book in [...p.castByBook.keys]) {
       p.setCast(book, p.castByBook[book]!.without(names));

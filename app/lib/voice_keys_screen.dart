@@ -127,9 +127,10 @@ class _VoiceKeysScreenState extends State<VoiceKeysScreen> {
                     Text(
                       'Add a key once, here. Its voices then show in every book\'s voice list, under '
                       '"On your own key", to pick for that book. You pay the service, never Anagnost. '
-                      'No book\'s words are sent until you pick one of its voices; then the sentences being '
-                      'read go from your phone straight to that service, with your key. There is no '
-                      'Anagnost server in between. Each sentence is made once and kept on the phone.',
+                      'No book\'s words are sent until you pick one of its voices; then they go from your '
+                      'phone straight to that service, with your key: the first sentence or two as you open '
+                      'the book, and a minute ahead as you listen. There is no Anagnost server in between. '
+                      'Each sentence is made once, and kept on the phone until you finish the book.',
                       style: soft,
                     ),
                     const SizedBox(height: Gap.l),

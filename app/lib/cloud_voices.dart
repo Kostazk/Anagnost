@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
 
+import 'online_speech.dart';
 import 'secrets.dart';
 import 'sources/sha256.dart';
 
@@ -128,7 +129,7 @@ double cloudDollarsPerMillion(CloudService s, String voiceId, {OpenAiModel? mode
           ? 30
           : voiceId.contains('Studio')
               ? 160
-              : voiceId.contains('Standard')
+              : voiceId.contains('Standard') || voiceId.contains('Wavenet')
                   ? 4
                   : 16,
       CloudService.azure => voiceId.contains('HD') ? 30 : 15,
@@ -149,11 +150,8 @@ class CloudVoices extends ChangeNotifier {
   @visibleForTesting
   static String Function(String region) azureApi = (region) => 'https://$region.tts.speech.microsoft.com';
 
-  /// Every service is asked for 16-bit PCM at this rate.
+  /// The rate speech is asked for at, and brought to.
   static const rate = 24000;
-
-  /// Sentences kept on the phone, at most this much for all three.
-  static const keepBytes = 400 * 1024 * 1024;
 
   /// OpenAI's voices: it has no list to ask for. The last two only speak
   /// with the Mini model.
@@ -185,6 +183,7 @@ class CloudVoices extends ChangeNotifier {
   Future<void> open(Directory root) async {
     _secrets = await Secrets.of(root);
     _home = Secrets.home ?? root;
+    OnlineSpeech.instance.open(_home!);
     for (final s in [CloudService.google, CloudService.azure]) {
       try {
         final f = _listFile(s);
@@ -200,11 +199,6 @@ class CloudVoices extends ChangeNotifier {
   }
 
   File? _listFile(CloudService s) => _home == null ? null : File('${_home!.path}/cloud_voices_${s.code}.json');
-
-  Directory get _cache {
-    final base = _home?.path ?? Directory.systemTemp.path;
-    return Directory('$base/cloud_voices')..createSync(recursive: true);
-  }
 
   String _keyName(CloudService s) => 'cloud.${s.code}.key';
 
@@ -327,7 +321,7 @@ class CloudVoices extends ChangeNotifier {
         }
         return null;
       case CloudService.google:
-        final body = jsonDecode(utf8.decode(await _send(s, 'GET', Uri.parse('$googleApi/v1/voices?key=${Uri.encodeQueryComponent(key)}'))));
+        final body = _json(s, await _send(s, 'GET', Uri.parse('$googleApi/v1/voices?key=${Uri.encodeQueryComponent(key)}')));
         final list = body is Map ? body['voices'] : null;
         if (list is! List) throw const CloudError('Google sent no voices.');
         return [
@@ -335,8 +329,10 @@ class CloudVoices extends ChangeNotifier {
             if (v is Map && v['name'] is String) _googleVoice(v),
         ]..sort(_byLanguageThenName);
       case CloudService.azure:
-        final body = jsonDecode(utf8.decode(await _send(s, 'GET', Uri.parse('${azureApi(region)}/cognitiveservices/voices/list'),
-            headers: {'Ocp-Apim-Subscription-Key': key})));
+        final body = _json(
+            s,
+            await _send(s, 'GET', Uri.parse('${azureApi(region)}/cognitiveservices/voices/list'),
+                headers: {'Ocp-Apim-Subscription-Key': key}));
         if (body is! List) throw const CloudError('Azure sent no voices.');
         return [
           for (final v in body)
@@ -381,23 +377,61 @@ class CloudVoices extends ChangeNotifier {
     );
   }
 
+  CloudVoice _voice(String voiceName) =>
+      byVoiceName(voiceName) ??
+      (throw const CloudError('That cloud voice has no key now. Add it in Settings, Voices on your own key.', passing: false));
+
+  /// What [text] is kept as when [v] has said it: a name made from all that
+  /// makes the speech.
+  String _nameOf(CloudVoice v, String text) {
+    final variant = v.service == CloudService.openai
+        ? '${openAiModel.id}|${openAiModel == OpenAiModel.mini ? openAiStyle : ''}'
+        : '';
+    return sha256Hex(utf8.encode(jsonEncode([v.service.code, v.id, variant, text]))).substring(0, 32);
+  }
+
+  /// Whether [voiceName] has said [text] already, and it is kept ([of]: for
+  /// that article).
+  bool keeps(String voiceName, String text, {String? of}) {
+    final v = byVoiceName(voiceName);
+    return v != null && OnlineSpeech.instance.has(_nameOf(v, text), of: of);
+  }
+
+  /// [text] as [voiceName] says it, asked for now and kept for when it is
+  /// read; nothing, when it is kept already.
+  Future<void> fetch({required String voiceName, required String text, String? of}) async {
+    final v = _voice(voiceName);
+    final name = _nameOf(v, text);
+    if (!OnlineSpeech.instance.has(name, of: of)) await _made(v, text, name, of: of, soon: false);
+  }
+
+  /// The sentences being asked for now: one wanted again meanwhile (read
+  /// while it is being fetched ahead) is waited for, not paid for twice.
+  final _asking = <String, Future<_Made>>{};
+
+  Future<_Made> _made(CloudVoice v, String text, String name, {String? of, required bool soon}) =>
+      _asking[name] ??= _make(v, text, name, of: of, soon: soon).whenComplete(() {
+        // (Not handed back: it is this very answer, which would then wait
+        // for itself.)
+        _asking.remove(name);
+      });
+
   /// [text] said by [voiceName] at [speed], as reading aloud takes a
   /// sentence (SpeechService.synthesise): a WAV file, and where each word
-  /// starts. Made at normal speed once and kept.
+  /// starts. Made at normal speed once and kept, for the article [of] when
+  /// it is read in one. [soon]: it is waited for in silence, so an answer
+  /// that does not come is given up sooner.
   Future<Map<String, Object?>> synthesise({
     required String voiceName,
     required String text,
     required double speed,
     required String outDir,
+    String? of,
+    bool soon = false,
   }) async {
-    final v = byVoiceName(voiceName);
-    if (v == null) throw const CloudError('That cloud voice has no key now. Add it in Settings, Voices on your own key.', passing: false);
-    final key = _secrets?[_keyName(v.service)] ?? '';
-    final variant = v.service == CloudService.openai
-        ? '${openAiModel.id}|${openAiModel == OpenAiModel.mini ? openAiStyle : ''}'
-        : '';
-    final name = sha256Hex(utf8.encode(jsonEncode([v.service.code, v.id, variant, text]))).substring(0, 32);
-    final made = await _kept(v, name) ?? await _make(v, key, text, name);
+    final v = _voice(voiceName);
+    final name = _nameOf(v, text);
+    final made = await _kept(v, name, of) ?? await _made(v, text, name, of: of, soon: soon);
     final out = File('$outDir/cloud_${DateTime.now().microsecondsSinceEpoch}.wav');
     final s = speed.clamp(0.5, 3.0);
     final wav = (s - 1).abs() < 0.01 ? _wav(made.pcm) : await compute(_stretched, (pcm: made.pcm, speed: s));
@@ -426,32 +460,65 @@ class CloudVoices extends ChangeNotifier {
   /// Azure say no word times, nor do Google's voices that take no marks.
   static bool _guessesWords(CloudVoice v) => v.service != CloudService.google || !googleMarks(v.id);
 
-  Future<_Made?> _kept(CloudVoice v, String name) async {
-    final pcm = File('${_cache.path}/$name.pcm');
-    final words = File('${_cache.path}/$name.json');
-    try {
-      if (!await pcm.exists() || !await words.exists()) return null;
-      final made = _Made.from(await pcm.readAsBytes(), jsonDecode(await words.readAsString()), estimated: _guessesWords(v));
-      unawaited(pcm.setLastModified(DateTime.now()).catchError((Object _) {}));
-      return made;
-    } on Object {
-      return null;
-    }
+  Future<_Made?> _kept(CloudVoice v, String name, String? of) async {
+    final kept = await OnlineSpeech.instance.find(name, of: of, rate: rate);
+    return kept == null ? null : _Made.from(kept.pcm, kept.about, estimated: _guessesWords(v));
   }
 
-  Future<_Made> _make(CloudVoice v, String key, String text, String name) async {
-    final Uint8List pcm;
+  /// The services that gave this phone nothing it could read when asked for
+  /// compressed speech: asked for raw sound since the app was opened, which
+  /// is heard but not kept.
+  final _rawOnly = <CloudService>{};
+
+  @visibleForTesting
+  void forgetRawOnly() => _rawOnly.clear();
+
+  Future<_Made> _make(CloudVoice v, String text, String name, {String? of, required bool soon}) async {
+    if (!_rawOnly.contains(v.service)) {
+      try {
+        final (sound, words) = await _ask(v, text, raw: false, soon: soon);
+        late _Made made;
+        await OnlineSpeech.instance.keep(name, sound, of: of, rate: rate, about: (pcm) {
+          made = _Made(pcm, words ?? estimateWords(text, pcm), estimated: words == null);
+          return made.toJson();
+        });
+        return made;
+      } on SoundUnread catch (e) {
+        debugPrint('Anagnost: ${v.service.label}: $e');
+      } on CloudError catch (e) {
+        // Would not send it so.
+        if (e.status != 400) rethrow;
+      }
+    }
+    final (pcm, words) = await _ask(v, text, raw: true, soon: soon);
+    _rawOnly.add(v.service);
+    if (pcm.length < 2) throw CloudError('${v.service.label} sent no speech.');
+    return _Made(pcm, words ?? estimateWords(text, pcm), estimated: words == null);
+  }
+
+  /// What [v]'s service sends for [text]: the speech, as Opus in an Ogg file
+  /// or, [raw], as 16-bit samples, and where each word is said, when it says.
+  Future<(Uint8List, List<({int start, int end, int frame})>?)> _ask(
+    CloudVoice v,
+    String text, {
+    required bool raw,
+    required bool soon,
+  }) async {
+    final key = _secrets?[_keyName(v.service)] ?? '';
+    final Uint8List sound;
     List<({int start, int end, int frame})>? words;
+    Future<Uint8List> send(Uri uri, {Map<String, String> headers = const {}, Map<String, Object?>? json, String? ssml}) =>
+        _send(v.service, 'POST', uri, headers: headers, json: json, ssml: ssml, chars: text.length, soon: soon);
     switch (v.service) {
       case CloudService.openai:
         final m = openAiModel;
-        pcm = await _send(v.service, 'POST', Uri.parse('$openAiApi/v1/audio/speech'),
+        sound = await send(Uri.parse('$openAiApi/v1/audio/speech'),
             headers: {'Authorization': 'Bearer $key'},
             json: {
               'model': m.id,
               'voice': v.id,
               'input': text,
-              'response_format': 'pcm',
+              'response_format': raw ? 'pcm' : 'opus',
               if (m == OpenAiModel.mini) 'instructions': openAiStyle,
             });
       case CloudService.google:
@@ -473,19 +540,18 @@ class CloudVoices extends ChangeNotifier {
           ..write(_xml(text.substring(at)))
           ..write('</speak>');
         final lang = v.language.isNotEmpty ? v.language : v.id.split('-').take(2).join('-');
-        final body = jsonDecode(utf8.decode(await _send(
-          v.service,
-          'POST',
+        final body = _json(v.service, await send(
           Uri.parse('$googleApi/v1beta1/text:synthesize?key=${Uri.encodeQueryComponent(key)}'),
           json: {
             'input': marks ? {'ssml': ssml.toString()} : {'text': text},
             'voice': {'languageCode': lang, 'name': v.id},
-            'audioConfig': {'audioEncoding': 'LINEAR16', 'sampleRateHertz': rate},
+            'audioConfig': {'audioEncoding': raw ? 'LINEAR16' : 'OGG_OPUS', 'sampleRateHertz': rate},
             if (marks) 'enableTimePointing': ['SSML_MARK'],
           },
-        )));
+        ));
         if (body is! Map || body['audioContent'] is! String) throw const CloudError('Google sent no speech.');
-        pcm = pcmOfWav(base64Decode(body['audioContent'] as String));
+        final sent = base64Decode(body['audioContent'] as String);
+        sound = raw ? pcmOfWav(sent) : sent;
         final points = body['timepoints'];
         if (marks && points is List && points.isNotEmpty) {
           final times = <int, int>{
@@ -500,23 +566,25 @@ class CloudVoices extends ChangeNotifier {
         }
       case CloudService.azure:
         final lang = v.language.isNotEmpty ? v.language : 'en-US';
-        pcm = await _send(v.service, 'POST', Uri.parse('${azureApi(azureRegion)}/cognitiveservices/v1'),
+        sound = await send(Uri.parse('${azureApi(azureRegion)}/cognitiveservices/v1'),
             headers: {
               'Ocp-Apim-Subscription-Key': key,
-              'X-Microsoft-OutputFormat': 'raw-24khz-16bit-mono-pcm',
+              'X-Microsoft-OutputFormat': raw ? 'raw-24khz-16bit-mono-pcm' : 'ogg-24khz-16bit-mono-opus',
             },
             ssml: "<speak version='1.0' xml:lang='$lang'><voice name='${_xml(v.id)}'>${_xml(text)}</voice></speak>");
     }
-    if (pcm.length < 2) throw CloudError('${v.service.label} sent no speech.');
-    final made = _Made(pcm, words ?? estimateWords(text, pcm), estimated: words == null);
+    if (sound.isEmpty) throw CloudError('${v.service.label} sent no speech.');
+    return (sound, words);
+  }
+
+  /// [body] as JSON. Anything else is not the service answering: a hotel's
+  /// or a café's sign-in page in its place.
+  static Object? _json(CloudService s, Uint8List body) {
     try {
-      await File('${_cache.path}/$name.pcm').writeAsBytes(pcm, flush: true);
-      await File('${_cache.path}/$name.json').writeAsString(jsonEncode(made.toJson()));
-      unawaited(_trim());
-    } on Object {
-      // Asked for again next time.
+      return jsonDecode(utf8.decode(body));
+    } on FormatException {
+      throw CloudError('${s.label} did not answer as it should. Check the internet connection.');
     }
-    return made;
   }
 
   static String _xml(String s) =>
@@ -592,54 +660,7 @@ class CloudVoices extends ChangeNotifier {
     ];
   }
 
-  Future<void> _trim() async {
-    try {
-      final files = <File, FileStat>{};
-      var total = 0;
-      await for (final e in _cache.list()) {
-        if (e is File && e.path.endsWith('.pcm')) {
-          final s = await e.stat();
-          files[e] = s;
-          total += s.size;
-        }
-      }
-      if (total <= keepBytes) return;
-      final old = files.entries.toList()..sort((a, b) => a.value.modified.compareTo(b.value.modified));
-      for (final e in old) {
-        if (total <= keepBytes * 0.9) break;
-        total -= e.value.size;
-        await e.key.delete();
-        final words = File(e.key.path.replaceFirst(RegExp(r'\.pcm$'), '.json'));
-        if (await words.exists()) await words.delete();
-      }
-    } on Object {
-      // Tried again after the next sentence.
-    }
-  }
-
-  Future<({int sentences, int bytes})> kept() async {
-    var n = 0, bytes = 0;
-    try {
-      await for (final e in _cache.list()) {
-        if (e is File && e.path.endsWith('.pcm')) {
-          n++;
-          bytes += await e.length();
-        }
-      }
-    } on Object {
-      // None.
-    }
-    return (sentences: n, bytes: bytes);
-  }
-
-  Future<void> clearKept() async {
-    try {
-      await _cache.delete(recursive: true);
-    } on Object {
-      // Not there.
-    }
-  }
-
+  /// [s]'s answer, its status looked at. [chars]: of speech asked for.
   Future<Uint8List> _send(
     CloudService s,
     String method,
@@ -647,37 +668,36 @@ class CloudVoices extends ChangeNotifier {
     Map<String, String> headers = const {},
     Map<String, Object?>? json,
     String? ssml,
+    int? chars,
+    bool soon = false,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final req = await client.openUrl(method, uri);
-      req.headers.set(HttpHeaders.userAgentHeader, 'Anagnost');
-      headers.forEach(req.headers.set);
-      if (json != null) {
-        req.headers.contentType = ContentType.json;
-        req.add(utf8.encode(jsonEncode(json)));
-      } else if (ssml != null) {
-        req.headers.set(HttpHeaders.contentTypeHeader, 'application/ssml+xml');
-        req.add(utf8.encode(ssml));
-      }
-      final res = await req.close().timeout(const Duration(seconds: 45));
-      final chunks = <int>[];
-      await for (final c in res) {
-        chunks.addAll(c);
-      }
-      final body = Uint8List.fromList(chunks);
-      if (res.statusCode == 200) return body;
-      throw said(s, res.statusCode, utf8.decode(body, allowMalformed: true));
-    } on CloudError {
-      rethrow;
+      final answer = await OnlineLine.instance.send(
+        method,
+        uri,
+        headers: {
+          ...headers,
+          if (json != null)
+            HttpHeaders.contentTypeHeader: 'application/json; charset=utf-8'
+          else if (ssml != null)
+            HttpHeaders.contentTypeHeader: 'application/ssml+xml',
+        },
+        body: json != null
+            ? utf8.encode(jsonEncode(json))
+            : ssml == null
+                ? null
+                : utf8.encode(ssml),
+        chars: chars,
+        limit: soon ? OnlineLine.soon : OnlineLine.inTime,
+      );
+      if (answer.status == 200) return answer.body;
+      throw said(s, answer.status, utf8.decode(answer.body, allowMalformed: true));
     } on TimeoutException {
-      throw CloudError('${s.label} did not answer in time. Check the internet connection.');
-    } on SocketException {
-      throw CloudError('Could not reach ${s.label}. Check the internet connection.');
+      throw CloudError('${s.label} did not answer in time.');
     } on HandshakeException {
       throw CloudError('Could not reach ${s.label} securely. Check the internet connection.');
-    } finally {
-      client.close(force: true);
+    } on IOException {
+      throw CloudError('Could not reach ${s.label}. Check the internet connection.');
     }
   }
 
@@ -713,8 +733,10 @@ class CloudVoices extends ChangeNotifier {
           passing: false);
     }
     if (status == 404) return CloudError('$name does not have that voice.', status: status, passing: false);
-    if (status == 429) return CloudError('$name is busy, or too many requests at once. It tries again in a moment.', status: status);
-    if (status >= 500) return CloudError('$name had trouble ($status). It tries again in a moment.', status: status);
+    // Not from the service: a network that wants a sign-in first.
+    if (status >= 300 && status < 400) return CloudError('Could not reach $name. Check the internet connection.', status: status, passing: true);
+    if (status == 429) return CloudError('$name is busy, or had too many requests at once.', status: status);
+    if (status >= 500) return CloudError('$name had trouble ($status).', status: status);
     return CloudError('$name said no ($status).', status: status, passing: false);
   }
 

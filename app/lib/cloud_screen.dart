@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'cloud_voices.dart';
+import 'online_speech.dart';
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
@@ -65,7 +66,7 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
   }
 
   Future<void> _loadKept() async {
-    final k = await _cloud.kept();
+    final k = await OnlineSpeech.instance.kept();
     if (mounted) setState(() => _kept = k);
   }
 
@@ -86,8 +87,8 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
 
   static const _price = {
     CloudService.openai: 'About \$15 for a million characters (a long novel), \$30 with TTS-1 HD.',
-    CloudService.google: 'Standard voices about \$4 a million characters, Neural2 and WaveNet about \$16, Chirp HD \$30; '
-        'a free allowance every month.',
+    CloudService.google: 'Standard and WaveNet voices about \$4 a million characters, Neural2 about \$16, Chirp HD \$30. '
+        'The first million a month is free, or the first four million with Standard and WaveNet.',
     CloudService.azure: 'About \$15 a million characters; the free tier covers half a million a month.',
   };
 
@@ -116,7 +117,7 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
       builder: (ctx) => AlertDialog(
         title: Text('Remove the ${s.label} key?'),
         content: const Text("Its voices leave the voice list, and a book read in one goes back to the phone's voice. "
-            'Sentences kept on the phone stay until you clear them.'),
+            'What is kept on the phone stays until you finish what it is in, or clear it.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
@@ -174,9 +175,11 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
                   children: [
                     Text(
                       'Read in OpenAI, Google or Microsoft voices on your own key, paid by your account with them: '
-                      'a tenth of ElevenLabs\' price or less. Anagnost has no account of its own: the sentences '
-                      'being read go from your phone straight to the service, and nowhere else. Each is made once '
-                      'and kept on the phone, so hearing it again, at any speed, costs nothing more.',
+                      'a tenth of ElevenLabs\' price or less. Anagnost has no account of its own: what is read goes '
+                      'from your phone straight to the service, and nowhere else. That is the first sentence or two '
+                      'as you open something, and a minute ahead as you listen. Each sentence is made once and kept '
+                      'on the phone until you finish what it is in, so hearing it again, at any speed, costs nothing '
+                      'more.',
                       style: soft,
                     ),
                     const SizedBox(height: Gap.l),
@@ -298,7 +301,7 @@ class _CloudVoicesScreenState extends State<CloudVoicesScreen> {
                           ),
                           TextButton(
                             onPressed: () async {
-                              await _cloud.clearKept();
+                              await OnlineSpeech.instance.clear();
                               await _loadKept();
                             },
                             child: const Text('Clear'),

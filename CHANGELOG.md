@@ -24,6 +24,20 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   open or not. Taken off the charger half way, one stops, and goes on later from there. Tags still
   come at once, and so does a summary you ask for. In Settings, under Tag and summarise articles,
   they can be let go on at any time, as before.
+- **Voices over the internet start at once, and bear a bad line.** For voices on a key of your own
+  (Google, OpenAI, Azure, ElevenLabs). As you open an article its first sentence or two are fetched,
+  so Play is heard straight away. While you listen, a minute is kept ready, and three while the
+  connection struggles; skipping past that asks only for where you land and the minute after it. If
+  the connection goes for longer, your natural voice on the phone reads on, and the online one comes
+  back at the start of a sentence once it can. A request that stalls is given up after a few seconds.
+- **Keep for offline.** In an article's menu, when it is read in one of those voices: the rest of it is
+  fetched, from where you are, to hear without a connection. Nothing is ever fetched whole unless you
+  ask.
+- **What those voices say is kept compressed.** It comes compressed too, so it takes about a twelfth
+  of the data and of the space it did. It goes when you finish the article or the book. What was kept
+  before, uncompressed, is cleared, so a sentence of it heard again is asked for once more.
+- **Google's WaveNet voices cost a quarter of what the app said:** $4 for a million characters, as its
+  Standard ones do.
 - **Videos in articles can be seen.** One from TikTok, Instagram, Vimeo and the like, or a sound from
   Spotify or SoundCloud, was a small line under the text. It now has its picture, with a button that
   plays it on its own site, and says whose it is. Where the site gives no picture, a plain one stands

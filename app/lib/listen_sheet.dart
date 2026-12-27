@@ -192,6 +192,11 @@ class ListenController {
   /// Use [name] for this book, and as the default for its language when it
   /// speaks that language (another language's voice stays this book's own).
   void chooseVoice(String name) {
+    // The natural voice an online one takes over from: it reads while that is
+    // out of reach.
+    for (final v in [voiceName, name]) {
+      if (isNeural(v) && VoiceCatalog.instance.byName(v)?.language == language) prefs.standbyByLanguage[language] = v!;
+    }
     if (bookId != null) {
       prefs.voiceByBook[bookId!] = name;
       prefs.narratedBooks.remove(bookId);

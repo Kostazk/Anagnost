@@ -385,11 +385,15 @@ cannot be replaced says so instead of going quiet.
 A paid voice (ElevenLabs or a cloud voice) fails with a `PaidVoiceError` that says why
 and whether it will likely pass. One that will pass (no network, the service busy or in
 trouble: 429 or 5xx) is asked for the same sentence again twice, after 0.9 and 1.8
-seconds; then the phone's voice reads on "for now", and the paid voice is tried again
-after two minutes, so a tunnel does not lose it for the rest of the book. One that will
-not pass (the key refused, no credit or billing, a voice the service does not have) gives
-way to the phone's voice for that reading, and the line on screen gives the service's
-reason.
+seconds, while more than 20 seconds of speech are in hand; with less, once, and only if it
+said no at once. Then a natural voice on the phone stands in for it (`standbyVoiceOf`: the
+one the reader had for the language before, else the one most of their books are in), or
+the phone's own where there is none. What is in hand is read first, and the line on screen
+comes only once the other voice does. The paid voice is asked again every 10 seconds, after
+three tries every 30, for the next sentence it has not said (`_askAgain`), and reads on
+from the start of a sentence once it answers. One that will not pass (the key refused, no
+credit or billing, a voice the service does not have) gives way for that reading, and the
+line on screen gives the service's reason. Sentences kept of it are read in it either way.
 
 **A voice that cannot keep up** is not a failure, and is not replaced. Since 2.8.0, when a
 natural voice runs dry twice at one speed because it makes speech slower than it is said,
@@ -479,21 +483,33 @@ last four characters. Once added, the voices that speak the book's language show
 book's voice list under *On your own key*, a few per service with *All … voices* for the
 rest; a book in a language the phone has no voice for gets them too.
 
-**Each sentence is asked for once, at normal speed, and kept.** The request is for 16-bit
-PCM at 24 kHz. The sentence is kept on the phone under a hash of what makes the speech
+**Each sentence is asked for once, at normal speed, and kept.** The request is for Opus
+(`opus` at OpenAI, `OGG_OPUS` at Google, `ogg-24khz-16bit-mono-opus` at Azure,
+`opus_48000_32` at ElevenLabs), decoded by the phone (`OnlineSpeech.decode`). If an answer
+cannot be read, or the format is refused, raw sound is asked for while the app is open, and
+is heard but not kept. The sentence is kept on the phone under a hash of what makes the speech
 (the voice, the model, for OpenAI the narration style, and the text), with its word times
 beside it. Hearing it again, at any speed, costs nothing more: another speed is made on
 the phone by WSOLA, pitch kept (`TimeStretchStage.stretch`, 0.5× to 3×), and the word
-times are divided by the speed. ElevenLabs keeps up to 400 MB, the three cloud services
-400 MB between them; the sentences least lately heard go first. The kept sentences are
-counted on each service's screen and can be cleared there.
+times are divided by the speed. It goes when its book or article is finished; until then
+200 MB are kept for all four services, and the sentences least lately heard go first
+([11 §11.10](11-data-model-and-storage.md)). They are counted on each service's screen and
+can be cleared there.
+
+**How much, and when** (`online_speech.dart`, `scheduler.dart`). As a page opens, its first
+sentence or two, 200 characters at most (`makeAhead`). While reading, a minute ahead
+(`onlineAhead`), and three while `OnlineLine.struggling`: an answer slower than 2.5 seconds
+and 8 ms a character, a 429 or 5xx, or none, until five good ones in a row. All of the rest
+only with Keep for offline (`keep_offline.dart`), three sentences at once. One connection is
+kept open between sentences; a request with no answer after 6 seconds when it is waited for
+in silence, or 12 when it is not, is given up, and the connection with it.
 
 | Service | What is asked | Word times |
 |---|---|---|
 | **ElevenLabs** (`eleven_labs.dart`) | `/v1/text-to-speech/<voice>/with-timestamps`, the Flash (`eleven_flash_v2_5`, half the credits) or Multilingual (`eleven_multilingual_v2`) model, with up to 600 characters of the sentence before and after as `previous_text` and `next_text`, so the voice carries on in one tone instead of saying each sentence cold | exact: when each letter is said, from the answer's alignment |
 | **OpenAI** (`cloud_voices.dart`) | `/v1/audio/speech`, `gpt-4o-mini-tts` (the default, told how to read: an audiobook narrator's style the reader can rewrite), `tts-1` or `tts-1-hd`; 13 voices, four of them only with the Mini model | guessed, then put right from pauses |
-| **Google Cloud** | `v1beta1/text:synthesize`, `LINEAR16`. The text is sent as SSML with a `<mark>` before each word and `enableTimePointing: SSML_MARK` (charged for the words only). Chirp, Studio and Journey voices take no marks and get plain text (`googleMarks`) | exact from the marks; guessed for Chirp, Studio and Journey |
-| **Microsoft Azure** | `cognitiveservices/v1` in the key's region (asked for with the key), SSML naming the voice, `raw-24khz-16bit-mono-pcm`; Neural voices only | guessed, then put right from pauses |
+| **Google Cloud** | `v1beta1/text:synthesize`. The text is sent as SSML with a `<mark>` before each word and `enableTimePointing: SSML_MARK` (charged for the words only). Chirp, Studio and Journey voices take no marks and get plain text (`googleMarks`) | exact from the marks; guessed for Chirp, Studio and Journey |
+| **Microsoft Azure** | `cognitiveservices/v1` in the key's region (asked for with the key), SSML naming the voice; Neural voices only | guessed, then put right from pauses |
 
 **Guessed word times** (`CloudVoices.estimateWords`): the speech runs from its first
 sound to its last (10 ms windows, a peak over 800), and each word takes a share by its
@@ -513,7 +529,7 @@ does not have, busy (429), or the service's own trouble (5xx). The last two, and
 at all, count as passing (§4.9).
 
 **Cost** is shown, not charged by TomeVoice: about $4 to $30 for a million characters on
-the cloud services (Google Standard $4, Neural2 and WaveNet $16, Chirp HD $30, Studio
+the cloud services (Google Standard and WaveNet $4, Neural2 $16, Chirp HD $30, Studio
 $160; OpenAI $15, $30 with TTS-1 HD; Azure $15, HD $30), with free characters each month
 at Google and Azure; ElevenLabs in its credits, 0.5 or 1 a character by model. Saving a
 book as audio in a paid voice says what it may cost first (§4.12).
