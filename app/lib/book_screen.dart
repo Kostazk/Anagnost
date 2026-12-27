@@ -356,6 +356,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 store: _store,
                 initialCursor: cursor,
                 lookAt: look,
+                viewSection: at == null && unit == null && chapter != null && !l.isEmpty ? l.chapters[chapter] : null,
                 goThere: look != null && !_entry.finished && (go || (chapter != null && isArticleBook(l.book))),
                 autoplay: play,
                 bookDir: _store.bookDir(_entry.id),

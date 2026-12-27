@@ -621,18 +621,34 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   late final _viewChapter = ValueNotifier<int>(_l.chapterOfUnit(_cursor.value));
   late final _topLine = Listenable.merge([_cursor, _detached, _viewChapter]);
 
+  /// The item to open the text at for [unit]. For the first words of a
+  /// chapter that is its title, and the pictures over them, which no
+  /// sentence is of: opened at the words themselves, an article with a
+  /// picture on top began a screen down.
+  int _openingOf(int unit) {
+    final u = unit.clamp(0, _l.units.length - 1);
+    final c = _l.unitChapter[u];
+    return _l.chapterFirstUnit[c] == u ? _l.chapterFirstItem[c] : _l.unitItem[u];
+  }
+
   /// The item the list opens at: the place being read, or the chapter asked
   /// to be shown.
   late final int _startItem = () {
     if (_l.isEmpty) return 0;
-    final cursorItem = _l.unitItem[_cursor.value.clamp(0, _l.units.length - 1)];
-    // Something picked to look at: shown, the place kept.
-    final look = _reader.lookUnit;
-    if (look >= 0) return _l.unitItem[look.clamp(0, _l.units.length - 1)];
     final view = widget.viewSection;
     final c = view == null ? -1 : _l.chapters.indexOf(view);
-    return c < 0 ? cursorItem : _l.chapterFirstItem[c];
+    // Something picked to look at: shown, the place kept.
+    final look = _reader.lookUnit;
+    if (look >= 0 && (c < 0 || _l.chapterFirstUnit[c] != look)) return _l.unitItem[look.clamp(0, _l.units.length - 1)];
+    return c < 0 ? _openingOf(_cursor.value) : _l.chapterFirstItem[c];
   }();
+
+  /// Whether that is somewhere else than the place being read.
+  bool get _opensAway {
+    final at = _l.unitItem[_cursor.value.clamp(0, _l.units.length - 1)];
+    return _startItem != at && _startItem != _openingOf(_cursor.value);
+  }
+
   final _scroll = ItemScrollController();
 
   /// A PDF's real pages open where [_startItem] has the text open: at
@@ -763,7 +779,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     MarkStore.instance.changes.addListener(_onMarks);
     _onMarks();
     _positions.itemPositions.addListener(_onPositions);
-    if (!_l.isEmpty && (_reader.placeAway || _startItem != _l.unitItem[_cursor.value.clamp(0, _l.units.length - 1)])) {
+    if (!_l.isEmpty && (_reader.placeAway || _opensAway)) {
       _detached.value = true;
       _viewChapter.value = _l.items[_startItem].chapter;
     }
@@ -1179,7 +1195,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         _pageStart = _detached.value ? (_unitAtEyes() ?? _cursor.value) : _cursor.value;
         _pageUnit = null;
       } else {
-        _scrollFrom = _l.unitItem[(_pageUnit ?? _cursor.value).clamp(0, _l.units.length - 1)];
+        _scrollFrom = _l.isEmpty ? 0 : _openingOf(_pageUnit ?? _cursor.value);
       }
       _wasPaged = paged;
       _chrome.value = false;
@@ -1575,12 +1591,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       // Listening, the page is the one the voice is reading on (a sentence
       // runs over a page's foot); otherwise the sentence's own.
       final w = _player.word.value;
-      _paged.showUnit(unit, at: _listening ? (w.unit == unit && w.start >= 0 ? w.start : 0) : null);
+      _paged.showUnit(unit, at: _listening ? (w.unit == unit && w.start >= 0 ? w.start : 0) : null, opening: !_listening);
       return;
     }
     if (_l.isEmpty || !_scroll.isAttached) return;
     final u = unit.clamp(0, _l.units.length - 1);
-    final item = _l.unitItem[u];
+    // The voice is followed to its words; read by eye, a chapter is gone to
+    // where it opens.
+    final item = _listening ? _l.unitItem[u] : _openingOf(u);
     ItemPosition? shown;
     for (final p in _positions.itemPositions.value) {
       if (p.index == item) shown = p;
@@ -1589,7 +1607,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // little at a time: waited for until it reached the foot, a follow moved
     // three quarters of the screen in a third of a second, which reads as
     // dropped frames even when none are.
-    var alignment = 0.18;
+    var alignment = item == 0 ? 0.0 : 0.18;
     if (shown != null) {
       final height = shown.itemTrailingEdge - shown.itemLeadingEdge;
       if (height > 0.75) {
@@ -3899,8 +3917,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     // Built afresh after the first time (back from a PDF's real pages), the
     // list opens at the place, not where the book was opened.
-    final initial = _scrollFrom ??
-        (_textShown ? _l.unitItem[_cursor.value.clamp(0, _l.units.length - 1)] : _startItem);
+    final initial = _scrollFrom ?? (_textShown ? _openingOf(_cursor.value) : _startItem);
     _textShown = true;
     // A wide screen keeps a comfortable line (about 70 characters), centred.
     final look = _style.look;

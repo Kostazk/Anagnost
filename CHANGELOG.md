@@ -5,6 +5,12 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## Unreleased
+
+- **An article opens at its top.** One with a picture over its text opened a screen down, at its
+  first sentence, with the title and the picture out of sight above. So did a chapter with one. One
+  you have begun still opens where you were.
+
 ## 1.1.0 (2026-12-27)
 
 - **Reading lists.** A list someone keeps online, such as a weekly digest or a syllabus, has a page
