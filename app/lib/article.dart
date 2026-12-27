@@ -66,8 +66,11 @@ class Article {
   /// The video it is, for one that is there to be watched.
   final SavedVideo? video;
 
-  bool get suspicious => paywall || (!whole && words < 150) ||
+  bool get suspicious => paywall || (!whole && words < 150 && !_asManyAsSaid) ||
       (expectedWords != null && words * 2 < expectedWords!);
+
+  /// Short as it is, it has about as many words as its site says.
+  bool get _asManyAsSaid => expectedWords != null && expectedWords! * 10 >= words * 7 && expectedWords! * 10 <= words * 12;
 
   /// The site's own name ("The Guardian"), or its address ("example.com").
   final String site;
@@ -3326,10 +3329,20 @@ String? _cleanByline(String? s) {
   if (s == null) return null;
   var t = _clean(s).replaceFirst(RegExp(r'^(by|written by|posted by|words by|text by|author:?)\s+', caseSensitive: false), '');
   t = t.split(RegExp(r'\s+[|·•—]\s+|\s+-\s+|\n')).first.trim();
-  t = t.replaceAll(RegExp(r'[,;:]+$'), '').trim();
+  // In the one box with the name, on some sites.
+  t = t.replaceFirst(_dateAfter, '').replaceAll(RegExp(r'[,;:]+$'), '').trim();
   if (t.isEmpty || t.length > 100 || t.contains('://') || _noName.hasMatch(t) || !RegExp(r'\p{L}', unicode: true).hasMatch(t)) return null;
   return t;
 }
+
+/// A date at the end of a line, and what comes after it.
+final _dateAfter = RegExp(
+  r'[\s,]+(on\s+)?(\p{L}+day,?\s+)?'
+  r'(MONTH\s+\d{1,2}(st|nd|rd|th)?,?\s+\d{4}|\d{1,2}(st|nd|rd|th)?\s+MONTH,?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4})(?!\d).*$'
+      .replaceAll('MONTH', r'(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ιαν|φεβ|μ[αά]ρ|απρ|μα[ιίϊΐ]|ιο[υύ]ν|ιο[υύ]λ|α[υύ]γ|σεπ|οκτ|νοε|δεκ)\p{L}*\.?'),
+  caseSensitive: false,
+  unicode: true,
+);
 
 /// The day at the start of an ISO 8601 date ("2026-03-03T10:00:00Z"), as
 /// the site wrote it (not moved to another time zone).

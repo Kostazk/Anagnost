@@ -1125,6 +1125,20 @@ void main() {
       ]);
     });
 
+    test('a writer named in one box with the date goes by the name alone', () {
+      String? by(String line) => extractArticle(
+              '<html><head><title>The garden</title></head><body><article><h1>The garden</h1><div class="byline">$line</div>'
+              '${'<p>A paragraph with enough words in it to be read as the text of this article. It goes on.</p>' * 6}</article></body></html>',
+              url: Uri.parse('https://example.org/garden'))
+          .byline;
+      expect(by('<em>By </em><a href="/ada"><span>Ada Field</span></a> <span><em>December 21, 2026</em></span>'), 'Ada Field');
+      expect(by('By Ada Field, Monday, 21 Dec. 2026 at 10:30'), 'Ada Field');
+      expect(by('Ada Field and Tom May 3rd October 2026'), 'Ada Field and Tom May');
+      expect(by('Άντα Φιλντ 21 Δεκεμβρίου 2026'), 'Άντα Φιλντ');
+      expect(by('Άντα Φιλντ 21/12/2026'), 'Άντα Φιλντ');
+      expect(by('By Augusta May'), 'Augusta May');
+    });
+
     test('a Medium post: no author box, read time, claps or more stories', () {
       final a = extractArticle(
         mediumPage,

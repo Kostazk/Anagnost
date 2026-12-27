@@ -24,6 +24,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   plays it on its own site, and says whose it is. Where the site gives no picture, a plain one stands
   in its place. One filmed upright leaves room for the text. An article saved before has them once
   you choose Get it again from the site.
+- **Two small things put right.** The box before an article is saved no longer warns that a site says
+  it has seven words when more were found, nor doubts a short piece that is all there. A date in one
+  line with the writer's name no longer sticks to the name.
 
 ## 1.1.0 (2026-12-27)
 
