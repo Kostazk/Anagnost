@@ -82,10 +82,17 @@ void main() {
   });
 
   group('scrolled', () {
-    Future<void> open(WidgetTester tester, {ReadingCursor at = ReadingCursor.zero, ReadingCursor? look, int? part}) async {
+    Future<void> open(WidgetTester tester,
+        {ReadingCursor at = ReadingCursor.zero, ReadingCursor? look, int? part, bool play = false, ReadingLayout? of}) async {
       phone(tester);
       await tester.pumpWidget(MaterialApp(
-        home: ReaderScreen(layout: layout, initialCursor: at, lookAt: look, viewSection: part, goThere: look != null),
+        home: ReaderScreen(
+            layout: of ?? layout,
+            initialCursor: at,
+            lookAt: look,
+            viewSection: part,
+            goThere: look != null && !play,
+            autoplay: play),
       ));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -110,6 +117,35 @@ void main() {
     testWidgets('one begun opens at its place', (tester) async {
       final unit = layout.units.indexWhere((u) => u.text.startsWith('Paragraph 5 of the sails'));
       await open(tester, at: cursorOf(layout.units[unit]));
+      expect(at(tester, 'Paragraph 5 of the sails')!.top, inInclusiveRange(20, 300));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    // Played as it opened, the page did not yet know what it showed: it took
+    // the first words for far away, and slid a screen past them.
+    for (final again in [false, true]) {
+      testWidgets('one ${again ? 'listened to again' : 'listened to'} from its first words opens there', (tester) async {
+        final plain = ReadingLayout.build(ingestString(
+          '# The mill\n\n${[for (var i = 0; i < 40; i++) 'Paragraph $i of the mill. It goes on for a line or two, as they do. Then it ends.'].join('\n\n')}',
+          filename: 'mill.md',
+        ));
+        await open(
+          tester,
+          of: plain,
+          play: true,
+          at: again ? cursorOf(plain.units.last) : ReadingCursor.zero,
+          look: again ? startOfText(plain) : null,
+        );
+        expect(at(tester, 'Paragraph 0 of the mill')?.top, inInclusiveRange(0, 300));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    testWidgets('one begun and listened to opens at its place', (tester) async {
+      final unit = layout.units.indexWhere((u) => u.text.startsWith('Paragraph 5 of the sails'));
+      await open(tester, at: cursorOf(layout.units[unit]), play: true);
       expect(at(tester, 'Paragraph 5 of the sails')!.top, inInclusiveRange(20, 300));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));

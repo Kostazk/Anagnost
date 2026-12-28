@@ -1696,8 +1696,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     _programmaticScroll = true;
     final duration = Motion.of(context, Motion.follow);
-    // Motion turned down: go straight there.
-    if (duration == Duration.zero) {
+    // Asked for as the book opens (Listen), before the list has said what it
+    // shows: nothing is far away yet. (Travelled to, the first words were
+    // slid past by a whole screen, and the page stood there until the voice
+    // came to the next sentence.) And motion turned down: go straight there.
+    if (duration == Duration.zero || _positions.itemPositions.value.isEmpty) {
       _scroll.jumpTo(index: item, alignment: alignment);
       _programmaticScroll = false;
       return;

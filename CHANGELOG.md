@@ -57,6 +57,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   you have set, and a tap lists the others. It was a bare row of numbers.
 - **Listen again starts over.** On the page of an article or a book you had finished, it read only the
   last sentence. So did Read aloud, in the menu of a finished one in the library.
+- **The page stays with the voice as it begins.** Listening to an article from its first words, the
+  page slid a screen past them and came back at the second sentence. It now opens where the voice is.
 
 ## 1.2.0 (2026-12-27)
 
