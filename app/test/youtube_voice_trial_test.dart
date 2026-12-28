@@ -204,6 +204,7 @@ void main() {
   testWidgets('an ad is waited for, a lost connection is not', (tester) async {
     final player = _Player(tester);
     await player.open();
+    await player.says(2.4);
     await player.says(6.5);
     await player.says(6.5, state: 3, still: 25);
     expect(find.textContaining('showing an ad'), findsOneWidget);
@@ -218,6 +219,7 @@ void main() {
   testWidgets('closed while paused, nothing is read', (tester) async {
     final player = _Player(tester);
     await player.open();
+    await player.says(2.4);
     await player.says(6.5);
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();
