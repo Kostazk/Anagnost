@@ -28,10 +28,14 @@ class VoiceInfo {
 
   String get language => locale.split(RegExp('[-_]')).first.toLowerCase();
 
-  String get region {
-    final parts = locale.split(RegExp('[-_]'));
-    return parts.length > 1 ? parts[1].toUpperCase() : '';
-  }
+  /// The country, passing over letters named before it: "TW" in "zh-Hant-TW",
+  /// none in "ff-Latn".
+  String get region => locale
+      .split(RegExp('[-_]'))
+      .skip(1)
+      .takeWhile((p) => p.length > 1)
+      .firstWhere((p) => RegExp(r'^([A-Za-z]{2}|\d{3})$').hasMatch(p), orElse: () => '')
+      .toUpperCase();
 
   /// "English (UK)".
   String get languageLabel {
@@ -130,15 +134,15 @@ class VoiceCatalog extends ChangeNotifier {
   /// [list] without the voices an engine only claims to have. Asked for its
   /// voices, Speech Central's names its speakers, which read a handful of
   /// languages, and one more for every language Android knows, two hundred of
-  /// them, called by the language's code alone ("cy"). Those are its default
-  /// speaker, who does not speak it.
+  /// them, called by the language's code alone ("cy", and "ff" for "ff-Latn").
+  /// Those are its default speaker, who does not speak it.
   ///
   /// An engine with no speakers named (eSpeak) has its languages so, and
   /// means them.
   @visibleForTesting
   static List<VoiceInfo> withoutClaims(List<VoiceInfo> list) {
-    String plain(String s) => s.toLowerCase().replaceAll('_', '-');
-    bool bare(VoiceInfo v) => plain(v.name) == plain(v.locale);
+    Set<String> parts(String code) => {...code.toLowerCase().split(RegExp('[-_#]+'))};
+    bool bare(VoiceInfo v) => parts(v.locale).containsAll(parts(v.name));
     final claimed = {
       for (final v in list)
         if (bare(v)) v.language,
@@ -198,15 +202,28 @@ class VoiceCatalog extends ChangeNotifier {
     return null;
   }
 
-  /// The voice to use for [language] when the user has not chosen one: a
-  /// speaker of its own, so it is one the list can show as chosen. With no
-  /// voice for [language] on the phone, one for [voiceLanguageFor].
+  /// The voice to use for [language] when the user has not chosen one: the
+  /// phone's own, or one downloaded here where that has none.
+  VoiceInfo? bestFor(String language) => downloadedFor(language) ?? phoneVoiceFor(language);
+
+  /// The natural voice downloaded here that speaks [language], when the
+  /// phone's engine has none that does: better a French voice for a French
+  /// article than the phone's English one. Null when the engine has its own.
+  VoiceInfo? downloadedFor(String language) {
+    bool speaks(VoiceInfo v) => sameLanguage(v.language) == sameLanguage(language);
+    return voices.any(speaks) ? null : all.where(speaks).firstOrNull;
+  }
+
+  /// The phone's own voice for [language], which also reads where a natural
+  /// one fails: a speaker of its own, so it is one the list can show as
+  /// chosen. With no voice for [language] on the phone, one for
+  /// [voiceLanguageFor].
   ///
   /// None for a language with letters of its own (Bengali, Hindi, Arabic…)
   /// when no voice here reads them: an English voice handed Bengali text
   /// says nothing, or stalls, and the reader is better told there is no
   /// Bengali voice, and where to get one.
-  VoiceInfo? bestFor(String language) {
+  VoiceInfo? phoneVoiceFor(String language) {
     final pick = SpeechService.pickVoice(
       [for (final v in _withoutAliases(voices)) v.toMap()],
       voiceLanguageFor(language),
@@ -229,7 +246,7 @@ class VoiceCatalog extends ChangeNotifier {
     'zh': 'hani', 'ja': 'jpan', 'ko': 'kore',
   };
 
-  static String _script(String language) => _scripts[language] ?? 'latn';
+  static String _script(String language) => _scripts[sameLanguage(language)] ?? 'latn';
 
   /// Whether [language] has letters of its own, not Latin ones.
   static bool ownLetters(String language) => _script(language) != 'latn';
@@ -249,7 +266,7 @@ class VoiceCatalog extends ChangeNotifier {
   /// language, its relative ([relatedLanguage]), the same letters, or any
   /// voice for a book in Latin letters.
   static bool readsLettersOf(String voice, String language) =>
-      voice == language ||
+      sameLanguage(voice) == sameLanguage(language) ||
       relatedLanguage[language] == voice ||
       _script(language) == 'latn' ||
       _script(voice) == _script(language);
@@ -300,6 +317,9 @@ class VoiceCatalog extends ChangeNotifier {
   String voiceLanguageFor(String language) {
     bool has(String l) => voices.any((v) => v.language == l);
     if (has(language)) return language;
+    // Its own by another code: "nb" for "no".
+    final alike = voices.where((v) => sameLanguage(v.language) == sameLanguage(language)).firstOrNull;
+    if (alike != null) return alike.language;
     final near = relatedLanguage[language];
     if (near != null && has(near)) return near;
     // In the same letters (Marathi in a Hindi voice, both Devanagari).

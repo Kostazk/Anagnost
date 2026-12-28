@@ -616,7 +616,9 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
   /// The voice looked at, beside the list: the one in use until another is.
   Widget _pane(BuildContext context) {
     final v = _all.where((v) => v.voiceName == _open).firstOrNull ??
-        _all.where((v) => v.voiceName == _c.voiceName).firstOrNull;
+        _all.where((v) => v.voiceName == _c.voiceName).firstOrNull ??
+        // None of these is in use: another language's reads for this one.
+        _all.firstOrNull;
     if (v == null) return const SizedBox.shrink();
     final soft = Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.4);
     final playing = _samples.isPlaying(v);

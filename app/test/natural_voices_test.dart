@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_spike/find_voice_screen.dart';
+import 'package:tomevoice_spike/listen_sheet.dart';
 import 'package:tomevoice_spike/neural_screen.dart';
 import 'package:tomevoice_spike/neural_voices.dart';
 import 'package:tomevoice_spike/prefs.dart';
@@ -361,6 +362,30 @@ void main() {
       expect(retired?.locale, 'de-DE');
       expect(retired?.quality, 'high');
       expect([for (final v in natural.installedVoices) v.id], ['en_US-kristin-medium', 'de_DE-retired-high']);
+    });
+
+    test('one is read in without being chosen where the phone has none for its language', () {
+      final phone = VoiceCatalog.instance;
+      addTearDown(() => phone.voices = const []);
+      const english = VoiceInfo(name: 'bm_daniel', locale: 'en-GB', quality: 400, networkRequired: false, installed: true);
+      const french = VoiceInfo(name: 'fr-fr-x-frb', locale: 'fr-FR', quality: 400, networkRequired: false, installed: true);
+      final siwis = catalog.voices.firstWhere((v) => v.language == 'fr' && v.pack == null);
+      install(root, siwis);
+      natural.attach(root);
+      // The usual English voice does not stand in for a French one that is here.
+      ListenController article(String language) => ListenController(
+          prefs: ListeningPrefs(voiceByLanguage: {'en': 'bm_daniel'}), language: language, article: true,
+          onChanged: ({required bool restart}) {});
+
+      phone.voices = const [english];
+      expect(phone.bestFor('fr')!.name, siwis.voiceName);
+      expect(article('fr').voiceName, siwis.voiceName);
+      expect(phone.phoneVoiceFor('fr')!.name, 'bm_daniel', reason: 'should the French one fail');
+      expect(article('en').voiceName, 'bm_daniel');
+      // The phone's own French voice goes on reading, as before.
+      phone.voices = const [english, french];
+      expect(phone.bestFor('fr')!.name, 'fr-fr-x-frb');
+      expect(article('fr').voiceName, 'fr-fr-x-frb');
     });
 
     test("removing the voice the engine reads pronunciation through keeps that data until the next start",

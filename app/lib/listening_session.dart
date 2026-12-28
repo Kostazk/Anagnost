@@ -24,9 +24,10 @@ import 'web_reader.dart';
 /// is out of reach: the one its reader had before it, else the one most of
 /// their books are read in, else any there is. Null with none.
 String? standbyVoice(ListeningPrefs prefs, String language) {
+  bool speaks(NeuralVoice v) => sameLanguage(v.language) == sameLanguage(language);
   bool here(String? name) {
     final v = neuralVoiceFor(name);
-    return v != null && v.language == language && NeuralVoices.instance.readable(v);
+    return v != null && speaks(v) && NeuralVoices.instance.readable(v);
   }
 
   for (final name in [prefs.standbyByLanguage[language], prefs.voiceByLanguage[language]]) {
@@ -37,7 +38,7 @@ String? standbyVoice(ListeningPrefs prefs, String language) {
     books[name] = (books[name] ?? 0) + 1;
   }
   if (books.isNotEmpty) return books.entries.reduce((a, b) => b.value > a.value ? b : a).key;
-  return NeuralVoices.instance.readableVoices.where((v) => v.language == language).firstOrNull?.voiceName;
+  return NeuralVoices.instance.readableVoices.where(speaks).firstOrNull?.voiceName;
 }
 
 /// The scheduler that reads [layout] of book [bookId] aloud, as the reader
@@ -109,7 +110,7 @@ PlaybackScheduler readingScheduler({
     dialogueVoiceOf: () => listen().dialogueVoice,
     pitchOf: (voice) => prefs().pitchOf(voice),
     quoteOpenAt: quoteOpenAt,
-    fallbackVoiceOf: () => VoiceCatalog.instance.bestFor(language)?.name,
+    fallbackVoiceOf: () => VoiceCatalog.instance.phoneVoiceFor(language)?.name,
     standbyVoiceOf: () => standbyVoice(prefs(), language),
     // A book in letters no voice here reads (Bengali, with Samsung's engine
     // alone): said so, not handed to a voice that crashes on it.

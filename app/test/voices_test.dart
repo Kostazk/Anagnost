@@ -365,6 +365,9 @@ void main() {
       phone('bm_daniel', 'en-GB'),
       phone('en', 'en'),
       for (final l in claimed) phone(l, l),
+      // Android adds the letters a language is written in, and the engine does not.
+      phone('ff', 'ff-Latn'),
+      phone('zh_TW_#Hant', 'zh-Hant-TW'),
     ];
     expect([for (final v in VoiceCatalog.withoutClaims(list)) v.name], ['bm_daniel']);
     // One with no speakers named has its languages so, and means them.
@@ -372,6 +375,12 @@ void main() {
     // A few by their code alone are its default voices.
     final few = [phone('en-us-x-iob-local', 'en-US'), phone('cy', 'cy'), phone('de_DE', 'de-DE')];
     expect(VoiceCatalog.withoutClaims(few), few);
+  });
+
+  test('a country is told from the letters named before it', () {
+    String of(String locale) => phone('v', locale).region;
+    expect([for (final l in ['en-GB', 'en_us', 'zh-Hant-TW', 'es-419', 'ff-Latn', 'el', 'en-x-gb']) of(l)],
+        ['GB', 'US', 'TW', '419', '', '', '']);
   });
 
   test('a language with two codes is one language', () {
@@ -383,6 +392,13 @@ void main() {
     ListenController(prefs: prefs, language: 'no', article: true, onChanged: ({required bool restart}) {})
         .chooseVoice('nb-no-x-cfl-local');
     expect(article.voiceName, 'nb-no-x-cfl-local');
+
+    // With nothing chosen, not the phone's own language in its place.
+    catalog.phoneLanguage = 'en';
+    addTearDown(() => catalog.phoneLanguage = null);
+    catalog.voices = [phone('en-us-x-iob-local', 'en-US'), phone('nb-no-x-cfl-local', 'nb-NO'), phone('cmn-x', 'cmn-CN')];
+    expect(catalog.bestFor('no')!.name, 'nb-no-x-cfl-local');
+    expect(catalog.bestFor('zh')!.name, 'cmn-x', reason: 'and it reads Chinese letters');
   });
 
   test("a language's usual voice speaks that language", () {
