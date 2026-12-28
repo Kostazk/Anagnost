@@ -235,4 +235,48 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });
+
+  // Its place is kept at its last words: Listen again read those alone.
+  for (final play in [true, false]) {
+    testWidgets('a finished one ${play ? 'listened to again starts over' : 'opened to read stays where it is'}',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 6000);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      Future<void> pumps(int n) async {
+        for (var i = 0; i < n; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      late LibraryStore store;
+      late LibraryEntry entry;
+      late ReadingLayout l;
+      await tester.runAsync(() async {
+        (store, entry) = await article([for (var p = 0; p < 12; p++) para(p)].join());
+        l = await store.loadLayout(entry.id);
+        await store.saveCursor(entry.id, cursorOf(l.units.last), 1);
+        await store.markListened(entry.id);
+        entry = (await store.list(all: true)).firstWhere((e) => e.id == entry.id);
+      });
+      expect(entry.finished, isTrue);
+      await tester.pumpWidget(MaterialApp(home: BookScreen(store: store, entry: entry)));
+      // The buttons wait for the text to be loaded.
+      final button = find.ancestor(
+          of: find.text(play ? 'Listen again' : 'Read'), matching: find.bySubtype<ButtonStyleButton>());
+      bool ready() => button.evaluate().isNotEmpty && tester.widget<ButtonStyleButton>(button).enabled;
+      for (var i = 0; i < 20 && !ready(); i++) {
+        await pumps(5);
+      }
+      await tester.tap(button);
+      await pumps(60);
+      final reader = tester.widget<ReaderScreen>(find.byType(ReaderScreen));
+      expect(reader.autoplay, play);
+      final place = await tester.runAsync(() => store.cursorFor(entry.id));
+      expect(l.unitForCursor(place!, saved: true), play ? 0 : l.units.length - 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 }

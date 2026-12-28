@@ -1467,7 +1467,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                 SheetAction(
                   icon: Icons.play_arrow_rounded,
                   label: e.isAudiobook ? 'Play' : 'Read aloud',
-                  detail: e.progress > 0 ? 'From where you left off' : 'From the beginning',
+                  // A finished one starts over; a web novel may have more to come.
+                  detail: e.progress > 0 && (!e.finished || e.isWeb) ? 'From where you left off' : 'From the beginning',
                   onTap: () => Navigator.pop(ctx, 'play'),
                 ),
               SheetAction(

@@ -55,6 +55,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   there, Edit details.
 - **The daily goal is a line like any other setting.** In History, Stats, it says how many minutes a day
   you have set, and a tap lists the others. It was a bare row of numbers.
+- **Listen again starts over.** On the page of an article or a book you had finished, it read only the
+  last sentence. So did Read aloud, in the menu of a finished one in the library.
 
 ## 1.2.0 (2026-12-27)
 

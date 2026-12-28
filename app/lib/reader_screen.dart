@@ -98,7 +98,12 @@ export 'reader_text.dart' show directionOfLanguage, wordAt;
 
 const _svc = SpeechService();
 
-/// Open [entry] in the reader, straight to where it was left.
+/// Where a finished book is read again from. Its place is kept at its last
+/// words, and Play from there read those alone.
+ReadingCursor? startOfText(ReadingLayout layout) => layout.isEmpty ? null : cursorOf(layout.units.first);
+
+/// Open [entry] in the reader, straight to where it was left; a finished one
+/// asked to read aloud, from its first words.
 Future<void> openBook(
   BuildContext context,
   LibraryStore store,
@@ -204,11 +209,14 @@ class _BookLoaderState extends State<BookLoader> {
   int _round = 0;
 
   late Future<(ReadingLayout, ReadingCursor, ReadingCursor?)> _load =
-      widget.layout == null ? _loadAt(widget.at) : _given(widget.layout!, widget.lookAt);
+      widget.layout == null ? _loadAt(widget.at, again: _again) : _given(widget.layout!, widget.lookAt);
+
+  /// Listen again: a finished book asked to read aloud starts over.
+  bool get _again => widget.autoplay && widget.entry.finished;
 
   Future<(ReadingLayout, ReadingCursor, ReadingCursor?)> _given(ReadingLayout layout, ReadingCursor? look) async {
     // Made again since the page before this one loaded it.
-    if (widget.store.isOutdated(_entry.id, layout)) return _loadAt(null);
+    if (widget.store.isOutdated(_entry.id, layout)) return _loadAt(null, again: _again);
     final cursor = await widget.store.cursorFor(_entry.id);
     // What the reader reads beside the book (its marks, rules, journal):
     // attached a moment after the shelf shows (see LibraryStore.attached).
@@ -218,7 +226,7 @@ class _BookLoaderState extends State<BookLoader> {
 
   // The place is read after the layout: loading may re-parse the book and
   // carry the saved place over to the new structure first.
-  Future<(ReadingLayout, ReadingCursor, ReadingCursor?)> _loadAt(Mark? at) async {
+  Future<(ReadingLayout, ReadingCursor, ReadingCursor?)> _loadAt(Mark? at, {bool again = false}) async {
     await takeArticleParts(widget.store, _entry.id);
     await takeTranslation(widget.store, _entry.id);
     final layout = await widget.store.loadLayout(_entry.id);
@@ -226,7 +234,7 @@ class _BookLoaderState extends State<BookLoader> {
     await widget.store.attached;
     // A mark opened: looked at, the place kept (see ReaderScreen.lookAt).
     if (at != null && !layout.isEmpty) return (layout, cursor, cursorOf(layout.units[unitOfMark(layout, at)]));
-    return (layout, cursor, null);
+    return (layout, cursor, again ? startOfText(layout) : null);
   }
 
   /// The book read again (see ReaderScreen.reopen): the reader built anew

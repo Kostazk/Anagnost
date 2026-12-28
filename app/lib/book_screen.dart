@@ -345,7 +345,10 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 ? cursorOf(l.units[unit.clamp(0, l.units.length - 1)])
                 : chapter != null
                     ? cursorOf(l.units[l.chapterFirstUnit[chapter]])
-                    : null);
+                    // Listen again: from the first words.
+                    : play && _entry.finished
+                        ? startOfText(l)
+                        : null);
     if (!mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => BookTint(
