@@ -5,7 +5,7 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## Unreleased
+## 1.3.0 (2026-12-29)
 
 - **Find a voice.** A voice is chosen one step at a time: Anagnost's own or a speech engine's; made on
   this phone or online; by which model, or from whom; which pack of theirs; then the voice. It opens
@@ -42,6 +42,12 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   Welsh is no longer given a voice that cannot read it.
 - **A voice you downloaded reads its language.** Where your phone has no French voice of its own, a
   French article is read in the one you downloaded here, with nothing to choose first.
+- **A video in its own voice.** On an unfolded phone, a YouTube video saved with its captions can be read
+  in the voice of whoever is speaking: Try the video's voice, in the menu while you read it. YouTube's
+  player plays in the corner of the page, and can be tucked half away; the words are on your own page,
+  set as you set it, and are lit as they are said. A tap on a sentence goes there. If the video will not
+  play on, Anagnost's voice takes over at that sentence. It needs a connection, YouTube may show its
+  adverts, and it stops when you leave the app or lock the phone.
 - **Copy the text.** In the menu of an article's page: all of it at once, to paste into notes or an
   email. It comes under its title, who wrote it, where it is from and its address, with its headings,
   lists and tables, and without its pictures. A translation is copied when that is what you are

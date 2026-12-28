@@ -84,7 +84,7 @@ import 'stats.dart';
 import 'theme.dart';
 import 'ui.dart';
 import 'video.dart' show clockTime, videoFrom, youtubeVideoOf;
-import 'youtube_voice_trial.dart';
+import 'youtube_voice.dart';
 import 'voice_glow.dart';
 import 'vocabulary.dart';
 import 'voice_offers.dart';
@@ -3922,7 +3922,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// Over a chapter's first line in pages: nothing when its title has its number.
   String _chapterLabel(int c) => _digit.hasMatch(_l.chapterTitle(c)) ? '' : 'CHAPTER ${_chapterNumber(c)}';
 
-  String? get _trialVideo {
+  String? get _videoWithVoice {
     if (!Platform.isAndroid ||
         _direction != TextDirection.ltr ||
         MediaQuery.sizeOf(context).width < 600 ||
@@ -3953,7 +3953,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       MaterialPageRoute(
         builder: (_) => carryTint(
           context,
-          YoutubeVoiceTrial(
+          YoutubeVoicePage(
             videoId: id,
             layout: _l,
             ranges: ranges,
@@ -3997,7 +3997,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           final address? => () => unawaited(openOriginal(context, address)),
           null => null,
         },
-        onVideoVoice: switch (_trialVideo) {
+        onVideoVoice: switch (_videoWithVoice) {
           final id? => () => unawaited(_tryVideoVoice(id)),
           null => null,
         },

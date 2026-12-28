@@ -42,7 +42,8 @@ browser may install apps. After that the app says when there is a newer one.
 - **Threads from X**, whole, with their pictures. Words that are only in a picture, such as a
   photographed page, are read out of it and put under it.
 - **Videos.** A YouTube video that has captions can be read like an article, in paragraphs, with its
-  chapters as headings. Hold a sentence to watch from there.
+  chapters as headings. Hold a sentence to watch from there. On an unfolded phone it can also be read in
+  its own voice: YouTube's player sits in the corner of the page, and the words are lit as they are said.
 - **From your computer**, through a free Instapaper account and its browser button.
 - **Reading lists** kept online, by you or by others: a weekly digest, a syllabus. You see why each piece
   is on it, and add what you want. What is next on each waits at the end of To read.
@@ -114,7 +115,8 @@ when you ask. To be translated, an article is sent to DeepL.
 
 - It opens nothing you could not open yourself. For a page that needs your sign-in there is a browser
   inside the app, where you sign in as you would in any other.
-- A video's sound stays on YouTube, whose rules let no other app take it.
+- A video's sound is not taken from YouTube, whose rules let no other app do that. Its own voice is heard
+  through YouTube's player, with whatever adverts it shows, and stops when you leave the app.
 - The models are small. Summaries are checked for names the article never mentions, but they can still
   miss the point, and a translation of a video's captions has gaps and mistakes.
 - The larger model takes 2.7 GB of storage and wants a recent phone. The rest works without it.

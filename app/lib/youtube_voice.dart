@@ -29,8 +29,8 @@ typedef VideoVoiceResult = ({int unit, bool useVoice, bool failed});
 /// A captioned video read in its own voice: the reader's pages, set as the
 /// reader sets them, with the video playing in their top corner. The reader
 /// keeps the place, and takes its voice back if the video fails.
-class YoutubeVoiceTrial extends StatefulWidget {
-  const YoutubeVoiceTrial({
+class YoutubeVoicePage extends StatefulWidget {
+  const YoutubeVoicePage({
     super.key,
     required this.videoId,
     required this.layout,
@@ -58,10 +58,10 @@ class YoutubeVoiceTrial extends StatefulWidget {
   final String? Function(int chapter)? chapterLabel;
 
   @override
-  State<YoutubeVoiceTrial> createState() => _YoutubeVoiceTrialState();
+  State<YoutubeVoicePage> createState() => _YoutubeVoicePageState();
 }
 
-class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindingObserver {
+class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBindingObserver {
   /// The least YouTube lets its player be, and how much of it is left on the
   /// screen tucked away: over half, or it may not go on by itself.
   static const _playerSize = 200.0;

@@ -11,7 +11,7 @@ import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_chrome.dart' show BackToReadingPill;
 import 'package:tomevoice_spike/scheduler.dart' show WordMark;
 import 'package:tomevoice_spike/transcript.dart';
-import 'package:tomevoice_spike/youtube_voice_trial.dart';
+import 'package:tomevoice_spike/youtube_voice.dart';
 
 /// The page over a player that does as it is told here.
 class _Player {
@@ -67,7 +67,7 @@ class _Player {
       home: Builder(
         builder: (context) => TextButton(
           onPressed: () async => result = await Navigator.of(context).push<VideoVoiceResult>(MaterialPageRoute(
-            builder: (_) => YoutubeVoiceTrial(
+            builder: (_) => YoutubeVoicePage(
               videoId: 'abcdefghijk',
               layout: layout,
               ranges: ranges,
@@ -185,7 +185,7 @@ void main() {
         pages: true, pageLayout: PageLayout.one, pageTurn: 'none', textSize: 13, margin: 40, lineHeight: 1.9,
         justify: true, indent: true, pageTone: 'papyrus');
     await player.open(prefs: prefs);
-    final style = PageStyle.of(tester.element(find.byType(YoutubeVoiceTrial)), prefs);
+    final style = PageStyle.of(tester.element(find.byType(YoutubeVoicePage)), prefs);
     expect(player.book.look.key, style.look.key);
     expect(player.book.paper, style.paper);
     expect(player.book.look.margin, 40);
