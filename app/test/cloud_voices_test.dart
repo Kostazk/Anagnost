@@ -3,18 +3,21 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
+import 'package:tomevoice_document/tomevoice_document.dart' show ReadingLayout, ingestString;
 import 'package:tomevoice_spike/cloud_voices.dart';
 import 'package:tomevoice_spike/find_voice_screen.dart';
 import 'package:tomevoice_spike/listen_sheet.dart';
-import 'package:tomevoice_spike/neural_voices.dart' show firstNeuralVoices;
+import 'package:tomevoice_spike/neural_voices.dart' show firstNeuralVoices, wavBytes;
 import 'package:tomevoice_spike/online_speech.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/scheduler.dart';
 import 'package:tomevoice_spike/secrets.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 import 'package:tomevoice_spike/voice_offers.dart';
@@ -83,6 +86,10 @@ class _Fake {
   /// Answered to everything, whatever was asked.
   String? instead;
 
+  /// The key is taken for this many sentences, and refused from then on.
+  int? takenFor;
+  int refusals = 0;
+
   /// Google voices listed besides its usual three.
   List<String> more = const [];
 
@@ -107,7 +114,9 @@ class _Fake {
       await res.close();
       return;
     }
-    if (key != 'good-key') {
+    final gone = path.contains('synthesize') && speechAsked >= (takenFor ?? speechAsked + 1);
+    if (gone) refusals++;
+    if (key != 'good-key' || gone) {
       res.statusCode = path.contains('googleapis') || req.uri.queryParameters.containsKey('key') ? 400 : 401;
       res.write(jsonEncode({
         'error': {'code': 'invalid_api_key', 'message': 'API key not valid. Please pass a valid API key.'},
@@ -160,6 +169,68 @@ class _Fake {
     }
     await res.close();
   }
+}
+
+/// Reading aloud with the real online voices, as the app asks for them; a
+/// voice on the phone is a hum, and the phone's player is a count.
+class _Reads extends SpeechService {
+  _Reads(this.dir);
+
+  final String dir;
+  final said = <({String voice, String text})>[];
+  int frames = 0;
+  int head = 0;
+
+  @override
+  Future<Map<String, Object?>> synthesise({
+    required String text,
+    String? engineId,
+    String? voiceName,
+    double rate = 1.0,
+    double pitch = 1.0,
+    bool urgent = true,
+    String? previousText,
+    String? nextText,
+  }) async {
+    final Map<String, Object?> made;
+    if (isOnline(voiceName)) {
+      made = await CloudVoices.instance.synthesise(voiceName: voiceName!, text: text, speed: rate, outDir: dir, soon: urgent);
+    } else {
+      final hum = Float32List.fromList([for (var i = 0; i < 24000; i++) 0.2 * math.sin(2 * math.pi * 220 * i / 24000)]);
+      final f = File('$dir/hum${said.length}.wav')..writeAsBytesSync(wavBytes(hum, 24000));
+      made = {'wavPath': f.path, 'engineId': 'test', 'rangeEvents': <Object?>[]};
+    }
+    said.add((voice: voiceName ?? '', text: text));
+    return made;
+  }
+
+  @override
+  Future<int> enqueue(Uint8List pcm, int sampleRate) async {
+    final start = frames;
+    frames += pcm.length ~/ 2;
+    return start;
+  }
+
+  @override
+  Future<int> position({bool raw = false}) async => head = math.min(head + 1, math.max(0, frames - 1));
+
+  @override
+  Future<String> requestFocus() async => SpeechService.focusGranted;
+
+  @override
+  Future<void> stopPlayback() async => frames = head = 0;
+
+  @override
+  Future<void> pausePlayback() async {}
+
+  @override
+  Future<void> resumePlayback() async {}
+
+  @override
+  Future<void> cancelSynthesis() async {}
+
+  @override
+  Future<void> setVolume(double volume) async {}
 }
 
 void main() {
@@ -666,6 +737,49 @@ void main() {
       expect(use.limitOf(CloudService.google), 5);
       expect(use.since, isNull, reason: 'counted from its first day');
     });
+
+    // All the way, from what Google answers (or the count, before it is
+    // asked) to the line on the screen and who reads on.
+    for (final (why, line) in [
+      ('its key is refused', 'Google did not accept the key. Check it in the Google Cloud console. Kristin reads on.'),
+      ('its free hours run out', "This month's free hours of Google's newest voices are used up. Kristin reads on."),
+    ]) {
+      test('$why in the middle of an article: another voice reads the rest, and nothing is missed', () async {
+        final key = why.contains('key');
+        final lines = [for (var i = 1; i <= 40; i++) 'Sentence $i says something short.'];
+        await counted(key ? 0 : 980000 - 350);
+        if (key) fake.takenFor = 10;
+        final before = PlaybackScheduler.beforePlay;
+        PlaybackScheduler.beforePlay = null;
+        addTearDown(() => PlaybackScheduler.beforePlay = before);
+        final voices = _Reads(out);
+        final player = PlaybackScheduler(
+          service: voices,
+          units: ReadingLayout.build(ingestString(lines.join('\n\n'), filename: 'hours.md')).units,
+          settingsFor: (text) => const PipelineSettings().copyWith(text: text),
+          engineIdOf: () => 'test',
+          voiceNameOf: () => newest,
+          pauseAfter: (_) => 0,
+          fallbackVoiceOf: () => 'phone',
+          standbyVoiceOf: () => 'neural:en_US-kristin-medium',
+        );
+        addTearDown(player.dispose);
+        await player.play(0);
+        for (var i = 0; i < 1500 && voices.said.length < lines.length; i++) {
+          voices.head = math.max(voices.head, voices.frames - 24000 * 6);
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(voices.said.map((s) => s.text), lines);
+        final google = voices.said.takeWhile((s) => s.voice == newest).length;
+        expect(google, 10, reason: 'all that was had of it is read');
+        expect(voices.said.skip(google).map((s) => s.voice).toSet(), {'neural:en_US-kristin-medium'});
+        expect(player.notice.value, line);
+        expect(player.error.value, isNull);
+        expect(use.sent(VoicePot.googleNewest), lessThanOrEqualTo(980000));
+        expect(use.spent(CloudService.google), 0);
+        expect(fake.refusals, key ? inInclusiveRange(1, 3) : 0, reason: 'not asked again and again');
+      });
+    }
 
     test("a month is Google's own: it turns at midnight in California", () {
       expect(VoiceUse.billedIn(DateTime.utc(2027, 1, 1, 7, 59)), '2026-12');
