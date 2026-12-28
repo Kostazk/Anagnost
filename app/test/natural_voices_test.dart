@@ -15,6 +15,7 @@ import 'package:tomevoice_spike/neural_screen.dart';
 import 'package:tomevoice_spike/neural_voices.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/voice_offers.dart';
+import 'package:tomevoice_spike/voice_rows.dart';
 import 'package:tomevoice_spike/voices.dart';
 
 NeuralCatalog readCatalog() => NeuralCatalog.parse(File('assets/voices/catalog.json').readAsStringSync());
@@ -566,11 +567,13 @@ void main() {
 
       await find_('hi');
       expect(find.text('No Hindi voice in this speech engine.'), findsNothing);
-      expect(find.text('On this phone'), findsOneWidget);
-      final list = find.descendant(of: find.byKey(const Key('voices')), matching: find.byType(Scrollable));
-      await tester.scrollUntilVisible(find.text('Rohan'), 200, scrollable: list);
-      expect(find.byTooltip(RegExp('^Hear ')), findsNWidgets(4),
-          reason: "the phone's own and Piper's three; Kokoro's need more memory than this phone has");
+      expect(find.byTooltip(RegExp('^Hear ')), findsOneWidget, reason: "the phone's own, which would read it");
+      await tester.tap(find.text('Anagnost'));
+      await tester.pumpAndSettle();
+      expect(find.text('Where'), findsOneWidget);
+      expect(find.text('Model'), findsNothing, reason: "Piper's only: Kokoro needs more memory than this phone has");
+      expect(find.byTooltip(RegExp('^Hear ')), findsNWidgets(3));
+      expect(find.text('$heavyLine.'), findsNothing);
       await tester.tap(find.text('Rohan'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Download, '), findsOneWidget);
@@ -604,6 +607,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('In use'), findsOneWidget);
+      expect(find.text('$heavyLine.'), findsOneWidget, reason: 'it works for a good part of the time it reads');
+      await tester.tap(find.text('Piper'));
+      await tester.pumpAndSettle();
+      expect(find.text('$heavyLine.'), findsNothing);
+      expect(find.text('Rohan'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });

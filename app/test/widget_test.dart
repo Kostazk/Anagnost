@@ -1877,7 +1877,7 @@ void main() {
       expect(find.text('Sleep timer'), findsOneWidget);
       expect(find.text('Voice'), findsWidgets);
       // A voice is named, not shown as an engine code.
-      expect(find.text('British, on this phone'), findsOneWidget);
+      expect(find.text('British, Google on this phone'), findsOneWidget);
       final sheet = find.descendant(
         of: find.byKey(const Key('reader-settings')),
         matching: find.byType(Scrollable),
@@ -1911,7 +1911,7 @@ void main() {
 
       await tester.tap(find.text('American, online'));
       await tester.pumpAndSettle();
-      expect(find.text('American, online, in use'), findsOneWidget, reason: 'and stays where it was');
+      expect(find.text('American, online, in use'), findsOneWidget);
       expect(find.text('British'), findsOneWidget, reason: 'the last one is a tap away');
       expect(ListeningPrefs.memory.voiceByLanguage['en'], 'en-us-x-iol-network');
       await finish(tester);

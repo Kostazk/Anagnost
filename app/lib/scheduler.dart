@@ -230,6 +230,7 @@ class PlaybackScheduler {
     this.quickStart = true,
     this.fallbackVoiceOf,
     this.standbyVoiceOf,
+    this.standInsOf,
     this.speakers,
     this.narration,
     this.noVoice,
@@ -299,6 +300,11 @@ class PlaybackScheduler {
   /// out of reach (a tunnel, a plane), or for good when its service will not
   /// go on; [fallbackVoiceOf]'s when there is none.
   final String? Function()? standbyVoiceOf;
+
+  /// The reader's other favourites, in their order: the first of them that
+  /// can reads on when a voice fails, before [standbyVoiceOf]'s and
+  /// [fallbackVoiceOf]'s, which the app picks itself.
+  final List<String> Function()? standInsOf;
 
   /// The book's cast: its characters' lines in voices of their own. Null
   /// (or a cast that gives nobody a voice) reads every quotation in the
@@ -420,10 +426,11 @@ class PlaybackScheduler {
   /// How much is made ahead now, by the voice that reads now.
   Duration _aheadNow = _ahead;
 
-  Duration _aheadOf() =>
-      [voiceNameOf(), dialogueVoiceOf?.call()].any((v) => isOnline(v) && !_failed.contains(v))
-          ? (OnlineLine.instance.struggling ? strugglingAhead : onlineAhead)
-          : _ahead;
+  Duration _aheadOf() {
+    final (narrator, dialogue, _) = _voicesFor(null);
+    if (!isOnline(narrator) && !isOnline(dialogue)) return _ahead;
+    return OnlineLine.instance.struggling ? strugglingAhead : onlineAhead;
+  }
 
   /// A pause longer than this goes back to the start of the sentence on
   /// resume (docs/05 section 5.8): after a few seconds away, the listener
@@ -500,13 +507,19 @@ class PlaybackScheduler {
   /// The player was restarted once in this play after it stopped moving.
   bool _restarted = false;
 
-  /// Natural and online voices that failed in this scheduler: the phone's
-  /// voice, or the one on standby, reads in their place (a dialogue voice:
-  /// the narrator's).
+  /// Voices that failed in this scheduler: another reads in their place
+  /// ([_standIn]; a dialogue voice: the narrator's).
   final _failed = <String>{};
 
   /// Those among them only out of reach, and when each is asked again.
   final _back = <String, Timer>{};
+
+  /// Those of them out of reach still.
+  final _outOfReach = <String>{};
+
+  /// One of the phone's own voices did not answer, or its engine failed: the
+  /// rest of them are not tried.
+  bool _engineOut = false;
 
   /// What to say once the voice on standby is heard in an online one's
   /// place. With a minute in hand the connection is often back before then.
@@ -776,12 +789,13 @@ class PlaybackScheduler {
     }
     beforePlay?.call(this);
     // Read afresh: an online voice that was out of reach is tried itself,
-    // rather than waited for.
+    // rather than waited for, and so is the phone's speech engine.
     if (!active) {
-      for (final v in [..._back.keys]) {
+      for (final v in [..._back.keys, ..._failed.where(_isPhones)]) {
         _back.remove(v)?.cancel();
-        _failed.remove(v);
+        _letBack(v);
       }
+      _engineOut = false;
       _handedOver = null;
     }
     // The first words made ahead (see [makeAhead]) are this start's to use,
@@ -984,12 +998,14 @@ class PlaybackScheduler {
   /// asks them for it; nothing for one said by a recording, by a voice on the
   /// phone, or not at all. [whole]: it is all of the sentence, with what is
   /// said before and after it for a voice that is told ([_around]).
-  Future<List<({String voice, String text, bool whole, String? before, String? after})>> onlineParts(int i) async {
+  /// [narrator]: another that reads in the usual one's place.
+  Future<List<({String voice, String text, bool whole, String? before, String? after})>> onlineParts(int i,
+      {String? narrator}) async {
     final told = narration?.at(i);
     if (told != null && told != NarrationRole.voiced) return const [];
     final text = (respell?.call(units[i]) ?? Respelled.same(units[i].text)).text;
     if (!_sayable.hasMatch(text)) return const [];
-    final narrator = voiceNameOf();
+    narrator ??= voiceNameOf();
     var quoted = await quoteVoiceAt(i);
     if (quoted == narrator) quoted = null;
     final open = quoted == null ? null : quoteOpenAt?.call(i);
@@ -1419,38 +1435,70 @@ class PlaybackScheduler {
   static const offlineHint = 'The voice needs the internet and could not reach it. Try again, or pick a voice '
       "that works offline (or download this language's voice in the phone's speech settings).";
 
-  /// The voice that reads in the place of [voice], which failed: for an
-  /// online one the natural voice on standby, where there is one; else the
-  /// phone's own.
-  String? _inPlaceOf(String? voice) {
-    if (isOnline(voice)) {
-      final standby = standbyVoiceOf?.call();
-      if (standby != null && standby != voice && !_failed.contains(standby)) return standby;
-    }
-    return fallbackVoiceOf?.call();
+  /// One of the phone's speech engine's voices, neither this app's own nor
+  /// an online one.
+  static bool _isPhones(String v) => !isNeural(v) && !isOnline(v);
+
+  void _letBack(String voice) {
+    _failed.remove(voice);
+    _outOfReach.remove(voice);
   }
 
-  /// A natural voice in this sentence failed: the phone's voice reads from
-  /// here (a natural dialogue voice gives way to the narrator's, and a
-  /// character's to the dialogue voice), with a line on screen saying why.
-  /// An online one gives way to the natural voice on standby. False when
-  /// there is nothing to fall back to.
+  /// The voice that reads in the place of the usual one, which failed: the
+  /// first of the reader's other favourites that can. With none, the natural
+  /// voice on standby (a natural one that failed has nobody on standby: the
+  /// next would be made by the same model), else the phone's own.
+  ///
+  /// While a voice is [away], out of reach, no other online one is tried: it
+  /// is most often the connection that went, and each would be waited for.
+  String? _standIn({bool away = false}) {
+    final usual = voiceNameOf();
+    bool can(String? v) =>
+        v != null &&
+        v != usual &&
+        !_failed.contains(v) &&
+        !(isOnline(v) && (away || _outOfReach.isNotEmpty)) &&
+        !(_isPhones(v) && _engineOut);
+    for (final v in standInsOf?.call() ?? const <String>[]) {
+      if (can(v)) return v;
+    }
+    if (!isNeural(usual)) {
+      final standby = standbyVoiceOf?.call();
+      if (can(standby)) return standby;
+    }
+    final phone = fallbackVoiceOf?.call();
+    return can(phone) ? phone : null;
+  }
+
+  /// A voice in this sentence failed: another reads from here ([_standIn]),
+  /// with a line on screen saying why. A dialogue voice gives way to the
+  /// narrator's, and a character's to the dialogue voice. False when there is
+  /// nobody to read on.
   bool _fallBack(String? narrator, String? dialogue, Object e, {bool character = false}) {
-    // An online voice too: out of credits, offline, a key gone.
-    bool gives(String? v) => (isNeural(v) || isOnline(v)) && !_failed.contains(v);
+    // The phone's engine says itself that it failed; anything else is a
+    // natural voice's trouble or an online one's: out of credits, offline, a
+    // key gone.
+    final engine = e is PlatformException;
+    bool gives(String? v) => v != null && _isPhones(v) == engine && !_failed.contains(v);
     final natural = [
       if (gives(narrator)) narrator!,
       if (gives(dialogue)) dialogue!,
     ];
     if (natural.isEmpty) return false;
     final reads = natural.contains(narrator);
-    final instead = reads ? _inPlaceOf(narrator) : null;
-    if (reads && instead == null) return false;
-    _failed.addAll(natural);
     // Out of reach for now (not the key, the plan or the credits): asked
     // again until it answers, so a tunnel does not lose the voice for the
     // rest of the book.
     final passing = e is PaidVoiceError && e.passing;
+    _failed.addAll(natural);
+    if (passing) _outOfReach.addAll(natural.where(isOnline));
+    _engineOut = _engineOut || engine;
+    final instead = reads ? _standIn() : null;
+    if (reads && instead == null) {
+      natural.forEach(_letBack);
+      if (engine) _engineOut = false;
+      return false;
+    }
     if (passing) {
       for (final v in natural) {
         if (isOnline(v)) _askAgain(v);
@@ -1461,8 +1509,8 @@ class PlaybackScheduler {
       'to': instead ?? '',
       'why': voiceLogError(e),
     });
-    final name = _nameOf(natural.first) ?? 'The natural voice';
-    final other = neuralVoiceFor(instead)?.name ?? "The phone's own voice";
+    final name = _nameOf(natural.first) ?? (engine ? "The phone's own voice" : 'The natural voice');
+    final other = _nameOf(instead) ?? "The phone's own voice";
     debugPrint('TomeVoice: $name failed ($e); reading on in ${instead ?? 'the narrator\'s voice'}');
     if (e is PaidVoiceError) {
       // The service says why (credits, the key, the network).
@@ -1476,11 +1524,12 @@ class PlaybackScheduler {
       }
       return true;
     }
+    final did = engine ? 'did not answer' : 'could not speak on this phone';
     notice.value = reads
-        ? "$name could not speak on this phone, so ${neuralVoiceFor(instead)?.name ?? "the phone's own voice"} reads on."
+        ? "$name $did, so ${_nameOf(instead) ?? "the phone's own voice"} reads on."
         : character
-            ? "$name could not speak on this phone, so its character's lines are read in the dialogue voice."
-            : '$name could not speak on this phone, so the narrator reads the dialogue too.';
+            ? "$name $did, so its character's lines are read in the dialogue voice."
+            : '$name $did, so the narrator reads the dialogue too.';
     return true;
   }
 
@@ -1504,7 +1553,7 @@ class PlaybackScheduler {
     _back[voice] = Timer(tries < 3 ? askAgainAfter.$1 : askAgainAfter.$2, () async {
       _back.remove(voice);
       if (_disposed || !active) {
-        _failed.remove(voice);
+        _letBack(voice);
         return;
       }
       if (state.value == PlayState.paused) {
@@ -1517,7 +1566,7 @@ class PlaybackScheduler {
         _askAgain(voice, tries: tries + 1);
         return;
       }
-      _failed.remove(voice);
+      _letBack(voice);
       _handedOver = null;
       VoiceLog.instance.note('voice back', {'voice': voice, 'tries': tries + 1});
       _wake();
@@ -1530,9 +1579,11 @@ class PlaybackScheduler {
   Future<bool> _answers(String voice) async {
     // The one being made is the other voice's.
     final from = _room == null ? _next + 1 : _next;
+    // It read in the place of one that failed for good.
+    final stands = voice != voiceNameOf() && (standInsOf?.call().contains(voice) ?? false);
     try {
       for (var i = from; i < units.length && i < from + 30; i++) {
-        for (final p in await onlineParts(i)) {
+        for (final p in await onlineParts(i, narrator: stands ? voice : null)) {
           if (p.voice != voice || service.keeps(voice, p.text)) continue;
           await service.fetch(voice, p.text, previousText: p.before, nextText: p.after);
           return true;
@@ -1550,7 +1601,7 @@ class PlaybackScheduler {
   /// online voice that does not answer lasts longer than the model takes to
   /// load.
   void _warmStandby() {
-    final natural = neuralVoiceFor(_inPlaceOf(voiceNameOf()));
+    final natural = neuralVoiceFor(_standIn(away: true));
     if (natural == null || NeuralEngine.instance.holds(natural)) return;
     unawaited(NeuralEngine.instance.warm(natural));
   }
@@ -1636,7 +1687,7 @@ class PlaybackScheduler {
           if (quoted != dialogue) quoted,
           if (cast != null) ...cast.voices.where((v) => !_failed.contains(v)),
           // Ready for when the connection gives up.
-          if (wavering) _inPlaceOf(own),
+          if (wavering) _standIn(away: !_failed.contains(own)),
         ])
           if (neuralVoiceFor(v) case final natural?) natural,
       ]);
@@ -1842,7 +1893,9 @@ class PlaybackScheduler {
         // No answer from the voice in 30 s: asked again, it is 30 s more of
         // silence each time (a voice the engine lists but cannot speak, as
         // a Bengali voice never downloaded). Reading stops at once, saying so.
+        // One of the reader's favourites reads on, or whoever is on standby.
         if (e.code == 'TTS_TIMEOUT') {
+          if (_fallBack(narrator, quoted, e, character: quoted != dialogue)) continue;
           error.value = timeoutHint;
           break;
         }
@@ -1850,6 +1903,7 @@ class PlaybackScheduler {
         // the voice is not downloaded (-9): every sentence would fail the
         // same way, each time restarting the engine. Stopped at once.
         if (engineHint(e) case final hint?) {
+          if (_fallBack(narrator, quoted, e, character: quoted != dialogue)) continue;
           error.value = hint;
           break;
         }
@@ -1862,6 +1916,7 @@ class PlaybackScheduler {
           continue;
         }
         retries = 0;
+        if (offline && _fallBack(narrator, quoted, e, character: quoted != dialogue)) continue;
         // One unspeakable line ("* * *") should not end the book: what is
         // left of it is passed over.
         failures++;
@@ -1934,7 +1989,7 @@ class PlaybackScheduler {
   /// (none, for one read in the narrator's), else the dialogue voice.
   (String?, String?, String?) _voicesFor(String? character) {
     var narrator = voiceNameOf();
-    if (_failed.contains(narrator)) narrator = _inPlaceOf(narrator) ?? narrator;
+    if (_failed.contains(narrator)) narrator = _standIn() ?? narrator;
     var dialogue = dialogueVoiceOf?.call();
     if (_failed.contains(dialogue) || dialogue == narrator) dialogue = null;
     var quoted = dialogue;

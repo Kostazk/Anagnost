@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'cloud_screen.dart';
 import 'cloud_voices.dart';
+import 'eleven_labs.dart';
+import 'eleven_screen.dart';
 import 'listen_sheet.dart';
 import 'listening_session.dart';
+import 'neural_screen.dart';
 import 'neural_voices.dart';
 import 'prefs.dart';
 import 'sources/bridge.dart';
@@ -34,13 +37,39 @@ ListenController usualVoiceOf(String language, ListeningPrefs prefs) => ListenCo
       },
     );
 
-/// Where voices are looked at, in the filters.
-enum _Place { anywhere, phone, google, others, download }
+/// Whose online voices are looked at.
+enum _Provider {
+  google('Google', {VoiceKind.newest, VoiceKind.wavenet, VoiceKind.older}),
+  openai('OpenAI', {VoiceKind.openai}),
+  azure('Azure', {VoiceKind.azure}),
+  eleven('ElevenLabs', {VoiceKind.eleven});
 
-/// Every voice there is for a language, whoever makes it, on one page: each
-/// with a sample, a star and a word on how it sounds, grouped by what it
-/// costs. It opens on the accent and the sex of the voice in use, with that
-/// voice first; the filters and the search reach the rest.
+  const _Provider(this.label, this.kinds);
+
+  final String label;
+  final Set<VoiceKind> kinds;
+
+  CloudService? get service => switch (this) {
+        google => CloudService.google,
+        openai => CloudService.openai,
+        azure => CloudService.azure,
+        eleven => null,
+      };
+
+  bool get hasKey => switch (service) {
+        null => ElevenLabs.instance.hasKey,
+        final s => CloudVoices.instance.hasKey(s),
+      };
+}
+
+/// Every voice there is for a language, reached one choice at a time: this
+/// app's own voices or a speech engine's; of this app's, made on the phone or
+/// online; then by which model, or whose, and which pack of theirs. Only then
+/// are there voices, and only those of what was chosen. A choice with one
+/// answer is not asked.
+///
+/// It opens at the voice in use, on its accent and sex. The search looks
+/// through all of them, wherever they are.
 ///
 /// Hearing a voice never chooses it. On a wide screen the voice looked at
 /// opens beside the list; on a narrow one, in its row.
@@ -71,18 +100,30 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
   String? _first;
   Set<String> _stars = const {};
 
-  /// The filters: a region, "w" or "m", a place; each empty for all.
+  /// The way to the voices shown. This app's own, or a speech engine's; the
+  /// app's made on the phone, or online; and what of those.
+  bool _ours = true;
+  bool _online = false;
+  String _model = '';
+  _Provider _provider = _Provider.google;
+  VoiceKind _pack = VoiceKind.newest;
+  String _engine = '';
+
+  /// All the voices of the engine looked at, once it has named them, when it
+  /// is not the one in use.
+  List<VoiceInfo>? _lent;
+
+  /// The way led to the voice in use, or was chosen: it is not changed by
+  /// voices that come later.
+  bool _settled = false;
+
+  /// The filters: a region, and "w" or "m"; each empty for all.
   String _accent = '';
   String _sex = '';
-  _Place _place = _Place.anywhere;
   String _query = '';
 
   /// The voice looked at.
   String? _open;
-
-  /// Groups shown whole.
-  final _whole = <VoiceKind>{};
-  bool _older = false;
 
   /// The voice just chosen, and what puts the last one back.
   String? _chosen;
@@ -91,12 +132,10 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
   bool _offline = false;
   Timer? _asking;
 
-  /// Another speech engine on the phone with a voice for this language.
-  Future<({String id, String label})?>? _otherEngine;
+  /// What Piper's voices go by among the models: each is one of its own.
+  static const _piper = 'piper';
 
-  /// A list longer than [_long] shows its first [_few].
-  static const _long = 6;
-  static const _few = 4;
+  /// How many of the voices searched for are shown.
   static const _found = 12;
 
   @override
@@ -135,11 +174,10 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
 
   void _changed() {
     if (!mounted) return;
-    final had = _all.isNotEmpty;
     setState(() {
       _list();
       // The voices came after the page did.
-      if (!had && _all.isNotEmpty) {
+      if (!_settled) {
         _first = _c.voiceName;
         _openOnInUse();
       }
@@ -154,17 +192,51 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
   void _drawUp() {
     _first = _c.voiceName;
     _stars = {..._prefs.starredVoices};
-    _whole.clear();
     _open = null;
     _list();
   }
 
+  /// To the voice in use, on its accent and sex; with none of this language,
+  /// to where there is one.
   void _openOnInUse() {
     final now = offerOf(_c.voiceName);
     final here = now != null && _all.any((v) => v.voiceName == now.voiceName);
-    _accent = here && _regions.length > 1 ? now.region : '';
-    _sex = !here || now.woman == null ? '' : (now.woman! ? 'w' : 'm');
-    _place = _Place.anywhere;
+    _accent = _sex = _model = '';
+    _settled = here;
+    final to = here ? now : _all.where((v) => v.here).firstOrNull ?? _all.firstOrNull;
+    if (to != null) {
+      _follow(to);
+    } else {
+      _ours = false;
+      _engine = _current;
+      if (VoiceCatalog.instance.loaded) unawaited(_lookElsewhere());
+    }
+    if (here && _regions.length > 1) _accent = now.region;
+    if (here && _sexes.length > 1 && now.woman != null) _sex = now.woman! ? 'w' : 'm';
+  }
+
+  /// The way that leads to [v].
+  void _follow(VoiceOffer v) {
+    _ours = v.kind != VoiceKind.phone || v.natural != null;
+    if (!_ours) {
+      _engine = v.engine;
+    } else if (v.natural != null) {
+      _online = false;
+      _model = _modelOf(v);
+    } else {
+      _online = true;
+      _provider = _Provider.values.firstWhere((p) => p.kinds.contains(v.kind));
+      if (_provider == _Provider.google) _pack = v.kind;
+    }
+  }
+
+  /// To another engine on the phone, when it has a voice for this language
+  /// and nothing else does.
+  Future<void> _lookElsewhere() async {
+    final language = _language;
+    final other = await VoiceCatalog.instance.otherEngineFor(language);
+    if (!mounted || other == null || _settled || language != _language || _all.isNotEmpty) return;
+    _toEngine(other.id);
   }
 
   /// Whether the phone is on any network, asked again while it is not.
@@ -177,10 +249,45 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
   }
 
   void _filter(VoidCallback change) => setState(() {
+        _settled = true;
         change();
         _drawUp();
         if (_scroll.hasClients) _scroll.jumpTo(0);
       });
+
+  /// Another way at one of the choices. The accent and the sex are kept where
+  /// the voices there have them too.
+  void _go(VoidCallback change) => _filter(() {
+        change();
+        if (!_models.contains(_model)) {
+          _model = _models.where((m) => _all.any((v) => v.here && v.natural != null && _modelOf(v) == m)).firstOrNull ??
+              _models.firstOrNull ??
+              _piper;
+        }
+        if (!_packs.contains(_pack)) _pack = _packs.firstOrNull ?? VoiceKind.newest;
+        _keepFilters();
+      });
+
+  void _keepFilters() {
+    if (!_regions.contains(_accent)) _accent = '';
+    if (_sexes.length < 2) _sex = '';
+  }
+
+  void _toEngine(String id) {
+    _go(() {
+      _ours = false;
+      _engine = id;
+      _lent = null;
+    });
+    if (id == _current) return;
+    unawaited(VoiceCatalog.instance.voicesOfEngine(id).then((voices) {
+      if (!mounted || _engine != id) return;
+      setState(() {
+        _lent = voices;
+        _keepFilters();
+      });
+    }));
+  }
 
   void _speak(String language) {
     if (language == _language) return;
@@ -190,8 +297,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
       _c = language == widget.controller.language ? widget.controller : usualVoiceOf(language, _prefs);
       _chosen = null;
       _undo = null;
-      _older = false;
-      _otherEngine = null;
+      _lent = null;
       _query = '';
       _find.clear();
       _begin();
@@ -200,31 +306,87 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
 
   // -------------------------------------------------------------- voices
 
+  /// The speech engine in use.
+  static String get _current => VoiceCatalog.instance.engineId ?? '';
+
+  static String _modelOf(VoiceOffer v) => v.natural?.pack?.id ?? _piper;
+
+  /// The models with a voice for this language, here or to download.
+  List<String> get _models {
+    final there = {
+      for (final v in _all)
+        if (v.natural != null) _modelOf(v),
+    };
+    return [
+      for (final id in NeuralVoices.instance.catalog?.packs.keys ?? const <String>[])
+        if (there.contains(id)) id,
+      if (there.contains(_piper)) _piper,
+    ];
+  }
+
+  /// "Pocket TTS", of one called that and the language it is for.
+  String _modelName(String id) =>
+      (NeuralVoices.instance.catalog?.packs[id]?.name ?? 'Piper').replaceFirst(' ${languageName(_language)}', '');
+
+  /// Google's packs with a voice for this language.
+  List<VoiceKind> get _packs {
+    final there = {for (final v in _all) v.kind};
+    return [
+      for (final k in _Provider.google.kinds)
+        if (there.contains(k)) k,
+    ];
+  }
+
+  static String _packName(VoiceKind kind) => switch (kind) {
+        VoiceKind.newest => 'Newest',
+        VoiceKind.wavenet => 'WaveNet',
+        _ => 'Older',
+      };
+
+  /// The voices where the choices lead, before the filters.
+  List<VoiceOffer> get _there {
+    if (!_ours) {
+      final own = _engine == _current;
+      final among = own ? VoiceCatalog.instance.voices : _lent;
+      return among == null ? const [] : engineVoices(_language, _engine, among, keep: own ? _c.voiceName : null);
+    }
+    return [
+      for (final v in _all)
+        if (!_online
+            ? v.natural != null && _modelOf(v) == _model
+            : _provider == _Provider.google
+                ? v.kind == _pack
+                : _provider.kinds.contains(v.kind))
+          v,
+    ];
+  }
+
   List<String> get _regions => {
-        for (final v in _all)
+        for (final v in _there)
           if (v.region.isNotEmpty) v.region,
       }.toList()
         ..sort((a, b) => accentName(a).compareTo(accentName(b)));
 
-  bool _inUse(VoiceOffer v) => !_c.narrated && v.voiceName == _c.voiceName;
-
-  static _Place _placeOf(VoiceOffer v) => switch (v.kind) {
-        VoiceKind.phone => _Place.phone,
-        VoiceKind.newest || VoiceKind.wavenet || VoiceKind.older => _Place.google,
-        VoiceKind.openai || VoiceKind.azure || VoiceKind.eleven => _Place.others,
-        VoiceKind.download => _Place.download,
+  Set<bool> get _sexes => {
+        for (final v in _there)
+          if (v.woman case final woman?) woman,
       };
 
-  bool _passes(VoiceOffer v) =>
-      (_accent.isEmpty || v.region == _accent) &&
-      (_sex.isEmpty || v.woman == (_sex == 'w')) &&
-      (_place == _Place.anywhere || _placeOf(v) == _place);
+  /// Whether [v] can be starred: not one of an engine that is not in use.
+  bool _keeps(VoiceOffer v) => v.engine.isEmpty || v.engine == _current;
 
-  List<VoiceOffer> _of(VoiceKind kind) {
-    int top(VoiceOffer v) => (v.voiceName == _first ? 2 : 0) + (_stars.contains(v.voiceName) ? 1 : 0);
+  bool _inUse(VoiceOffer v) =>
+      !_c.narrated && v.voiceName == _c.voiceName && (v.engine.isEmpty || v.engine == _current);
+
+  /// The voices listed: those there that pass the filters, with the ones on
+  /// the phone before those to download, and the voice in use and the starred
+  /// before their fellows.
+  List<VoiceOffer> get _listed {
+    int top(VoiceOffer v) =>
+        (v.here ? 4 : 0) + (v.voiceName == _first ? 2 : 0) + (_stars.contains(v.voiceName) ? 1 : 0);
     final voices = [
-      for (final v in _all)
-        if (v.kind == kind && _passes(v)) v,
+      for (final v in _there)
+        if ((_accent.isEmpty || v.region == _accent) && (_sex.isEmpty || v.woman == (_sex == 'w'))) v,
     ];
     // (Kept in their order where neither is raised: List.sort is not stable.)
     final at = {for (var i = 0; i < voices.length; i++) voices[i]: i};
@@ -259,6 +421,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
     }
     setState(() {
       _chosen = null;
+      _settled = true;
       if (wide) _open = v.voiceName;
     });
     unawaited(_samples.hear(v, line: sampleLine(_language)));
@@ -270,10 +433,23 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
     unawaited(_samples.tryOn(v, passage.isEmpty ? sampleLine(_language) : passage));
   }
 
-  void _use(VoiceOffer v) {
-    final back = _c.rememberVoice();
+  Future<void> _use(VoiceOffer v) async {
+    final catalog = VoiceCatalog.instance;
+    final put = _c.rememberVoice();
+    var back = put;
+    // One engine is in use at a time: its voice brings it.
+    if (v.engine.isNotEmpty && v.engine != _current) {
+      final (chosen, was) = (_prefs.engineId, _current);
+      back = () {
+        _prefs.engineId = chosen;
+        unawaited(catalog.switchEngine(was).then((_) => put()));
+      };
+      _prefs.engineId = v.engine;
+      await catalog.switchEngine(v.engine);
+    }
+    _c.chooseVoice(v.voiceName);
+    if (!mounted) return;
     setState(() {
-      _c.chooseVoice(v.voiceName);
       _chosen = v.name;
       _undo = back;
       if (!_wide) _open = null;
@@ -284,14 +460,8 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
 
   void _star(VoiceOffer v) => setState(() => starVoice(_prefs, v));
 
-  Future<void> _settings() async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VoiceSettingsScreen()));
-    if (mounted) setState(_list);
-  }
-
-  Future<void> _addKey() async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const CloudVoicesScreen(service: CloudService.google)));
+  Future<void> _to(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
     if (mounted) setState(_list);
   }
 
@@ -376,13 +546,12 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
           ),
         ),
         const SizedBox(height: Gap.s),
-        if (_query.isEmpty) _filters(context),
         Expanded(
           child: ListView(
             key: const Key('voices'),
             controller: _scroll,
             padding: EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, foot == null ? Gap.xl + safe : Gap.m),
-            children: _query.isEmpty ? _groups(context) : _hits(context),
+            children: _query.isEmpty ? _choices(context) : _hits(context),
           ),
         ),
         if (foot != null) Padding(padding: EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m + safe), child: foot),
@@ -390,12 +559,133 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
     );
   }
 
+  // ------------------------------------------------------------ the choices
+
+  /// One choice after another, each only where it leads somewhere, and the
+  /// voices at the end of them.
+  List<Widget> _choices(BuildContext context) {
+    final catalog = VoiceCatalog.instance;
+    final (models, packs) = (_models, _packs);
+    return [
+      _level<bool>(context, 'From', const [(true, 'Anagnost'), (false, 'Speech engine')], _ours,
+          (ours) => ours ? _go(() => _ours = true) : _toEngine(_engine.isEmpty ? _current : _engine)),
+      if (!_ours) ...[
+        if (catalog.engines.length > 1)
+          _level<String>(context, 'Engine', [for (final e in catalog.engines) (e['name']!, catalog.engineName(e['name']))],
+              _engine, _toEngine),
+      ] else ...[
+        _level<bool>(context, 'Where', const [(false, 'On this phone'), (true, 'Online')], _online,
+            (online) => _go(() => _online = online)),
+        if (_online) ...[
+          _level<_Provider>(context, 'Provider', [for (final p in _Provider.values) (p, p.label)], _provider,
+              (p) => _go(() => _provider = p)),
+          if (_provider == _Provider.google && packs.length > 1)
+            _level<VoiceKind>(
+                context, 'Pack', [for (final k in packs) (k, _packName(k))], _pack, (k) => _go(() => _pack = k)),
+        ] else if (models.length > 1)
+          _level<String>(
+              context, 'Model', [for (final m in models) (m, _modelName(m))], _model, (m) => _go(() => _model = m)),
+      ],
+      ..._end(context),
+    ];
+  }
+
+  Widget _level<T>(
+          BuildContext context, String label, List<(T, String)> options, T value, ValueChanged<T> onChanged) =>
+      Padding(
+        key: ValueKey(label),
+        padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.s, Gap.s),
+        child: Row(
+          children: [
+            SizedBox(
+              width: MediaQuery.textScalerOf(context).scale(60),
+              child: Text(label, style: Skin.ui(size: 13.5, weight: FontWeight.w500, color: Skin.inkSoftOn(context))),
+            ),
+            Expanded(
+              child: ChoiceRow<T>(
+                options: options,
+                value: value,
+                minSegment: 44,
+                inset: Gap.s,
+                onChanged: (v) {
+                  if (v != value) onChanged(v);
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// Where the choices end: what these voices cost, and the voices; or why
+  /// there are none, and what would bring some.
+  List<Widget> _end(BuildContext context) {
+    final there = _there;
+    if (!_ours) {
+      final asked = _engine == _current ? VoiceCatalog.instance.loaded : _lent != null;
+      if (!asked && there.isEmpty) return [_say(context, 'Looking for voices…')];
+      if (there.isEmpty) return _none(context);
+    } else if (_online && !_provider.hasKey) {
+      return [
+        _say(context, '${_provider.label}’s voices need a key of your own.'
+            '${_provider == _Provider.google ? ' Some hours are free each month.' : ''}'),
+        _Quiet(
+          'Add a key',
+          onTap: () => unawaited(_to(switch (_provider.service) {
+            null => const ElevenLabsScreen(),
+            final s => CloudVoicesScreen(service: s),
+          })),
+        ),
+      ];
+    } else if (there.isEmpty) {
+      return [
+        _say(
+            context,
+            !_online && !_downloads
+                ? 'Voices made on your phone are turned off.'
+                : 'No ${languageName(_language)} voice here.'),
+        if (!_online && !_downloads)
+          _Quiet('Natural voices', onTap: () => unawaited(_to(const NeuralVoicesScreen()))),
+      ];
+    }
+    final note = _note(there.first);
+    final voices = _listed;
+    final here = voices.where((v) => v.here).length;
+    final pack = there.first.natural?.pack;
+    return [
+      if (note.isNotEmpty) _say(context, note),
+      // One download brings all of a model's voices.
+      if (pack != null && !there.any((v) => v.here))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.m, Gap.xs, Gap.m, Gap.m),
+          child: VoiceDownload(voice: there.first.natural!, offline: _offline),
+        ),
+      _filters(context),
+      for (final (i, v) in voices.indexed) ...[
+        // Of Piper's, each is a download of its own.
+        if (pack == null && i == here) _say(context, 'To download'),
+        _row(context, v),
+      ],
+      if (voices.isEmpty) _say(context, 'No voices here. Try another accent.'),
+    ];
+  }
+
+  /// What is worth knowing of these voices before choosing one, if anything:
+  /// what they cost, or that they are heavy on the battery.
+  String _note(VoiceOffer v) {
+    if (v.online && _offline) return 'Needs the internet.';
+    final line = switch (v.kind) {
+      VoiceKind.phone || VoiceKind.download => voiceHeavy(v) ? heavyLine : '',
+      VoiceKind.eleven => 'Paid from the credits of your plan',
+      _ => VoiceUse.instance.leftLine(v.pot!, v.perMillion, speed: _speed),
+    };
+    return line.isEmpty ? '' : '${line[0].toUpperCase()}${line.substring(1)}.';
+  }
+
   Widget _filters(BuildContext context) {
     final regions = _regions;
-    final sexes = {for (final v in _all) v.woman}..remove(null);
-    final places = {for (final v in _all) _placeOf(v)};
+    if (regions.length < 2 && _sexes.length < 2) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.s),
+      padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
       child: Wrap(
         spacing: 6,
         runSpacing: Gap.s,
@@ -408,7 +698,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
               options: () => [for (final r in regions) (r, accentName(r)), ('', 'Any accent')],
               onChanged: (r) => _filter(() => _accent = r),
             ),
-          if (sexes.length > 1 || _sex.isNotEmpty)
+          if (_sexes.length > 1)
             _Choice<String>(
               label: switch (_sex) { 'm' => 'Men', 'w' => 'Women', _ => 'Anyone' },
               tooltip: 'Men or women',
@@ -416,91 +706,12 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
               options: () => const [('m', 'Men'), ('w', 'Women'), ('', 'Anyone')],
               onChanged: (s) => _filter(() => _sex = s),
             ),
-          if (places.length > 1 || _place != _Place.anywhere)
-            _Choice<_Place>(
-              label: _placeName(_place),
-              tooltip: 'Where from',
-              value: _place,
-              options: () => [
-                for (final p in _Place.values)
-                  if (p == _Place.anywhere || places.contains(p)) (p, _placeName(p)),
-              ],
-              onChanged: (p) => _filter(() => _place = p),
-            ),
         ],
       ),
     );
   }
 
-  static String _placeName(_Place p) => switch (p) {
-        _Place.anywhere => 'Anywhere',
-        _Place.phone => 'On this phone',
-        _Place.google => 'Google',
-        _Place.others => 'Other keys',
-        _Place.download => 'To download',
-      };
-
   // -------------------------------------------------------------- the list
-
-  List<Widget> _groups(BuildContext context) {
-    final rows = <Widget>[];
-    void group(VoiceKind kind, String title) {
-      final voices = _of(kind);
-      if (voices.isEmpty) return;
-      final whole = voices.length <= _long || _whole.contains(kind);
-      rows
-        ..add(_heading(context, title, _note(kind, voices.first)))
-        ..addAll([for (final v in whole ? voices : voices.take(_few)) _row(context, v)]);
-      if (!whole) {
-        rows.add(_Quiet(
-          'Show ${voices.length - _few} more',
-          onTap: () => setState(() => _whole.add(kind)),
-        ));
-      }
-    }
-
-    group(VoiceKind.phone, 'On this phone');
-    final google = CloudVoices.instance.hasKey(CloudService.google);
-    if (google) {
-      group(VoiceKind.newest, 'Google’s newest');
-      group(VoiceKind.wavenet, 'Google WaveNet');
-    } else if (VoiceCatalog.instance.loaded && _place == _Place.anywhere) {
-      rows
-        ..add(_heading(context, 'Google', 'needs your own key'))
-        ..add(_Quiet('Add a key', onTap: () => unawaited(_addKey())));
-    }
-    group(VoiceKind.openai, 'OpenAI');
-    group(VoiceKind.azure, 'Microsoft Azure');
-    group(VoiceKind.eleven, 'ElevenLabs');
-    group(VoiceKind.download, 'To download');
-    final older = _of(VoiceKind.older);
-    if (older.isNotEmpty) {
-      rows.add(_Quiet(
-        'Google’s older voices',
-        icon: _older ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-        expanded: _older,
-        onTap: () => setState(() => _older = !_older),
-      ));
-      if (_older) rows.addAll([for (final v in older) _row(context, v)]);
-    }
-
-    final catalog = VoiceCatalog.instance;
-    if (!catalog.loaded && _all.isEmpty) return [_say(context, 'Looking for voices…')];
-    // None here that can read this language now: how to get one.
-    if (!_all.any((v) => v.here)) {
-      return [..._none(context), ...rows];
-    }
-    if (!_all.any(_passes)) rows.insert(0, _say(context, 'No voices here. Try another accent or place.'));
-    return rows;
-  }
-
-  String _note(VoiceKind kind, VoiceOffer v) => switch (kind) {
-        VoiceKind.phone => 'free',
-        VoiceKind.download => _offline ? 'needs the internet' : 'free',
-        _ when _offline => 'needs the internet',
-        VoiceKind.eleven => 'from your plan',
-        _ => VoiceUse.instance.leftLine(v.pot!, v.perMillion, speed: _speed),
-      };
 
   List<Widget> _hits(BuildContext context) {
     final hits = _all.where((v) => v.matches(_query)).toList();
@@ -512,26 +723,8 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
     ];
   }
 
-  Widget _heading(BuildContext context, String title, String note) => Semantics(
-        header: true,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.m, Gap.l, Gap.m, Gap.xs),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(
-                child: Text(title, style: Skin.ui(size: 14.5, weight: FontWeight.w600, color: Skin.inkOn(context))),
-              ),
-              const SizedBox(width: Gap.s),
-              Text(note, style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkSoftOn(context))),
-            ],
-          ),
-        ),
-      );
-
   Widget _say(BuildContext context, String words) => Padding(
-        padding: const EdgeInsets.all(Gap.m),
+        padding: const EdgeInsets.fromLTRB(Gap.m, Gap.xs, Gap.m, Gap.m),
         child: Text(words, style: Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context))),
       );
 
@@ -552,9 +745,12 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
       inUse: using,
       open: open,
       starred: _prefs.starredVoices.contains(v.voiceName),
-      onStar: () => _star(v),
+      onStar: _keeps(v) ? () => _star(v) : null,
       onPlay: _off(v) ? null : () => _hear(v, wide: _wide),
-      onTap: () => setState(() => _open = open && !_wide ? null : v.voiceName),
+      onTap: () => setState(() {
+        _settled = true;
+        _open = open && !_wide ? null : v.voiceName;
+      }),
       below: open && !_wide ? _acts(context, v) : null,
     );
   }
@@ -581,7 +777,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
           TextButton(
             // In line with the words above it.
             style: const ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.zero)),
-            onPressed: () => unawaited(_settings()),
+            onPressed: () => unawaited(_to(const VoiceSettingsScreen())),
             child: const Text('Change the limit'),
           ),
         ],
@@ -595,7 +791,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
       spacing: Gap.s,
       runSpacing: Gap.xs,
       children: [
-        if (!_inUse(v)) FilledButton(style: slim, onPressed: () => _use(v), child: const Text('Use this voice')),
+        if (!_inUse(v)) FilledButton(style: slim, onPressed: () => unawaited(_use(v)), child: const Text('Use this voice')),
         if (_c.passage != null)
           OutlinedButton(
             style: slim,
@@ -615,10 +811,10 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
 
   /// The voice looked at, beside the list: the one in use until another is.
   Widget _pane(BuildContext context) {
-    final v = _all.where((v) => v.voiceName == _open).firstOrNull ??
-        _all.where((v) => v.voiceName == _c.voiceName).firstOrNull ??
+    final v = _there.followedBy(_all).where((v) => v.voiceName == _open).firstOrNull ??
+        _all.followedBy(_there).where(_inUse).firstOrNull ??
         // None of these is in use: another language's reads for this one.
-        _all.firstOrNull;
+        _listed.firstOrNull;
     if (v == null) return const SizedBox.shrink();
     final soft = Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.4);
     final playing = _samples.isPlaying(v);
@@ -637,11 +833,12 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
               Row(
                 children: [
                   Expanded(child: Text(v.name, style: Skin.heading(context, size: 28))),
-                  StarButton(
-                    name: v.name,
-                    starred: _prefs.starredVoices.contains(v.voiceName),
-                    onTap: () => _star(v),
-                  ),
+                  if (_keeps(v))
+                    StarButton(
+                      name: v.name,
+                      starred: _prefs.starredVoices.contains(v.voiceName),
+                      onTap: () => _star(v),
+                    ),
                 ],
               ),
               if (words.isNotEmpty)
@@ -687,18 +884,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
 
   /// The voice after [v] in what is shown, that can be heard now.
   VoiceOffer? _next(VoiceOffer v) {
-    final shown = _query.isNotEmpty
-        ? _all.where((v) => v.matches(_query)).take(_found).toList()
-        : [
-            for (final kind in VoiceKind.values)
-              if (kind != VoiceKind.older || _older)
-                ...() {
-                  final voices = _of(kind);
-                  return voices.length <= _long || kind == VoiceKind.older || _whole.contains(kind)
-                      ? voices
-                      : voices.take(_few);
-                }(),
-          ];
+    final shown = _query.isNotEmpty ? _all.where((v) => v.matches(_query)).take(_found).toList() : _listed;
     final at = shown.indexWhere((x) => x.voiceName == v.voiceName);
     return shown.skip(at + 1).where((x) => !_off(x)).firstOrNull;
   }
@@ -735,7 +921,8 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
               onPressed: () => _hear(next),
               icon: const Icon(Icons.skip_next_rounded, size: 26),
             ),
-          StarButton(
+          if (_keeps(v))
+            StarButton(
               name: v.name, starred: _prefs.starredVoices.contains(v.voiceName), onTap: () => _star(v)),
         ],
       );
@@ -776,8 +963,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
     );
   }
 
-  /// With no voice that reads this language: another speech engine of the
-  /// phone's that has one, or where to get one.
+  /// With no voice for this language in the engine: where to get one.
   List<Widget> _none(BuildContext context) => [
         Padding(
           padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.m),
@@ -786,30 +972,9 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
             children: [
               Text('No ${languageName(_language)} voice in this speech engine.',
                   style: Skin.ui(size: 15.5, weight: FontWeight.w600, color: Skin.inkOn(context))),
-              FutureBuilder<({String id, String label})?>(
-                future: _otherEngine ??= VoiceCatalog.instance.otherEngineFor(_language),
-                builder: (context, snap) {
-                  final other = snap.data;
-                  if (other == null) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(top: Gap.m),
-                    child: FilledButton(
-                      onPressed: () async {
-                        _prefs.engineId = other.id;
-                        _prefs.save();
-                        await VoiceCatalog.instance.switchEngine(other.id);
-                        _c.onChanged(restart: true);
-                        if (mounted) setState(() => _otherEngine = null);
-                      },
-                      child: Text('Use ${other.label}, which has one'),
-                    ),
-                  );
-                },
-              ),
               const SizedBox(height: Gap.s),
               Text(
-                'Install one in the phone’s speech settings (Speech Services by Google, then Install voice data)'
-                '${_all.isEmpty ? '' : ', or download one below'}.',
+                'Install one in the phone’s speech settings (Speech Services by Google, then Install voice data).',
                 style: Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context)),
               ),
               TextButton(
@@ -822,19 +987,16 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
       ];
 }
 
-/// A line that opens more of a list.
+/// A line that leads elsewhere.
 class _Quiet extends StatelessWidget {
-  const _Quiet(this.label, {required this.onTap, this.icon, this.expanded});
+  const _Quiet(this.label, {required this.onTap});
 
   final String label;
   final VoidCallback onTap;
-  final IconData? icon;
-  final bool? expanded;
 
   @override
   Widget build(BuildContext context) => Semantics(
         button: true,
-        expanded: expanded,
         child: InkWell(
           borderRadius: BorderRadius.circular(Radii.row),
           onTap: onTap,
@@ -842,14 +1004,10 @@ class _Quiet extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(label,
-                        style: Skin.ui(size: 14.5, weight: FontWeight.w600, color: Skin.accentInkOf(context))),
-                  ),
-                  if (icon != null) Icon(icon, size: 22, color: Skin.accentInkOf(context)),
-                ],
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child:
+                    Text(label, style: Skin.ui(size: 14.5, weight: FontWeight.w600, color: Skin.accentInkOf(context))),
               ),
             ),
           ),

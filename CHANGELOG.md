@@ -7,21 +7,30 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 
 ## Unreleased
 
-- **Find a voice.** Every voice there is for a language, on one page: those on your phone, Google's and
-  any other service's you have a key for, and those to download. Each has a button to hear it, a word
-  on how it sounds, and a star. What you were listening to waits meanwhile, and goes on from the same
-  word. It opens on the accent of the voice you use, men's or women's as yours is, with yours
-  marked; three filters and a search reach the rest. Hearing a voice no longer chooses it: that is a
-  button, with an Undo. A voice can also be tried on a sentence of the article you are in. Google's
-  samples are its own recordings and use none of your free hours.
+- **Find a voice.** A voice is chosen one step at a time: Anagnost's own or a speech engine's; made on
+  this phone or online; by which model, or from whom; which pack of theirs; then the voice. It opens
+  where the voice you use is, on its accent, and men's or women's as yours is. A search looks
+  through all of them. Each has a button to hear it, a word on how it sounds, and a star. What you
+  were listening to waits meanwhile, and goes on from the same word. Hearing a voice no longer
+  chooses it: that is a button, with an Undo. A voice can also be tried on a sentence of the article
+  you are in. Google's samples are its own recordings and use none of your free hours.
+- **Any speech engine's voices.** Those of every engine on your phone can be looked through and heard
+  without changing engines first. Choosing one brings its engine, and the engine you choose is still
+  the one in use when the app is opened again.
+- **Which voices use more battery.** The larger models that run on your phone, such as Kokoro and
+  Pocket TTS, say so before you choose one.
 - **Your voices, a tap away.** The player's voice button now lists the voice in use and the ones you
   have starred, and says the voice's name in place of "EN · UK". Speed, sleep timer and style are one
   line further, or behind Reading settings, Listen.
+- **If a voice fails, your next one reads on.** The voices you have starred take over in the order
+  they are listed, and you can drag them into another. Without a connection it is the first of them
+  that is on your phone, until the online voice is back. Each language has its own order, shown in
+  Settings, Voices too. A speech engine that stops answering no longer stops the reading either.
 - **One voice for all your articles.** An article used to keep the voice it was begun in, so a new one
   was heard only in what you opened next. Articles all follow the voice of their language now, those
   you have begun too. Books still have their own.
 - **Stops before Google charges.** The app counts what it sends to Google and stops a little before the
-  month's free characters are gone; a voice on your phone reads on. You can let it go on, up to an
+  month's free characters are gone; another voice reads on. You can let it go on, up to an
   amount you choose, and the paid services can be given a limit as well. It counts what this phone
   sends from this version on, not what the same key is used for elsewhere.
 - **Voices in Settings, once.** The usual voice of each language, keys, this month's use, downloads and

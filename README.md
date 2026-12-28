@@ -55,7 +55,8 @@ browser may install apps. After that the app says when there is a newer one.
 - **Or a voice from Google, Microsoft, OpenAI or ElevenLabs**, on a key of your own. A minute of it is
   kept ready, or a whole article when you ask, and a voice on the phone takes over where there is no
   connection. With Google's it stops before the month's free hours are gone.
-- **All of them on one page**, each with a sample to hear and a star to keep it a tap away.
+- **All of them on one page**, each with a sample to hear and a star to keep it a tap away. If one
+  fails, the next you have starred reads on.
 - **The site's own recording** when it has one (The New Yorker, Aeon, Kathimerini and others), with
   the text still lit in step and every sentence a tap away.
 - **Captions, notes, source numbers and emoji** are shown and not read out.

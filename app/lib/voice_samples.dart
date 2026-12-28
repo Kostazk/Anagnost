@@ -114,7 +114,7 @@ class VoiceSamples extends ChangeNotifier {
     final settings = settingsFor(v.voiceName);
     final native = await SpeechService(keptFor: own ? keptFor : null).synthesise(
       text: line,
-      engineId: engineIdOf?.call(),
+      engineId: v.engine.isEmpty ? engineIdOf?.call() : v.engine,
       voiceName: v.voiceName,
       rate: settings.speedScale,
       pitch: SpeechService.semitonesToPitch(settings.pitchSemitones),
