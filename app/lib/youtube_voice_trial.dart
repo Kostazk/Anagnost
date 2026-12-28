@@ -68,6 +68,10 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   static const _tuckedWidth = 110.0;
   static const _tabWidth = 32.0;
 
+  /// What the page's lines keep clear of: the player as it is tucked, and its
+  /// tab. Slid out it covers their ends for the while, and no line moves.
+  static const _corner = Size(_tabWidth + _tuckedWidth + 12, _playerSize + 6);
+
   /// The room the reader's own pages keep at their foot for its player.
   static const _foot = 92.0;
 
@@ -82,7 +86,10 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   static double _chosenRate = 1;
   List<double> _rates = const [1];
   bool _ready = false;
-  bool _tucked = false;
+
+  /// Whole at first, for an advert at the start; then as it was left last.
+  static bool _leftTucked = false;
+  bool _tucked = _leftTucked;
   bool _foreground = true;
   bool _closing = false;
   bool _started = false;
@@ -414,7 +421,7 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
           tapToTurn: prefs.tapToTurn,
           highlights: widget.highlights,
           onTapText: _tapped,
-          corner: Size(_tabWidth + (_tucked ? _tuckedWidth : _playerSize) + 12, _playerSize + 6),
+          corner: _corner,
           leaveOut: _leftOut,
         ),
       ),
@@ -470,11 +477,12 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   Widget _tab(PageStyle style) => Tooltip(
         message: _tucked ? 'Show the full player' : 'Tuck the player',
         child: Material(
-          color: style.ink.withValues(alpha: 0.12),
+          // Not to be seen through: the player slid out, it is over the lines.
+          color: Color.alphaBlend(style.ink.withValues(alpha: 0.12), style.paperTop),
           borderRadius: const BorderRadius.horizontal(left: Radius.circular(10)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => setState(() => _tucked = !_tucked),
+            onTap: () => setState(() => _leftTucked = _tucked = !_tucked),
             child: SizedBox(
               width: _tabWidth,
               height: 64,
@@ -490,50 +498,41 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
         IconButton(tooltip: what, onPressed: onTap, color: style.ink, icon: Icon(icon));
     return Row(
       children: [
+        button(Icons.arrow_back_rounded, 'Back to the article', () => _leave(useVoice: false)),
+        TextButton.icon(
+          onPressed: () => _leave(useVoice: true),
+          style: TextButton.styleFrom(foregroundColor: style.ink),
+          icon: const Icon(Icons.record_voice_over_rounded),
+          label: const Text('Anagnost’s voice'),
+        ),
+        const SizedBox(width: 6),
+        // What the video is played with is by the right edge, under the thumb.
         Expanded(
-          child: Row(
-            children: [
-              button(Icons.arrow_back_rounded, 'Back to the article', () => _leave(useVoice: false)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _notice ?? '${clockTime(_time.floor())} / ${clockTime(_duration.floor())}',
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: small,
-                ),
-              ),
-              PopupMenuButton<double>(
-                tooltip: 'Video speed',
-                onSelected: (rate) {
-                  _chosenRate = rate;
-                  unawaited(_send('rate', rate));
-                },
-                itemBuilder: (_) => [
-                  for (final rate in _rates) PopupMenuItem(value: rate, child: Text('${trimSpeed(rate)}×')),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text('${trimSpeed(_rate)}×', style: small.copyWith(color: style.ink)),
-                ),
-              ),
-            ],
+          child: Text(
+            _notice ?? '${clockTime(_time.floor())} / ${clockTime(_duration.floor())}',
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: small,
+          ),
+        ),
+        PopupMenuButton<double>(
+          tooltip: 'Video speed',
+          onSelected: (rate) {
+            _chosenRate = rate;
+            unawaited(_send('rate', rate));
+          },
+          itemBuilder: (_) => [
+            for (final rate in _rates) PopupMenuItem(value: rate, child: Text('${trimSpeed(rate)}×')),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('${trimSpeed(_rate)}×', style: small.copyWith(color: style.ink)),
           ),
         ),
         button(Icons.fast_rewind_rounded, 'Previous sentence', () => _step(-1)),
         PlayButton(voice: _playingNow, onTap: () => _playing ? unawaited(_pause()) : _play()),
         button(Icons.fast_forward_rounded, 'Next sentence', () => _step(1)),
-        Expanded(
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              onPressed: () => _leave(useVoice: true),
-              style: TextButton.styleFrom(foregroundColor: style.ink),
-              icon: const Icon(Icons.record_voice_over_rounded),
-              label: const Text('Anagnost’s voice'),
-            ),
-          ),
-        ),
       ],
     );
   }

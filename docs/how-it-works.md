@@ -87,7 +87,8 @@ and then too. When it does, a plain picture with the same button stands there, a
 On the inner screen, open More and Try the video’s voice on a YouTube video whose words have been saved
 with times. The words are on the reader's own pages ([`paged_view.dart`](../app/lib/paged_view.dart)), set
 as Reading settings set them. Only the top corner differs: YouTube's embedded player is there, and the
-lines beside it are shorter. It may be tucked half away, and the lines grow.
+lines go round it as it is when tucked half away. A tab slides it out whole and back: then it covers the
+ends of a few lines, and none of them moves.
 
 The wash follows the saved caption times. They are cut to whole seconds, so they are read half a second
 late, and there is one to a caption, so within it the sentence being said is told by the share of its

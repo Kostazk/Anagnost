@@ -213,22 +213,31 @@ void main() {
     expect(player.lit.$1, startsWith('And the boats go'));
   });
 
-  testWidgets('text keeps clear of the player, tucked or not', (tester) async {
+  testWidgets('text keeps clear of the tucked player, and stays as it is when that slides out', (tester) async {
     final player = _Player(tester);
     await player.open();
-    void clear(String tab) {
-      final left = tester.getTopLeft(find.byTooltip(tab)).dx;
-      final beside = player.text.where((t) => t.$2.top < 200).toList();
-      expect(beside.length, greaterThan(2));
-      for (final (text, at) in beside) {
-        expect(at.right, lessThanOrEqualTo(left), reason: text);
-      }
-    }
-
-    clear('Tuck the player');
+    final whole = player.text.toList();
     await tester.tap(find.byTooltip('Tuck the player'));
     await tester.pumpAndSettle();
-    clear('Show the full player');
+    final left = tester.getTopLeft(find.byTooltip('Show the full player')).dx;
+    final beside = player.text.where((t) => t.$2.top < 200).toList();
+    expect(beside.length, greaterThan(2));
+    for (final (text, at) in beside) {
+      expect(at.right, lessThanOrEqualTo(left), reason: text);
+    }
+    expect(player.text.toList(), whole);
+    await tester.tap(find.byTooltip('Show the full player'));
+    await tester.pumpAndSettle();
+    expect(player.text.toList(), whole);
+  });
+
+  testWidgets('what plays the video is by the right edge', (tester) async {
+    final player = _Player(tester);
+    await player.open();
+    double at(String what) => tester.getCenter(find.byTooltip(what)).dx;
+    expect([at('Previous sentence'), at('Pause'), at('Next sentence')], everyElement(greaterThan(800 * 0.75)));
+    expect(at('Next sentence'), greaterThan(800 - 50));
+    expect(at('Back to the article'), lessThan(60));
   });
 
   testWidgets('a page turned by hand is a look around', (tester) async {
