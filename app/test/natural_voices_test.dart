@@ -382,6 +382,14 @@ void main() {
       expect(article('fr').voiceName, siwis.voiceName);
       expect(phone.phoneVoiceFor('fr')!.name, 'bm_daniel', reason: 'should the French one fail');
       expect(article('en').voiceName, 'bm_daniel');
+      // Nor does one the phone's engine only claims to have.
+      phone.voices = VoiceCatalog.withoutClaims([
+        for (final l in ['agq', 'ebu', 'en', 'fr', 'vun'])
+          VoiceInfo(name: l, locale: l, quality: 400, networkRequired: false, installed: true),
+      ]);
+      expect(article('fr').voiceName, siwis.voiceName);
+      expect([for (final v in phone.forLanguage('fr')) v.name], [siwis.voiceName]);
+      expect(phone.languages(), ['fr']);
       // The phone's own French voice goes on reading, as before.
       phone.voices = const [english, french];
       expect(phone.bestFor('fr')!.name, 'fr-fr-x-frb');
