@@ -45,6 +45,7 @@ void main() {
       bool spread = false,
       Size? corner,
       Set<int> leaveOut = const {},
+      String? Function(int chapter)? chapterLabel,
       void Function(int item, int offset)? onTapText}) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -56,6 +57,7 @@ void main() {
           marked: marked,
           word: word,
           chapterName: (c) => 'One',
+          chapterLabel: chapterLabel,
           onPage: (unit, {required byHand}) {},
           onTapMiddle: () {},
           onHold: (item, offset) {},
@@ -474,6 +476,19 @@ void main() {
       await pump(tester, look(11), corner: const Size(244, 206));
       final wide = slices(tester).map((s) => s.$2.width).toSet();
       expect(wide, containsAll(<double>[830 - 2 * 55, 830 - 55 - 244]));
+    });
+
+    testWidgets('a chapter’s label keeps clear of it, with its line', (tester) async {
+      screen(tester);
+      for (final width in [244.0, 700.0]) {
+        await pump(tester, look(16), corner: Size(width, 206), chapterLabel: (c) => 'PART ${c + 1}');
+        final line = find.ancestor(of: find.text('PART 1'), matching: find.byType(Row)).first;
+        final player = Rect.fromLTWH(830 - width, 0, width, 206);
+        expect(tester.getRect(line).overlaps(player), isFalse, reason: 'a player $width wide');
+        expect(tester.getRect(line).bottom, lessThanOrEqualTo(slices(tester).first.$2.top));
+        await tester.pumpWidget(const SizedBox());
+        controller = PagedController();
+      }
     });
 
     testWidgets('the player tucked away keeps the page at its sentence', (tester) async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +42,7 @@ class YoutubeVoiceTrial extends StatefulWidget {
     required this.onPlace,
     this.hyphenator,
     this.highlights,
+    this.chapterLabel,
   });
 
   final String videoId;
@@ -53,6 +55,7 @@ class YoutubeVoiceTrial extends StatefulWidget {
   final ValueChanged<int> onPlace;
   final Hyphenator? hyphenator;
   final ValueListenable<Map<int, Mark>>? highlights;
+  final String? Function(int chapter)? chapterLabel;
 
   @override
   State<YoutubeVoiceTrial> createState() => _YoutubeVoiceTrialState();
@@ -89,15 +92,28 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   Timer? _timeout;
   double? _seekTo;
   DateTime? _seekTime;
+
+  /// The time last gone to. The captions' times are cut to whole seconds, half
+  /// a second early as a rule, so they are read half a second late; but not
+  /// earlier than this, or the light fell back a sentence as it began.
+  late double _from = _time;
+
+  /// The time to light at [time]. (The player may come down a little short of
+  /// where it was sent; well before it, the listener went back in the video.)
+  double _heard(double time) => time < _from - 1 ? time - 0.5 : math.max(time - 0.5, _from);
   String? _notice;
 
-  /// What the page shows: the sentence being said and the words of it in this
-  /// caption, washed as the reader washes a sentence and its word; and whether
-  /// the reader has turned to another page to look.
+  /// What the page shows: the sentence being said and, when it is longer than
+  /// its caption, the words of it in that, washed as the reader washes a
+  /// sentence and its word; and whether the reader has turned to another page
+  /// to look.
   final _pages = PagedController();
   final _marked = ValueNotifier<int>(-1);
   final _word = ValueNotifier<WordMark>(WordMark.none);
   final _detached = ValueNotifier<bool>(false);
+
+  /// The letter of the sentence reached.
+  int _letter = 0;
 
   /// A finger on the pages, and when the last one left: a page being turned by
   /// hand is not turned back under it.
@@ -228,7 +244,7 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
       _notice = 'Tap Play in the video to begin.';
     }
     if (follow) {
-      if (_clock.said(time) case final said?) _place(said.range, at: said.at);
+      if (_clock.said(_heard(time)) case final said?) _place(said.range, at: said.at);
     }
     _tell();
   }
@@ -242,14 +258,16 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   /// [part] of a caption is being said, and the letter [at] of its sentence:
   /// the page turns to that, unless the reader has turned away from it.
   void _place(VideoRange part, {int? at}) {
+    _letter = at ?? part.start;
     _marked.value = part.unit;
-    _word.value = WordMark(part.unit, part.start, part.end);
+    final whole = part.end - part.start >= widget.layout.units[part.unit].text.trim().length;
+    _word.value = whole ? WordMark.none : WordMark(part.unit, part.start, part.end);
     if (_unit != part.unit) {
       _unit = part.unit;
       widget.onPlace(_unit);
     }
     // (With no letter it was asked for, by a tap or a button, and is shown.)
-    if (at == null || !_detached.value && !_held) _pages.showUnit(_unit, at: at ?? part.start);
+    if (at == null || !_detached.value && !_held) _pages.showUnit(_unit, at: _letter);
   }
 
   /// A page turned by hand is a look around, as in the reader: the video says
@@ -262,7 +280,7 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
 
   void _backToReading() {
     _detached.value = false;
-    _pages.showUnit(_unit, at: _word.value.unit == _unit ? _word.value.start : 0);
+    _pages.showUnit(_unit, at: _letter);
   }
 
   Future<void> _pause() async {
@@ -287,7 +305,7 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
   }
 
   void _seek(VideoRange to, {bool play = true}) {
-    _seekTo = _time = _clock.begins(to);
+    _seekTo = _time = _from = _clock.begins(to);
     _seekTime = DateTime.now();
     _detached.value = false;
     _place(to);
@@ -379,6 +397,7 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
           marked: _marked,
           word: _word,
           chapterName: widget.layout.chapterTitle,
+          chapterLabel: widget.chapterLabel,
           onPage: _onPage,
           onTapMiddle: () {},
           onHold: (_, __) {},
@@ -471,39 +490,49 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial> with WidgetsBindi
         IconButton(tooltip: what, onPressed: onTap, color: style.ink, icon: Icon(icon));
     return Row(
       children: [
-        button(Icons.arrow_back_rounded, 'Back to the article', () => _leave(useVoice: false)),
-        const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            _notice ?? '${clockTime(_time.floor())} / ${clockTime(_duration.floor())}',
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: small,
-          ),
-        ),
-        PopupMenuButton<double>(
-          tooltip: 'Video speed',
-          onSelected: (rate) {
-            _chosenRate = rate;
-            unawaited(_send('rate', rate));
-          },
-          itemBuilder: (_) => [
-            for (final rate in _rates) PopupMenuItem(value: rate, child: Text('${trimSpeed(rate)}×')),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text('${trimSpeed(_rate)}×', style: small.copyWith(color: style.ink)),
+          child: Row(
+            children: [
+              button(Icons.arrow_back_rounded, 'Back to the article', () => _leave(useVoice: false)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _notice ?? '${clockTime(_time.floor())} / ${clockTime(_duration.floor())}',
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: small,
+                ),
+              ),
+              PopupMenuButton<double>(
+                tooltip: 'Video speed',
+                onSelected: (rate) {
+                  _chosenRate = rate;
+                  unawaited(_send('rate', rate));
+                },
+                itemBuilder: (_) => [
+                  for (final rate in _rates) PopupMenuItem(value: rate, child: Text('${trimSpeed(rate)}×')),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('${trimSpeed(_rate)}×', style: small.copyWith(color: style.ink)),
+                ),
+              ),
+            ],
           ),
         ),
         button(Icons.fast_rewind_rounded, 'Previous sentence', () => _step(-1)),
         PlayButton(voice: _playingNow, onTap: () => _playing ? unawaited(_pause()) : _play()),
         button(Icons.fast_forward_rounded, 'Next sentence', () => _step(1)),
-        const SizedBox(width: 6),
-        TextButton.icon(
-          onPressed: () => _leave(useVoice: true),
-          style: TextButton.styleFrom(foregroundColor: style.ink),
-          icon: const Icon(Icons.record_voice_over_rounded),
-          label: const Text('Anagnost’s voice'),
+        Expanded(
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: () => _leave(useVoice: true),
+              style: TextButton.styleFrom(foregroundColor: style.ink),
+              icon: const Icon(Icons.record_voice_over_rounded),
+              label: const Text('Anagnost’s voice'),
+            ),
+          ),
         ),
       ],
     );

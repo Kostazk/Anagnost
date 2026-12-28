@@ -9,6 +9,7 @@ import 'package:tomevoice_spike/page_style.dart';
 import 'package:tomevoice_spike/paged_view.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_chrome.dart' show BackToReadingPill;
+import 'package:tomevoice_spike/scheduler.dart' show WordMark;
 import 'package:tomevoice_spike/transcript.dart';
 import 'package:tomevoice_spike/youtube_voice_trial.dart';
 
@@ -104,11 +105,11 @@ class _Player {
 
   PagedBook get book => tester.widget<PagedBook>(find.byType(PagedBook));
 
-  /// The sentence that is lit, and the words of it lit as being said.
+  /// The sentence that is lit, and which words of it are when not all are being said.
   (String, String) get lit {
     final said = layout.units[book.marked.value].text;
     final word = book.word.value;
-    return (said, said.substring(word.start, word.end));
+    return (said, word == WordMark.none ? '' : said.substring(word.start, word.end));
   }
 
   /// The text on the page, and where each piece of it is.
@@ -168,13 +169,13 @@ void main() {
     final player = _Player(tester);
     await player.open();
     await player.says(2.4);
-    expect(player.lit, ('The river still flows.', 'The river still flows.'));
-    await player.says(6.1);
+    expect(player.lit, ('The river still flows.', ''));
+    await player.says(6.6);
     expect(player.lit, ('It never stops.', 'never stops.'));
     await player.says(9);
-    expect(player.lit, ('It never sleeps.', 'It never sleeps.'));
+    expect(player.lit, ('It never sleeps.', ''));
     await player.says(40.5);
-    expect(player.lit, ('The town wakes early.', 'The town wakes early.'));
+    expect(player.lit, ('The town wakes early.', ''));
     expect(tester.takeException(), isNull);
   });
 
@@ -198,7 +199,11 @@ void main() {
     await tester.tapAt(town.topLeft + const Offset(5, 5));
     await tester.pump();
     expect(player.asked, contains(('seek', 40)));
-    await player.says(40);
+    // It may come down a little before where it was sent.
+    for (final time in [39.8, 40.0, 40.3]) {
+      await player.says(time);
+      expect(player.lit.$1, 'The town wakes early.');
+    }
     player.asked.clear();
     await tester.tap(find.byTooltip('Previous sentence'));
     await tester.pump();

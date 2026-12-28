@@ -822,7 +822,10 @@ class _PagedBookState extends State<PagedBook> {
     // A chapter opens with its label, as on the scrolling page.
     final label = _l.chapters.length > 1 ? widget.chapterLabel?.call(c) : null;
     final labelHeight = _labelHeight(label);
-    if (labelHeight > 0) place(_Piece(_Kind.label, from, 0, labelHeight));
+    if (labelHeight > 0) {
+      final beside = besideCorner(0);
+      place(_Piece(_Kind.label, from, 0, labelHeight, off: beside.off, under: beside.under));
+    }
     for (var i = from; i < to; i++) {
       if (widget.leaveOut.contains(i)) continue;
       final item = _l.items[i];
@@ -1517,6 +1520,7 @@ class _PagedBookState extends State<PagedBook> {
         final label = widget.chapterLabel?.call(_l.items[p.item].chapter) ?? '';
         return SizedBox(
           height: p.height,
+          width: _columnWidth - p.off,
           child: Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 12),
             child: Row(

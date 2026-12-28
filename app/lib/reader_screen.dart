@@ -3723,7 +3723,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             marked: _marked,
             word: _player.word,
             chapterName: _l.chapterTitle,
-            chapterLabel: (c) => _digit.hasMatch(_l.chapterTitle(c)) ? '' : 'CHAPTER ${_chapterNumber(c)}',
+            chapterLabel: _chapterLabel,
             onPage: _onPage,
             onTapMiddle: () => _chrome.value = !_chrome.value,
             onHold: _onHoldAt,
@@ -3908,6 +3908,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return 'No voice';
   }
 
+  /// Over a chapter's first line in pages: nothing when its title has its number.
+  String _chapterLabel(int c) => _digit.hasMatch(_l.chapterTitle(c)) ? '' : 'CHAPTER ${_chapterNumber(c)}';
+
   String? get _trialVideo {
     if (!Platform.isAndroid ||
         _direction != TextDirection.ltr ||
@@ -3949,6 +3952,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             light: _light,
             hyphenator: _hyphenator,
             highlights: _highlights,
+            chapterLabel: _chapterLabel,
             onPlace: _reader.moveQuietly,
           ),
         ),

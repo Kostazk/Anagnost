@@ -89,9 +89,10 @@ with times. The words are on the reader's own pages ([`paged_view.dart`](../app/
 as Reading settings set them. Only the top corner differs: YouTube's embedded player is there, and the
 lines beside it are shorter. It may be tucked half away, and the lines grow.
 
-The wash follows the saved caption times. They are in whole seconds, one to a caption, so within a caption
-the sentence being said is told by the share of its letters. A tap goes to a sentence. Turning the page is
-a look around, as while a voice reads, and Back to reading returns.
+The wash follows the saved caption times. They are cut to whole seconds, so they are read half a second
+late, and there is one to a caption, so within it the sentence being said is told by the share of its
+letters. Of a sentence longer than its caption, the words being said are darker. A tap goes to a sentence.
+Turning the page is a look around, as while a voice reads, and Back to reading returns.
 
 The player pauses when the app leaves the foreground. Anagnost’s voice can take over at that sentence, and
 does so if the player reports an error, or stands still and YouTube no longer answers. It is the usual
