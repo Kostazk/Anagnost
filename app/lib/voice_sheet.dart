@@ -166,6 +166,11 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       for (final v in favourites(_c.prefs, _c.language))
         if (v.here && v.voiceName != now?.voiceName) v,
     ];
+    // Those that cannot yet, which is said.
+    final away = {
+      for (final v in favourites(_c.prefs, _c.language))
+        if (!v.here) v.name,
+    };
     // One used until a moment ago, or whose star was just taken away.
     final others = [
       for (final v in voices)
@@ -249,6 +254,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
               _line(why, soft.copyWith(color: Skin.dangerOn(context)))
             else if (next.isEmpty && voices.isNotEmpty)
               _line('Voices you star are kept here, and read on if this one fails.', soft),
+            if (away.isNotEmpty) _line('Starred, but still to download: ${away.join(', ')}.', soft),
             const SizedBox(height: Gap.s),
             SheetAction(
               icon: Icons.search_rounded,

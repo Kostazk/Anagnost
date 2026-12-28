@@ -12,6 +12,7 @@ import 'package:tomevoice_audio/tomevoice_audio.dart';
 import 'package:tomevoice_spike/cloud_voices.dart';
 import 'package:tomevoice_spike/find_voice_screen.dart';
 import 'package:tomevoice_spike/listen_sheet.dart';
+import 'package:tomevoice_spike/neural_voices.dart' show firstNeuralVoices;
 import 'package:tomevoice_spike/online_speech.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/secrets.dart';
@@ -368,10 +369,24 @@ void main() {
       Navigator.of(tester.element(find.text('Find a voice'))).pop();
       await tester.pumpAndSettle();
 
-      prefs.starredVoices.addAll([f, usual, g, h]);
+      // One that would not read on until it is downloaded.
+      final away = firstNeuralVoices.firstWhere((v) => v.language == 'en');
+      expect(offerOf(away.voiceName)?.here, isFalse);
+      prefs.starredVoices.add(away.voiceName);
+      await tester.tap(find.text('Voices'));
+      await tester.pumpAndSettle();
+      expect(find.text('If it fails'), findsNothing);
+      expect(find.text('Starred, but still to download: ${away.name}.'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Find a voice'))).pop();
+      await tester.pumpAndSettle();
+
+      prefs.starredVoices
+        ..clear()
+        ..addAll([f, usual, g, h]);
       await tester.tap(find.text('Voices'));
       await tester.pumpAndSettle();
       expect(find.text('If it fails, in this order'), findsOneWidget);
+      expect(find.textContaining('still to download'), findsNothing);
       double at(String name) => tester.getCenter(find.text(name)).dy;
       final tops = [at('Algenib'), at('WaveNet F'), at('WaveNet G'), at('WaveNet H')];
       expect(tops, [...tops]..sort());

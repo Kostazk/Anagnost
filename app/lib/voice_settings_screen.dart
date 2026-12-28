@@ -320,9 +320,7 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
       Text('Speech engine', style: Skin.ui(size: 16, weight: FontWeight.w600, color: Skin.inkOn(context))),
       const SizedBox(height: Gap.s),
       ChoiceRow<String?>(
-        options: [
-          for (final e in _catalog.engines) (e['name'], (e['label'] ?? '').isEmpty ? e['name']! : e['label']!),
-        ],
+        options: [for (final e in _catalog.engines) (e['name'], _catalog.engineName(e['name']))],
         value: _catalog.engineId,
         minSegment: 120,
         onChanged: (id) async {
