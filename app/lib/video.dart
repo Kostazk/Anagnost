@@ -296,11 +296,56 @@ typedef VideoLine = ({int at, String text, bool heading});
 /// YouTube shows of it (see ArticleBrowserActivity); empty for any other.
 List<VideoLine> transcriptIn(String html) {
   if (!html.contains('data-tv-transcript')) return const [];
-  return [
+  return _saidOnce([
     for (final m in RegExp(r'<(p|h2) data-at="([\d:]*)"[^>]*>(.*?)</\1>', dotAll: true).allMatches(html))
       if (plainOfHtml(m[3]!).replaceAll(RegExp(r'\s+'), ' ').trim() case final text when text.isNotEmpty)
         (at: _seconds(m[2]!), text: text, heading: m[1] == 'h2'),
-  ];
+  ]);
+}
+
+/// [lines] once each, where nearly all of them come twice: captions with a
+/// coloured edge are drawn one over the other, and the transcript has both. A
+/// line that a speaker repeats is left alone.
+List<VideoLine> _saidOnce(List<VideoLine> lines) {
+  var said = 0;
+  var twice = 0;
+  final once = <VideoLine>[];
+  for (final l in lines) {
+    final half = l.heading ? null : _halfOf(l.text);
+    if (!l.heading) said++;
+    if (half != null) twice++;
+    // Or as two lines, at the same moment.
+    if (half == null && !l.heading && once.isNotEmpty && once.last.at == l.at && once.last.text == l.text) {
+      twice += 2;
+      continue;
+    }
+    once.add((at: l.at, text: half ?? l.text, heading: l.heading));
+  }
+  return said >= 8 && twice >= said * .8 ? once : lines;
+}
+
+/// "Red light. Red light. Off you go. Off you go." as "Red light. Off you go.";
+/// null when anything in [text] comes only once.
+String? _halfOf(String text) {
+  final words = text.split(' ');
+  final out = <String>[];
+  for (var from = 0; from < words.length;) {
+    var n = 1;
+    bool same() {
+      for (var i = 0; i < n; i++) {
+        if (words[from + i] != words[from + n + i]) return false;
+      }
+      return true;
+    }
+
+    while (from + 2 * n <= words.length && !same()) {
+      n++;
+    }
+    if (from + 2 * n > words.length) return null;
+    out.addAll(words.getRange(from, from + n));
+    from += 2 * n;
+  }
+  return out.join(' ');
 }
 
 /// "1:02:03" in seconds.

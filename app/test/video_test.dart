@@ -214,6 +214,29 @@ void main() {
       expect(bare.length, 3);
     });
 
+    test('has each line once, where its captions are drawn twice', () {
+      const said = ['We made the mill again', 'and whoever stays the longest', 'has it. The first day is easy.', 'Oh, oh.'];
+      final lines = [
+        for (var i = 0; i < 12; i++) ('0:${10 + i}', '${said[i % 4]} ${said[i % 4]}'),
+      ];
+      expect(paragraphs([('', 'The mill'), ...lines.take(8)]), ['# The mill', '${said.join(' ')} ${said.join(' ')}']);
+      // The two of them as lines of their own.
+      expect(
+        paragraphs([
+          for (var i = 0; i < 8; i++) ...[('0:${10 + i}', said[i % 4]), ('0:${10 + i}', said[i % 4])],
+        ]),
+        ['${said.join(' ')} ${said.join(' ')}'],
+      );
+      // Said twice by someone, among much that is not.
+      expect(
+        paragraphs([
+          ('0:10', 'Come in. Come in.'),
+          for (var i = 1; i < 10; i++) ('0:${10 + i}', '${said[i % 3]} number $i'),
+        ]).first,
+        startsWith('Come in. Come in. '),
+      );
+    });
+
     test('is found only on the page made for it', () {
       expect(transcriptIn('<html><body><p data-at="0:00">Not this</p></body></html>'), isEmpty);
       final a = videoArticle(readYoutube(youtubePage(about: 'A walk.'), 'abcdefghijk')!,
