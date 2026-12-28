@@ -364,12 +364,15 @@ Which voice reads a book, as built:
 1. The voice the reader chose for this book on its page.
 2. Else the voice they use for the book's language (a language's usual voice must speak
    that language).
-3. Else the phone's best voice for the language (§4.3), or a related language's where the
-   phone has none: Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian in a Russian
+3. Else the phone's best voice for the language (§4.3). Voices an engine only claims are
+   left out first: Speech Central's lists its default speaker under every language code
+   Android knows (`VoiceCatalog.withoutClaims`).
+4. Else a natural voice downloaded here that speaks it.
+5. Else a related language's: Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian in a Russian
    voice, Urdu in a Hindi one, Persian in an Arabic one.
 
-A natural voice is used only once the reader has chosen one; nothing downloads by
-itself. A voice on the reader's own key is used only once they have added a key and
+So a natural voice is used where the reader has chosen it, or where the phone has none of
+its own for the language; nothing downloads by itself. A voice on the reader's own key is used only once they have added a key and
 picked one of its voices (§4.11). On top of the narrator's voice, a book can have a
 dialogue voice and, in English books, a voice per character
 ([05 §5.10](05-tts-controls-spec.md#510-multi-voice-and-language)).

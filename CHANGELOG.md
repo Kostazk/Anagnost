@@ -31,6 +31,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **No voices that are not there.** Speech Central tells the phone it has a voice for every language
   Android knows, two hundred of them; it reads a handful. The others are left out, so an article in
   Welsh is no longer given a voice that cannot read it.
+- **A voice you downloaded reads its language.** Where your phone has no French voice of its own, a
+  French article is read in the one you downloaded here, with nothing to choose first.
 - **Copy the text.** In the menu of an article's page: all of it at once, to paste into notes or an
   email. It comes under its title, who wrote it, where it is from and its address, with its headings,
   lists and tables, and without its pictures. A translation is copied when that is what you are

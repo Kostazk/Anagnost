@@ -181,6 +181,8 @@ class ListenController {
     // novel once taken for English was saved as English's default.
     final usual = catalog.byName(prefs.voiceByLanguage[language] ?? prefs.voiceByLanguage[sameLanguage(language)]);
     if (usual != null && _speaksIt(usual.name)) return usual.name;
+    final here = catalog.downloadedFor(language);
+    if (here != null) return here.name;
     // None of its own on the phone: the usual voice of the language read
     // in its place (a Ukrainian book in the reader's Russian voice).
     final near = catalog.voiceLanguageFor(language);
