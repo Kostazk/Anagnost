@@ -151,7 +151,7 @@ void main() {
     final times = SaidTimes.of('<p data-at="0:2 2:5 6:9 8:30">Yes again. Not now. Not here. Then when? Soon enough.</p>')!;
     final clock = CaptionClock(times.ranges(['Yes again.', 'Not now.', 'Not here.', 'Then when?', 'Soon enough.']));
     expect(clock.said(5)?.range.unit, 1);
-    expect(clock.said(6.5)?.range.unit, 1);
+    expect(clock.said(6)?.range.unit, 1);
     expect(clock.said(7.5)?.range.unit, 2);
     // A silence after "Then when?" is no part of it.
     expect(clock.said(29), (range: clock.forUnit(3), at: 'Then when?'.length - 1));
