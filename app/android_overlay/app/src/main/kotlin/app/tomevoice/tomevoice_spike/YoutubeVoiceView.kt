@@ -67,7 +67,14 @@ private class YoutubeVoiceView(
                     if (closed) return@evaluateJavascript
                     val snapshot = runCatching { JSONTokener(result ?: "null").nextValue() as? String }.getOrNull()
                     if (snapshot != null) {
-                        if (!requestedPlay) web.evaluateJavascript("window.control && control('pause')", null)
+                        val said = JSONObject(snapshot)
+                        if (said.optBoolean("tapped")) {
+                            // Play in the video itself, after a pause from the page.
+                            requestedPlay = true
+                        } else if (!requestedPlay && said.optBoolean("wanted", true)) {
+                            // Paused before its page was there to be told.
+                            web.evaluateJavascript("window.control && control('pause')", null)
+                        }
                         emit(snapshot)
                     }
                 }
@@ -164,11 +171,12 @@ private class YoutubeVoiceView(
         <style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style>
         </head><body><div id="player"></div>
         <script>
-        let player, ready=false, error=null, blocked=false, wanted=true;
+        let player, ready=false, error=null, blocked=false, wanted=true, resting=false, tapped=false;
         let pendingSeek=null, pendingRate=null;
         function control(command, value) {
+          tapped=false;
           if(command==='play') { wanted=true; if(ready) player.playVideo(); }
-          if(command==='pause') { wanted=false; if(ready) player.pauseVideo(); }
+          if(command==='pause') { wanted=false; resting=ready&&player.getPlayerState()===2; if(ready) player.pauseVideo(); }
           if(command==='seek') { if(ready) player.seekTo(value,true); else pendingSeek=value; }
           if(command==='rate') { if(ready) player.setPlaybackRate(value); else pendingRate=value; }
         }
@@ -185,7 +193,10 @@ private class YoutubeVoiceView(
               },
               onError:function(event){error=event.data;},
               onAutoplayBlocked:function(){blocked=true;},
-              onStateChange:function(event){if(event.data===1)blocked=false;}
+              onStateChange:function(event){
+                if(event.data===1) { blocked=false; if(!wanted&&resting) wanted=tapped=true; }
+                if(event.data===2) resting=true;
+              }
             }
           });
         }
@@ -207,8 +218,8 @@ private class YoutubeVoiceView(
           return Math.floor((now-moved)/1000);
         }
         function snapshot(){
-          if(!ready)return {ready,error};
-          return {ready,error,blocked,still:still(),lost:unanswered>1,
+          if(!ready)return {ready,error,wanted};
+          return {ready,error,blocked,wanted,tapped,still:still(),lost:unanswered>1,
             state:player.getPlayerState(),time:player.getCurrentTime(),
             duration:player.getDuration(),rate:player.getPlaybackRate(),rates:player.getAvailablePlaybackRates()};
         }

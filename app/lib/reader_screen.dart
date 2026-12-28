@@ -2915,19 +2915,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// shape for the app's own rebuilt the whole page under it, and the book
   /// went back to where it was opened.
   Widget _ground(BuildContext context, Widget child) {
-    final icons = _style.barIcons;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // Every field, as in main.dart: one left out falls back to Android's
-      // default, a separator line above the home bar.
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: icons,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarDividerColor: Colors.transparent,
-        systemNavigationBarIconBrightness: icons,
-        systemNavigationBarContrastEnforced: false,
-        systemStatusBarContrastEnforced: false,
-      ),
+      value: _style.bars,
       child: PageGround(tone: _style.tone, vignette: !_inPages, child: child),
     );
   }
@@ -3714,15 +3703,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // and lets pages lie open on a wide window in either orientation.
     final width = size.width - insets.horizontal;
     final spread = _prefs.pageLayout != PageLayout.one && width >= 600;
-    var gutter = 0.0;
-    for (final feature in MediaQuery.displayFeaturesOf(context)) {
-      final bounds = feature.bounds;
-      if ((feature.type == DisplayFeatureType.fold || feature.type == DisplayFeatureType.hinge) &&
-          bounds.height > bounds.width && bounds.height > size.height / 2 && spread) {
-        final centre = insets.left + width / 2;
-        gutter = math.max(gutter, (bounds.center.dx - centre).abs() + bounds.width / 2);
-      }
-    }
     return Stack(
       // The glow reaches past the safe area, as on the scrolling page.
       clipBehavior: Clip.none,
@@ -3751,7 +3731,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             turn: _prefs.pages ? PageTurn.byName(_prefs.pageTurn) : PageTurn.slide,
             vertical: !_prefs.pages,
             bottomInset: 92,
-            gutter: gutter,
+            gutter: spread ? foldGutter(context, insets) : 0,
             spread: spread,
             paper: style.paper,
             scene: style.scene,
@@ -3930,9 +3910,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   String? get _trialVideo {
     if (!Platform.isAndroid ||
-        !_inPages ||
-        !_prefs.pages ||
-        _prefs.pageLayout != PageLayout.one ||
+        _direction != TextDirection.ltr ||
         MediaQuery.sizeOf(context).width < 600 ||
         _reader.said == null ||
         (widget.store?.translationOf(_book.id)?.shown ?? false)) {
@@ -3945,18 +3923,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Future<void> _tryVideoVoice(String id) async {
     final said = _reader.said;
     if (said == null) return;
-    final sentences = [for (final unit in _l.units) unit.text];
-    final paragraphs = <int>{};
-    final headings = <int>{};
-    for (final item in _l.items) {
-      if (item.unitCount == 0) continue;
-      paragraphs.add(item.firstUnit);
-      if (item.block?.role == BlockRole.heading) {
-        headings.addAll([for (var i = 0; i < item.unitCount; i++) item.firstUnit + i]);
-      }
-    }
     // The name of a part of the video is written, not said.
-    final ranges = said.ranges(sentences).where((range) => !headings.contains(range.unit)).toList();
+    final ranges = [
+      for (final range in said.ranges([for (final unit in _l.units) unit.text]))
+        if (_l.items[_l.unitItem[range.unit]].block?.role != BlockRole.heading) range,
+    ];
     if (ranges.isEmpty) {
       _snack('The saved words have no matching video times.');
       return;
@@ -3966,15 +3937,20 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (!mounted) return;
     final result = await Navigator.of(context).push<VideoVoiceResult>(
       MaterialPageRoute(
-        builder: (_) => YoutubeVoiceTrial(
-          videoId: id,
-          sentences: sentences,
-          ranges: ranges,
-          paragraphs: paragraphs,
-          headings: headings,
-          initialUnit: _cursor.value,
-          style: _style.look.text,
-          onPlace: _reader.moveQuietly,
+        builder: (_) => carryTint(
+          context,
+          YoutubeVoiceTrial(
+            videoId: id,
+            layout: _l,
+            ranges: ranges,
+            initialUnit: _cursor.value,
+            prefs: _prefs,
+            language: _reader.language,
+            light: _light,
+            hyphenator: _hyphenator,
+            highlights: _highlights,
+            onPlace: _reader.moveQuietly,
+          ),
         ),
       ),
     );

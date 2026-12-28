@@ -84,13 +84,19 @@ and then too. When it does, a plain picture with the same button stands there, a
 
 ### A trial of a video's voice
 
-On the inner screen, in one-column Pages, open More and Try the video’s voice on a YouTube video whose
-words have been saved with times. The video plays in YouTube’s embedded player beside the text. The
-wash follows the saved caption times, which are only in whole seconds, and a tap goes to a sentence’s
-first caption. The player pauses when the app leaves the foreground. Anagnost’s voice can take over at
-that sentence, and does so if the player reports an error, or stands still and YouTube no longer
-answers. An advert stands still too, but then YouTube does answer: it is waited for, and the page says
-that the voice could go on. YouTube’s normal adverts and controls remain.
+On the inner screen, open More and Try the video’s voice on a YouTube video whose words have been saved
+with times. The words are on the reader's own pages ([`paged_view.dart`](../app/lib/paged_view.dart)), set
+as Reading settings set them. Only the top corner differs: YouTube's embedded player is there, and the
+lines beside it are shorter. It may be tucked half away, and the lines grow.
+
+The wash follows the saved caption times. They are in whole seconds, one to a caption, so within a caption
+the sentence being said is told by the share of its letters. A tap goes to a sentence. Turning the page is
+a look around, as while a voice reads, and Back to reading returns.
+
+The player pauses when the app leaves the foreground. Anagnost’s voice can take over at that sentence, and
+does so if the player reports an error, or stands still and YouTube no longer answers. It is the usual
+voice, or whichever stands in for it. An advert stands still too, but then YouTube does answer: it is waited
+for, and the page says that the voice could go on. YouTube’s normal adverts and controls remain.
 
 ## The site's own recording
 

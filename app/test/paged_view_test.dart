@@ -1,6 +1,7 @@
 // Pages keep the reader's sentence, not a page number, when they are cut
 // afresh: a new text size or font, or the phone turned on its side.
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +40,12 @@ void main() {
   final word = ValueNotifier<WordMark>(WordMark.none);
 
   Future<void> pump(WidgetTester tester, PageLook look,
-      {PageTurn turn = PageTurn.none, TextDirection direction = TextDirection.ltr, bool spread = false}) async {
+      {PageTurn turn = PageTurn.none,
+      TextDirection direction = TextDirection.ltr,
+      bool spread = false,
+      Size? corner,
+      Set<int> leaveOut = const {},
+      void Function(int item, int offset)? onTapText}) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PagedBook(
@@ -57,6 +63,9 @@ void main() {
           spread: spread,
           turn: turn,
           textDirection: direction,
+          corner: corner,
+          leaveOut: leaveOut,
+          onTapText: onTapText,
         ),
       ),
     ));
@@ -392,5 +401,110 @@ void main() {
     // A new size now keeps the page turned to, not the old place.
     await pump(tester, look(19));
     expect(showing(next), isTrue);
+  });
+
+  group('with a video in the corner', () {
+    // The slices of text on the pages shown, and where each is.
+    List<(String, Rect)> slices(WidgetTester tester) => [
+          for (final e in find
+              .descendant(
+                  of: find.byType(PagedBook),
+                  matching: find.byWidgetPredicate((w) => w is Semantics && (w.properties.label ?? '').isNotEmpty))
+              .evaluate())
+            (
+              (e.widget as Semantics).properties.label!,
+              tester.getRect(find.byWidget(e.widget)),
+            ),
+        ];
+
+    /// All the text, turned through to its end.
+    Future<String> readThrough(WidgetTester tester, void Function(List<(String, Rect)>) onPages) async {
+      final out = <String>[];
+      for (var last = -1; controller.range!.$1 != last;) {
+        last = controller.range!.$1;
+        final here = slices(tester);
+        onPages(here);
+        out.addAll(here.map((s) => s.$1));
+        controller.turn(1);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      return out.join(' ').replaceAll(RegExp(r'\s+'), ' ');
+    }
+
+    void screen(WidgetTester tester) {
+      tester.view.physicalSize = const Size(830, 936);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    final said = [
+      for (var i = 0; i < 30; i++) 'Sentence number $i of the talk runs on a little before it is over.',
+    ].join(' ');
+    final words = 'A talk ${[for (var i = 0; i < 6; i++) said].join(' Its part ')}';
+    setUp(() => layout = ReadingLayout.build(ingestString(
+          '# A talk\n\n${[for (var i = 0; i < 6; i++) said].join('\n\n## Its part\n\n')}',
+          filename: 'talk.md',
+        )));
+
+    for (final (what, corner, spread) in [
+      ('its text beside the player', const Size(244, 206), false),
+      ('its text under a player that leaves no room', const Size(700, 206), false),
+      ('two pages open, the player on the right one', const Size(154, 206), true),
+    ]) {
+      testWidgets('$what: nothing under it, nothing lost and nothing twice', (tester) async {
+        screen(tester);
+        for (final size in [11.0, 16.0]) {
+          await pump(tester, look(size), corner: corner, spread: spread);
+          final player = Rect.fromLTWH(830 - corner.width, 0, corner.width, corner.height);
+          final all = await readThrough(tester, (slices) {
+            for (final (text, at) in slices) {
+              expect(at.overlaps(player), isFalse, reason: 'at $at: $text');
+            }
+          });
+          expect(all, words);
+          await tester.pumpWidget(const SizedBox());
+          controller = PagedController();
+        }
+      });
+    }
+
+    testWidgets('its lines are as long as ever once past it', (tester) async {
+      screen(tester);
+      await pump(tester, look(11), corner: const Size(244, 206));
+      final wide = slices(tester).map((s) => s.$2.width).toSet();
+      expect(wide, containsAll(<double>[830 - 2 * 55, 830 - 55 - 244]));
+    });
+
+    testWidgets('the player tucked away keeps the page at its sentence', (tester) async {
+      screen(tester);
+      await pump(tester, look(16), corner: const Size(244, 206));
+      final first = await turnTo(tester, 3);
+      await pump(tester, look(16), corner: const Size(154, 206));
+      expect(showing(first), isTrue);
+    });
+
+    testWidgets('a tap on the text is that letter’s, beside the player and past it', (tester) async {
+      screen(tester);
+      final taps = <String>[];
+      await pump(tester, look(11), corner: const Size(244, 206), onTapText: (item, letter) {
+        taps.add(layout.items[item].block!.text.substring(letter));
+      });
+      final shown = slices(tester).where((s) => s.$1.contains('Sentence')).take(2).toList();
+      for (final (_, at) in shown) {
+        await tester.tapAt(at.topLeft + const Offset(1, 4));
+      }
+      await tester.pump(kDoubleTapTimeout);
+      expect(taps, hasLength(2));
+      for (final (i, (text, _)) in shown.indexed) {
+        expect(taps[i], startsWith(text.substring(0, 12)));
+      }
+    });
+
+    testWidgets('what is left out is not on the page', (tester) async {
+      screen(tester);
+      await pump(tester, look(16), leaveOut: {0});
+      expect(slices(tester).first.$1, startsWith('Sentence number 0'));
+    });
   });
 }

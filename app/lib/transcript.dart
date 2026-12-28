@@ -282,7 +282,8 @@ class _Label {
 
 typedef VideoRange = ({int unit, int start, int end, int seconds});
 
-/// The saved caption clock, shared by seeking and the wash on the page.
+/// Which words are said when, by a video's captions. Each is timed as a whole
+/// and to the second: within one, this goes by the share of its letters.
 class CaptionClock {
   CaptionClock(this.ranges) {
     for (final range in ranges) {
@@ -295,20 +296,39 @@ class CaptionClock {
   final _byTime = <int, List<VideoRange>>{};
   late final List<int> _times;
 
-  VideoRange? at(double seconds, {int? preferUnit}) {
-    var low = 0;
-    var high = _times.length;
-    while (low < high) {
-      final mid = (low + high) ~/ 2;
-      if (_times[mid] <= seconds) {
-        low = mid + 1;
-      } else {
-        high = mid;
+  static int _letters(Iterable<VideoRange> of) => of.fold(0, (n, range) => n + range.end - range.start);
+
+  /// How long the caption at [seconds] is said: until the next, but no longer
+  /// than a slow speaker takes over it. What is left is silence.
+  double _length(int seconds) {
+    final slow = _letters(_byTime[seconds]!) / 8 + 1;
+    final next = _times.indexOf(seconds) + 1;
+    return next < _times.length ? math.min(slow, (_times[next] - seconds).toDouble()) : slow;
+  }
+
+  /// What is being said at [seconds]: that part of a sentence, and the letter
+  /// of the sentence reached. Null before the first caption.
+  ({VideoRange range, int at})? said(double seconds) {
+    if (_times.isEmpty || seconds < _times.first) return null;
+    final time = _times.lastWhere((time) => time <= seconds);
+    final parts = _byTime[time]!;
+    // (A letter on, so that at the time [begins] gives it is that part.)
+    var letters = ((seconds - time) / _length(time) * _letters(parts)).floor() + 1;
+    for (final part in parts) {
+      final long = part.end - part.start;
+      if (letters < long || identical(part, parts.last)) {
+        return (range: part, at: math.min(part.start + letters, part.end - 1));
       }
+      letters -= long;
     }
-    if (low == 0) return null;
-    final active = _byTime[_times[low - 1]]!;
-    return active.where((range) => range.unit == preferUnit).firstOrNull ?? active.first;
+    return null;
+  }
+
+  /// When [range] begins to be said.
+  double begins(VideoRange range) {
+    final parts = _byTime[range.seconds]!;
+    final before = _letters(parts.takeWhile((part) => part != range));
+    return range.seconds + before / _letters(parts) * _length(range.seconds);
   }
 
   VideoRange forUnit(int unit) {
@@ -318,47 +338,12 @@ class CaptionClock {
     return ranges.last;
   }
 
-  /// Where the listener can step to: the start of each sentence. Two that
-  /// begin in the same caption begin at the same second as far as anyone
-  /// knows, and count as one: stepping between them went nowhere.
-  late final List<VideoRange> starts = () {
-    final out = <VideoRange>[];
-    var unit = -1;
-    for (final range in ranges) {
-      if (range.unit == unit) continue;
-      unit = range.unit;
-      if (out.isEmpty || out.last.seconds != range.seconds) out.add(range);
-    }
-    return out;
-  }();
-
-  /// The start [delta] sentences on from [unit]; null past either end.
+  /// The start of the sentence [delta] on from [unit]; null past either end.
   VideoRange? step(int unit, int delta) {
-    var here = starts.lastIndexWhere((range) => range.unit <= unit);
-    if (here < 0) here = 0;
-    final to = here + delta;
-    return to < 0 || to >= starts.length ? null : starts[to];
+    final units = [for (final (i, range) in ranges.indexed) if (i == 0 || ranges[i - 1].unit != range.unit) range];
+    final to = units.indexWhere((range) => range.unit >= unit) + delta;
+    return to < 0 || to >= units.length ? null : units[to];
   }
-
-  /// The part of a caption that has the letter [at] of sentence [unit].
-  VideoRange? covering(int unit, int at) {
-    for (final range in ranges) {
-      if (range.unit == unit && range.start <= at && at < range.end) return range;
-    }
-    return null;
-  }
-
-  /// When the caption after the one at [seconds] begins.
-  int? after(int seconds) {
-    for (final time in _times) {
-      if (time > seconds) return time;
-    }
-    return null;
-  }
-
-  bool lights(int unit, int start, int end, int? seconds) =>
-      (_byTime[seconds] ?? const <VideoRange>[]).any((range) =>
-          range.unit == unit && range.start < end && range.end > start);
 }
 
 /// When each word of an article made from a transcript is said.

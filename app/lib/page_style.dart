@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'contrast.dart' show readAloudInks;
 import 'page_tone.dart';
@@ -204,6 +205,18 @@ class PageStyle {
 
   /// The phone's bars drawn light on a dark page, dark on a light one.
   Brightness get barIcons => dark ? Brightness.light : Brightness.dark;
+
+  /// The phone's bars over the page. Every field, as in main.dart: one left
+  /// out falls back to Android's default, a separator line above the home bar.
+  SystemUiOverlayStyle get bars => SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: barIcons,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: barIcons,
+        systemNavigationBarContrastEnforced: false,
+        systemStatusBarContrastEnforced: false,
+      );
 
   /// On a dark page, a PDF's real page drawn in the page's paper and ink,
   /// so a white page is no lamp at night. Null on a light one: the page as

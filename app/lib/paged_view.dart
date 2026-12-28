@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show DisplayFeatureType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -132,6 +133,23 @@ bool indentedAt(ReadingLayout l, int item) {
   return !pb.isImage && pb.role != BlockRole.heading && pb.role != BlockRole.caption;
 }
 
+/// The room two open pages keep between their words for the screen's fold,
+/// each side of it, on a page laid out inside [insets].
+double foldGutter(BuildContext context, EdgeInsets insets) {
+  final size = MediaQuery.sizeOf(context);
+  final centre = insets.left + (size.width - insets.horizontal) / 2;
+  var gutter = 0.0;
+  for (final feature in MediaQuery.displayFeaturesOf(context)) {
+    final bounds = feature.bounds;
+    if ((feature.type == DisplayFeatureType.fold || feature.type == DisplayFeatureType.hinge) &&
+        bounds.height > bounds.width &&
+        bounds.height > size.height / 2) {
+      gutter = math.max(gutter, (bounds.center.dx - centre).abs() + bounds.width / 2);
+    }
+  }
+  return gutter;
+}
+
 /// How a page turns: curling over like paper, sliding, or at once.
 enum PageTurn {
   curl('Curl'),
@@ -158,7 +176,16 @@ enum _Kind { label, title, text, picture, table }
 /// chapter label.
 class _Piece {
   const _Piece(this.kind, this.item, this.top, this.height,
-      {this.gapAfter = 0, this.over = 0, this.inTop = 0, this.inFoot = 0, this.first = true, this.last = true, this.rows});
+      {this.gapAfter = 0,
+      this.over = 0,
+      this.inTop = 0,
+      this.inFoot = 0,
+      this.first = true,
+      this.last = true,
+      this.rows,
+      this.from = 0,
+      this.off = 0,
+      this.under = 0});
   final _Kind kind;
   final int item;
   final double top;
@@ -178,7 +205,14 @@ class _Piece {
   /// The rows of a table: from, and to.
   final (int, int)? rows;
 
-  double get all => over + inTop + height + inFoot;
+  /// Which of the item's settings it is a window onto (see [_PagedBookState._lay]).
+  final int from;
+  final double off;
+
+  /// The space over it that keeps it clear of [PagedBook.corner].
+  final double under;
+
+  double get all => under + over + inTop + height + inFoot;
 }
 
 class _Page {
@@ -203,8 +237,13 @@ class _Page {
 /// An item laid out once at the column's width: the painter and the tops
 /// of its lines.
 class _Laid {
-  _Laid(this.painter, this.lineTops, this.shift, {this.hyphenated, this.hyphen, this.spots = const []});
+  _Laid(this.painter, this.lineTops, this.shift,
+      {this.from = 0, this.hyphenated, this.hyphen, this.spots = const []});
   final TextPainter painter;
+
+  /// Where in the block's text it begins: past 0 for the rest of a paragraph
+  /// whose first lines stand beside [PagedBook.corner].
+  final int from;
 
   /// Top of each line, then the bottom of the last.
   final List<double> lineTops;
@@ -222,12 +261,15 @@ class _Laid {
   final List<HyphenSpot> spots;
 
   /// Offset [o] of the block's text, in the painter's.
-  int toPainter(int o) => shift + (hyphenated?.shown(o) ?? o);
+  int toPainter(int o) {
+    final s = math.max(0, o - from);
+    return shift + (hyphenated?.shown(s) ?? s);
+  }
 
   /// Offset [p] of the painter's text, in the block's.
   int toText(int p) {
     final s = math.max(0, p - shift);
-    return hyphenated?.unshown(s) ?? s;
+    return from + (hyphenated?.unshown(s) ?? s);
   }
 }
 
@@ -292,6 +334,9 @@ class PagedBook extends StatefulWidget {
     this.marks,
     this.highlights,
     this.onLink,
+    this.onTapText,
+    this.corner,
+    this.leaveOut = const {},
     this.textDirection = TextDirection.ltr,
   });
 
@@ -364,6 +409,20 @@ class PagedBook extends StatefulWidget {
   /// A tap on words of a block that are a link; null draws and takes none.
   final void Function(Block block, TextLink link)? onLink;
 
+  /// A tap on text that is read aloud, as [onHold] has it; null leaves it to
+  /// turn the page or bring the bars.
+  final void Function(int item, int offset)? onTapText;
+
+  /// The top right corner that something laid over the pages takes, a video
+  /// playing there: every page keeps clear of it (the right-hand one, where
+  /// two lie open), its lines shorter beside it. For left to right books, and
+  /// not for pictures and tables, which begin under it.
+  final Size? corner;
+
+  /// Items not shown, for as long as the book is open: the picture of a video
+  /// that is playing in the [corner].
+  final Set<int> leaveOut;
+
   @override
   State<PagedBook> createState() => _PagedBookState();
 }
@@ -374,7 +433,7 @@ class _PagedBookState extends State<PagedBook> {
   /// Pages of the chapters near the page shown, cut for the current size
   /// and look, and their paragraphs' painters (see [_trim]).
   final _cut = <int, List<_Page>>{};
-  final _laid = <int, _Laid>{};
+  final _laid = <(int, int, double), _Laid>{};
   final _tables = <int, LaidTable>{};
   Object? _cutFor;
 
@@ -495,8 +554,8 @@ class _PagedBookState extends State<PagedBook> {
   void _trim() {
     final c = _chapter;
     _cut.removeWhere((k, _) => (k - c).abs() > _near);
-    _laid.removeWhere((i, laid) {
-      final far = (_l.items[i].chapter - c).abs() > _near;
+    _laid.removeWhere((k, laid) {
+      final far = (_l.items[k.$1].chapter - c).abs() > _near;
       if (far) laid.painter.dispose();
       return far;
     });
@@ -507,7 +566,7 @@ class _PagedBookState extends State<PagedBook> {
     });
   }
 
-  Set<int> get _kept => {..._cut.keys, for (final i in _laid.keys) _l.items[i].chapter};
+  Set<int> get _kept => {..._cut.keys, for (final k in _laid.keys) _l.items[k.$1].chapter};
 
   // ------------------------------------------------------------- geometry
 
@@ -521,6 +580,20 @@ class _PagedBookState extends State<PagedBook> {
   /// are left.
   Apart? _apart(int i) => apartOf(_l, i, _look, _columnWidth);
   double _widthOf(int i) => _apart(i)?.inside(_columnWidth) ?? _columnWidth;
+
+  /// What [PagedBook.corner] takes of page [k] of a chapter: off its lines'
+  /// length, down to its foot. Null when it takes nothing.
+  ({double off, double foot})? _cornerOf(int k) {
+    final corner = widget.corner;
+    if (corner == null || (widget.spread && k.isEven)) return null;
+    final off = corner.width - _sideFor;
+    final foot = corner.height - _top;
+    return off <= 0 || foot <= 0 ? null : (off: off, foot: foot);
+  }
+
+  /// Whether lines [off] shorter are still long enough to read: ten letters'
+  /// height, some twenty letters. Else the text begins under the corner.
+  bool _roomBeside(double off) => _columnWidth - off >= _look.textScaler.scale(_look.text.fontSize ?? 19) * 10;
 
   static const _statusBand = 30.0;
   double get _top => widget.topInset + _statusBand;
@@ -540,12 +613,14 @@ class _PagedBookState extends State<PagedBook> {
   /// null for a picture.
   List<double>? _topsOf(int i) => _l.items[i].isImage ? null : (_isTable(i) ? _table(i).tops : _lay(i).lineTops);
 
-  _Laid _lay(int i) => _laid[i] ??= () {
+  /// Item [i] set in lines: the whole of it, or its text on from the letter
+  /// [from]; at the column's width, or [off] less than it.
+  _Laid _lay(int i, {int from = 0, double off = 0}) => _laid[(i, from, off)] ??= () {
         final look = _look;
         final item = _l.items[i];
         final chapterStart = i == _l.chapterFirstItem[item.chapter];
         final boxTitle = item.block?.look.boxTitle ?? false;
-        final width = _widthOf(i);
+        final width = _widthOf(i) - off;
         final TextStyle style;
         String text;
         var shift = 0;
@@ -565,11 +640,12 @@ class _PagedBookState extends State<PagedBook> {
                   ? boxTitleStyle(look)
                   : look.text;
           text = shownText(item.block!);
-          if (look.indent && indentedAt(_l, i)) {
+          if (from == 0 && look.indent && indentedAt(_l, i)) {
             shift = 1;
             spans.add(const WidgetSpan(child: SizedBox.shrink()));
           }
         }
+        text = text.substring(math.min(from, text.length));
         final heading = !item.isTitle && item.block!.role == BlockRole.heading;
         final justify = look.justify && !heading && !item.isTitle && !boxTitle;
         // Justified body text is hyphenated when the book's language has
@@ -620,10 +696,13 @@ class _PagedBookState extends State<PagedBook> {
         // The painter's own height is the truth for the last line.
         if (tops.length > 1) tops[tops.length - 1] = tp.height;
         return _Laid(tp, tops, shift,
+            from: from,
             hyphenated: hyphenated != null && !hyphenated.isPlain ? hyphenated : null,
             hyphen: spots.isEmpty ? null : hyphen,
             spots: spots);
       }();
+
+  _Laid _layOf(_Piece p) => _lay(p.item, from: p.from, off: p.off);
 
   /// The unit whose text holds [offset] of item [i]'s block.
   int _unitAt(int i, int offset) {
@@ -655,7 +734,7 @@ class _PagedBookState extends State<PagedBook> {
   }
 
   List<_Page> _pagesOf(int c) {
-    final key = Object.hash(_look.key, _size, widget.spread, widget.gutter, widget.textDirection);
+    final key = Object.hash(_look.key, _size, widget.spread, widget.gutter, widget.textDirection, widget.corner);
     if (_cutFor != key) {
       _forget();
       _cutFor = key;
@@ -683,6 +762,7 @@ class _PagedBookState extends State<PagedBook> {
   /// another heading, what that has to have.
   double _leastOf(int i, int to) {
     if (i >= to) return 0;
+    if (widget.leaveOut.contains(i)) return _leastOf(i + 1, to);
     final item = _l.items[i];
     if (item.isImage) return _pictureSize(i).height + 28 + _captionUnder(i, to, _apart(i)?.gap ?? 0);
     if (_isHeading(i)) return _headingRoom(i) + _leastOf(i + 1, to);
@@ -727,12 +807,24 @@ class _PagedBookState extends State<PagedBook> {
       y += p.all + p.gapAfter;
     }
 
+    // How the next lines keep clear of the corner: begun [under] it, or [off]
+    // the length of those beside it, whose tops are over its [foot]. What is
+    // [whole] (a table, a box) always goes under it.
+    ({double under, double off, double foot}) besideCorner(double before, {bool whole = false}) {
+      final corner = _cornerOf(pages.length);
+      if (corner == null || y + before >= corner.foot) return (under: 0, off: 0, foot: 0);
+      return whole || !_roomBeside(corner.off)
+          ? (under: corner.foot - y, off: 0, foot: 0)
+          : (under: 0, off: corner.off, foot: corner.foot);
+    }
+
     final from = _l.chapterFirstItem[c], to = _chapterEnd(c);
     // A chapter opens with its label, as on the scrolling page.
     final label = _l.chapters.length > 1 ? widget.chapterLabel?.call(c) : null;
     final labelHeight = _labelHeight(label);
     if (labelHeight > 0) place(_Piece(_Kind.label, from, 0, labelHeight));
     for (var i = from; i < to; i++) {
+      if (widget.leaveOut.contains(i)) continue;
       final item = _l.items[i];
       final apart = _apart(i);
       // Clear space only between what is on one page, not at its top.
@@ -746,8 +838,15 @@ class _PagedBookState extends State<PagedBook> {
         final both = all + _captionUnder(i, to, apart?.gap ?? 0);
         // (Made to fill what the headings over it leave, it is not turned
         // away for the last of a sum's decimals.)
-        if (y + over() + (both <= height ? both : all) > height + 0.5 && pieces.isNotEmpty) close();
-        place(_Piece(_Kind.picture, i, 0, h, over: over(), inTop: inTop, inFoot: inFoot, gapAfter: apart?.gap ?? 0),
+        final under = besideCorner(0, whole: true).under;
+        if (y + under + over() + (both <= height ? both : all) > height + 0.5 && pieces.isNotEmpty) close();
+        place(
+            _Piece(_Kind.picture, i, 0, h,
+                over: over(),
+                inTop: inTop,
+                inFoot: inFoot,
+                gapAfter: apart?.gap ?? 0,
+                under: besideCorner(0, whole: true).under),
             unit: item.firstUnit < _l.units.length ? item.firstUnit : -1);
         continue;
       }
@@ -762,7 +861,8 @@ class _PagedBookState extends State<PagedBook> {
         if (all <= height && y + over() + all > height && y >= height / 2) close();
         // Else cut between its rows.
         for (var a = 0; a < rows;) {
-          final before = a == 0 ? over() + inTop : 0.0;
+          final under = besideCorner(0, whole: true).under;
+          final before = under + (a == 0 ? over() + inTop : 0.0);
           var b = a;
           while (b < rows && y + before + tops[b + 1] - tops[a] + (b + 1 == rows ? inFoot : 0) <= height) {
             b++;
@@ -784,21 +884,19 @@ class _PagedBookState extends State<PagedBook> {
               over: a == 0 ? over() : 0,
               inTop: a == 0 ? inTop : 0,
               inFoot: whole ? inFoot : 0,
+              under: under,
               gapAfter: whole ? apart?.gap ?? paragraphGap(look) : 0));
           a = b;
           if (!whole) close();
         }
         continue;
       }
-      final laid = _lay(i);
-      final width = _widthOf(i);
       final heading = item.isTitle || item.block!.role == BlockRole.heading;
       final chapterStart = i == _l.chapterFirstItem[item.chapter];
       final above = heading && !chapterStart && !item.isTitle ? 12.0 : 0.0;
       final gap = apart?.gap ?? (heading ? 18.0 : paragraphGap(look));
-      final tops = laid.lineTops;
-      final lines = tops.length - 1;
       if (heading) {
+        final tops = _lay(i).lineTops;
         // A heading stays with what follows it: never last on a page.
         final h = above + tops.last;
         final least = _leastOf(i + 1, to);
@@ -807,27 +905,54 @@ class _PagedBookState extends State<PagedBook> {
         if (y + needs > height && pieces.isNotEmpty) close();
         // Its space above only between paragraphs, not at a page's top.
         final pad = y > 0 ? above : 0.0;
+        final beside = besideCorner(pad + over() + inTop, whole: apart != null);
         place(
-            _Piece(item.isTitle ? _Kind.title : _Kind.text, i, -pad, tops.last + pad,
-                gapAfter: gap, over: over(), inTop: inTop, inFoot: inFoot),
+            _Piece(item.isTitle ? _Kind.title : _Kind.text, i, -pad, _lay(i, off: beside.off).lineTops.last + pad,
+                gapAfter: gap, over: over(), inTop: inTop, inFoot: inFoot, off: beside.off, under: beside.under),
             unit: item.isTitle ? -1 : item.firstUnit,
             lastUnit: item.isTitle || item.unitCount == 0 ? -1 : item.firstUnit + item.unitCount - 1);
         continue;
       }
       bool note(int j) => j >= from && j < to && _l.items[j].block?.role == BlockRole.footnote;
-      final overNotes = lines == 1 && note(i) && !note(i - 1) && note(i + 1);
+      final overNotes = note(i) && _lay(i).lineTops.length == 2 && !note(i - 1) && note(i + 1);
       if ((overNotes || (apart != null && apart.title)) && pieces.isNotEmpty && i + 1 < to) {
         // Nor is what a box is called, without some of the box; nor "Notes",
         // without the first of them.
         final next = _topsOf(i + 1);
-        final needs = over() + inTop + tops.last + gap + (next == null ? 0 : next[math.min(2, next.length - 1)]);
+        final needs = over() + inTop + _lay(i).lineTops.last + gap + (next == null ? 0 : next[math.min(2, next.length - 1)]);
         if (y + needs > height) close();
       }
+      // Set at the column's width, or less beside the corner: past its foot
+      // (or on a new page, beside it again) the rest of the paragraph is set
+      // afresh, from the line [a] reached.
+      var off = besideCorner(over() + inTop, whole: apart != null).off;
+      var laid = _lay(i, off: off);
       var a = 0;
-      while (a < lines) {
-        final before = a == 0 ? over() + inTop : 0.0;
+      while (true) {
+        final opens = laid.from == 0 && a == 0;
+        var before = opens ? over() + inTop : 0.0;
+        final beside = besideCorner(before, whole: apart != null);
+        before += beside.under;
+        // A line begins at its left edge, or its right in a right-to-left book.
+        final width = _widthOf(i) - off;
+        final lineStart = _rtl ? width - 1 : 1.0;
+        final lineEnd = _rtl ? 1.0 : width - 1;
+        final at = a == 0
+            ? laid.from
+            : laid.toText(laid.painter.getPositionForOffset(Offset(lineStart, laid.lineTops[a] + 1)).offset);
+        if (beside.off != off) {
+          off = beside.off;
+          laid = _lay(i, from: at, off: off);
+          a = 0;
+          continue;
+        }
+        final tops = laid.lineTops;
+        final lines = tops.length - 1;
+        if (lines == 0) break;
         var b = a;
-        while (b < lines && y + before + (tops[b + 1] - tops[a]) + (b + 1 == lines ? inFoot : 0) <= height) {
+        while (b < lines &&
+            y + before + (tops[b + 1] - tops[a]) + (b + 1 == lines ? inFoot : 0) <= height &&
+            (off == 0 || y + before + (tops[b] - tops[a]) < beside.foot)) {
           b++;
         }
         if (b == a) {
@@ -837,14 +962,10 @@ class _PagedBookState extends State<PagedBook> {
           }
           b = a + 1; // A line taller than the page: it goes alone.
         }
-        // A line begins at its left edge, or its right in a right-to-left book.
-        final lineStart = _rtl ? width - 1 : 1.0;
-        final lineEnd = _rtl ? 1.0 : width - 1;
-        final at = a == 0 ? 0 : laid.toText(laid.painter.getPositionForOffset(Offset(lineStart, tops[a] + 1)).offset);
         final whole = b == lines;
         // A note holds no sentence: a page of notes claims none.
         final silent = item.displayOnly;
-        final unit = silent ? -1 : (a == 0 ? item.firstUnit : _unitAt(i, at));
+        final unit = silent ? -1 : (opens ? item.firstUnit : _unitAt(i, at));
         // The sentence the last line here ends in.
         final ends = silent
             ? -1
@@ -854,16 +975,21 @@ class _PagedBookState extends State<PagedBook> {
         place(
             _Piece(_Kind.text, i, tops[a], tops[b] - tops[a],
                 gapAfter: whole ? gap : 0,
-                first: a == 0,
+                first: opens,
                 last: whole,
-                over: a == 0 ? over() : 0,
-                inTop: a == 0 ? inTop : 0,
-                inFoot: whole ? inFoot : 0),
+                over: opens ? over() : 0,
+                inTop: opens ? inTop : 0,
+                inFoot: whole ? inFoot : 0,
+                from: laid.from,
+                off: off,
+                under: beside.under),
             unit: unit,
             lastUnit: ends,
             at: at);
+        if (whole) break;
         a = b;
-        if (!whole) close();
+        // Stopped at the page's foot, or only at the corner's.
+        if (off == 0) close();
       }
     }
     close();
@@ -1093,7 +1219,7 @@ class _PagedBookState extends State<PagedBook> {
         child: LayoutBuilder(
         builder: (context, box) {
           final size = Size(box.maxWidth, box.maxHeight);
-          final cut = Object.hash(_look.key, size, widget.spread, widget.gutter, widget.textDirection);
+          final cut = Object.hash(_look.key, size, widget.spread, widget.gutter, widget.textDirection, widget.corner);
           if (cut != _cutAt) {
             _cutAt = cut;
             _size = size;
@@ -1237,7 +1363,7 @@ class _PagedBookState extends State<PagedBook> {
   /// painted, and read out only the chapter's name and the page count.
   String _sliceText(_Piece p, _Laid laid) {
     final text = laid.painter.plainText;
-    final width = _widthOf(p.item);
+    final width = _widthOf(p.item) - p.off;
     final first = Offset(_rtl ? width : 0, p.top + 1);
     final last = Offset(_rtl ? 0 : width, p.top + p.height - 1);
     final s = laid.painter.getPositionForOffset(first).offset.clamp(0, text.length);
@@ -1256,7 +1382,7 @@ class _PagedBookState extends State<PagedBook> {
     final gap = last ? 0.0 : p.gapAfter;
     if (apart == null) return Padding(padding: EdgeInsets.only(bottom: gap), child: words);
     final within = apart.runsOn ? gap : 0.0;
-    final style = _l.items[p.item].displayOnly || p.kind != _Kind.text ? _look.text : _lay(p.item).painter.text!.style!;
+    final style = _l.items[p.item].displayOnly || p.kind != _Kind.text ? _look.text : _layOf(p).painter.text!.style!;
     return Padding(
       padding: EdgeInsets.only(bottom: gap - within),
       child: CustomPaint(
@@ -1308,8 +1434,9 @@ class _PagedBookState extends State<PagedBook> {
           children: [
             SizedBox(
               height: _statusBand,
-              child: Align(
+              child: Container(
                 alignment: AlignmentDirectional.centerStart,
+                padding: EdgeInsets.only(right: _cornerOf(number - 1)?.off ?? 0),
                 child: Text(opening ? '' : inCapitals(widget.chapterName(page.chapter)),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: look.status),
               ),
@@ -1321,7 +1448,10 @@ class _PagedBookState extends State<PagedBook> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   // The last piece's gap is the page's foot, not a gap.
                   children: [
-                    for (final p in page.pieces) _pieceView(context, p, last: identical(p, page.pieces.last)),
+                    for (final p in page.pieces) ...[
+                      if (p.under > 0) SizedBox(height: p.under),
+                      _pieceView(context, p, last: identical(p, page.pieces.last)),
+                    ],
                   ],
                 ),
               ),
@@ -1422,8 +1552,12 @@ class _PagedBookState extends State<PagedBook> {
         );
       case _Kind.title:
       case _Kind.text:
-        final laid = _lay(p.item);
+        final laid = _layOf(p);
         final block = _l.items[p.item].block;
+        final silent = p.kind == _Kind.title || _l.items[p.item].displayOnly;
+        int letterAt(Offset local) =>
+            laid.toText(laid.painter.getPositionForOffset(local + Offset(0, p.top)).offset);
+        final onTapText = widget.onTapText;
         final onLink = widget.onLink;
         final links = p.kind == _Kind.title || onLink == null ? const <TextLink>[] : block?.links ?? const [];
         Widget slice(Widget page) => links.isEmpty
@@ -1443,14 +1577,10 @@ class _PagedBookState extends State<PagedBook> {
           Semantics(
             label: _sliceText(p, laid),
             child: GestureDetector(
-            onLongPressStart: p.kind == _Kind.title || _l.items[p.item].displayOnly
-                ? null
-                : (d) {
-                    final at = laid.painter.getPositionForOffset(d.localPosition + Offset(0, p.top)).offset;
-                    widget.onHold(p.item, laid.toText(at));
-                  },
+            onLongPressStart: silent ? null : (d) => widget.onHold(p.item, letterAt(d.localPosition)),
+            onTapUp: silent || onTapText == null ? null : (d) => onTapText(p.item, letterAt(d.localPosition)),
             child: slice(CustomPaint(
-              size: Size(_widthOf(p.item), p.height),
+              size: Size(_widthOf(p.item) - p.off, p.height),
               painter: _SlicePainter(
                 laid: laid,
                 top: p.top,

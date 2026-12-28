@@ -3,6 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tomevoice_document/tomevoice_document.dart';
+import 'package:tomevoice_spike/page_light.dart';
+import 'package:tomevoice_spike/page_style.dart';
+import 'package:tomevoice_spike/paged_view.dart';
+import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_chrome.dart' show BackToReadingPill;
 import 'package:tomevoice_spike/transcript.dart';
 import 'package:tomevoice_spike/youtube_voice_trial.dart';
 
@@ -21,19 +27,16 @@ class _Player {
       'And the boats go down to the sea before the night.</p>'
       '<h2 data-at="0:40">The town</h2>'
       '<p data-at="0:40">The town wakes early.</p>';
-  static const _sentences = [
-    'A walk by the water',
-    'By Ada Field',
-    'The river',
-    'The river still flows.',
-    'It never stops.',
-    'It never sleeps.',
-    'And the boats go down to the sea before the night.',
-    'The town',
-    'The town wakes early.',
-  ];
+  static final _long = List.filled(120, 'The sea is wide and it is cold.').join(' ');
+  final layout = ReadingLayout.build(ingestString(
+    '<html lang="en"><body><h1>A walk by the water</h1><p>By Ada Field</p>'
+    '${_said.replaceAll(RegExp(' data-at="[^"]*"'), '')}<p>$_long</p></body></html>',
+    filename: 'talk.html',
+  ));
 
-  Future<void> open({int unit = 3}) async {
+  int unit(String said) => layout.units.indexWhere((u) => u.text == said);
+
+  Future<void> open({ListeningPrefs? prefs}) async {
     tester.view.physicalSize = const Size(800, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -52,19 +55,25 @@ class _Player {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
-    const headings = {0, 2, 7};
+    final light = ValueNotifier(PageLight.phone);
+    addTearDown(light.dispose);
+    final ranges = [
+      for (final range in SaidTimes.of('$_said<p data-at="0:60">$_long</p>')!
+          .ranges([for (final u in layout.units) u.text]))
+        if (layout.items[layout.unitItem[range.unit]].block?.role != BlockRole.heading) range,
+    ];
     await tester.pumpWidget(MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
           onPressed: () async => result = await Navigator.of(context).push<VideoVoiceResult>(MaterialPageRoute(
             builder: (_) => YoutubeVoiceTrial(
               videoId: 'abcdefghijk',
-              sentences: _sentences,
-              ranges: SaidTimes.of(_said)!.ranges(_sentences).where((r) => !headings.contains(r.unit)).toList(),
-              paragraphs: const {0, 1, 2, 3, 7, 8},
-              headings: headings,
-              initialUnit: unit,
-              style: const TextStyle(fontSize: 20),
+              layout: layout,
+              ranges: ranges,
+              initialUnit: 0,
+              prefs: prefs ?? ListeningPrefs(pages: true, pageLayout: PageLayout.one, pageTurn: 'none', textSize: 11),
+              language: 'en',
+              light: light,
               onPlace: (_) {},
             ),
           )),
@@ -93,17 +102,22 @@ class _Player {
     await tester.pump();
   }
 
-  /// The words that are lit.
-  String get lit {
-    final out = <String>[];
-    for (final line in tester.widgetList<RichText>(find.byType(RichText))) {
-      line.text.visitChildren((span) {
-        if (span is TextSpan && span.text != null && span.style?.backgroundColor != null) out.add(span.text!.trim());
-        return true;
-      });
-    }
-    return out.join(' ');
+  PagedBook get book => tester.widget<PagedBook>(find.byType(PagedBook));
+
+  /// The sentence that is lit, and the words of it lit as being said.
+  (String, String) get lit {
+    final said = layout.units[book.marked.value].text;
+    final word = book.word.value;
+    return (said, said.substring(word.start, word.end));
   }
+
+  /// The text on the page, and where each piece of it is.
+  Iterable<(String, Rect)> get text => find
+      .descendant(
+          of: find.byType(PagedBook),
+          matching: find.byWidgetPredicate((w) => w is Semantics && (w.properties.label ?? '').isNotEmpty))
+      .evaluate()
+      .map((e) => ((e.widget as Semantics).properties.label!, tester.getRect(find.byWidget(e.widget))));
 }
 
 void main() {
@@ -126,79 +140,110 @@ void main() {
       (3, 12),
     ]);
     final clock = CaptionClock(ranges);
-    expect(clock.at(1.9), isNull);
-    expect(clock.at(2.0)?.unit, 0);
-    expect(clock.at(5.2)?.unit, 0);
-    expect(clock.at(5.2, preferUnit: 1)?.unit, 1);
-    expect(clock.at(8.0)?.unit, 1);
-    expect(clock.at(12.0)?.unit, 3);
+    expect(clock.said(1.9), isNull);
+    expect(clock.said(2)?.range.unit, 0);
+    expect(clock.said(12)?.range.unit, 3);
     expect(clock.forUnit(1).seconds, 5);
     expect(clock.forUnit(3).seconds, 12);
-    expect(clock.lights(0, 0, 3, 2), isTrue);
-    expect(clock.lights(0, 10, 15, 2), isFalse);
-    expect(clock.lights(1, 0, 3, 5), isTrue);
   });
 
-  test('two sentences of one caption are one step', () {
-    final times = SaidTimes.of('<p data-at="0:2 2:5 6:9 8:9">Yes again. Not now. Not here. Then when? Soon enough.</p>')!;
+  test('sentences of one caption are said one after the other', () {
+    final times = SaidTimes.of('<p data-at="0:2 2:5 6:9 8:30">Yes again. Not now. Not here. Then when? Soon enough.</p>')!;
     final clock = CaptionClock(times.ranges(['Yes again.', 'Not now.', 'Not here.', 'Then when?', 'Soon enough.']));
-    expect(clock.step(0, 1)?.unit, 1);
-    // "Not now. Not here." is one caption.
-    expect(clock.step(1, 1)?.unit, 3);
-    expect(clock.step(2, 1)?.unit, 3);
-    expect(clock.step(3, -1)?.unit, 1);
+    expect(clock.said(5)?.range.unit, 1);
+    expect(clock.said(6.5)?.range.unit, 1);
+    expect(clock.said(7.5)?.range.unit, 2);
+    // A silence after "Then when?" is no part of it.
+    expect(clock.said(29), (range: clock.forUnit(3), at: 'Then when?'.length - 1));
+    for (final range in clock.ranges) {
+      expect(clock.said(clock.begins(range))?.range, range);
+    }
+    expect(clock.step(1, 1)?.unit, 2);
+    expect(clock.step(3, -1)?.unit, 2);
     expect(clock.step(0, -1), isNull);
     expect(clock.step(4, 1), isNull);
-    expect(clock.after(5), 9);
-    expect(clock.after(9), isNull);
-    expect(clock.covering(1, 0)?.seconds, 5);
   });
 
-  testWidgets('shows what is said in its paragraphs, and lights it', (tester) async {
+  testWidgets('lights the sentence being said, and the words of its caption', (tester) async {
     final player = _Player(tester);
     await player.open();
-    // The article's own title and writer are not said.
-    expect(find.textContaining('A walk by the water', findRichText: true), findsNothing);
-    expect(find.textContaining('By Ada Field', findRichText: true), findsNothing);
-    // The name of a part is a line of its own, and never lit.
-    expect(find.text('The river', findRichText: true), findsOneWidget);
     await player.says(2.4);
-    expect(player.lit, 'The river still flows. It');
+    expect(player.lit, ('The river still flows.', 'The river still flows.'));
     await player.says(6.1);
-    expect(player.lit, 'never stops. It never sleeps. And the boats go');
+    expect(player.lit, ('It never stops.', 'never stops.'));
+    await player.says(9);
+    expect(player.lit, ('It never sleeps.', 'It never sleeps.'));
     await player.says(40.5);
-    expect(player.lit, 'The town wakes early.');
+    expect(player.lit, ('The town wakes early.', 'The town wakes early.'));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the page is set as the reader sets it', (tester) async {
+    final player = _Player(tester);
+    final prefs = ListeningPrefs(
+        pages: true, pageLayout: PageLayout.one, pageTurn: 'none', textSize: 13, margin: 40, lineHeight: 1.9,
+        justify: true, indent: true, pageTone: 'papyrus');
+    await player.open(prefs: prefs);
+    final style = PageStyle.of(tester.element(find.byType(YoutubeVoiceTrial)), prefs);
+    expect(player.book.look.key, style.look.key);
+    expect(player.book.paper, style.paper);
+    expect(player.book.look.margin, 40);
   });
 
   testWidgets('a tap and the buttons go to a sentence', (tester) async {
     final player = _Player(tester);
     await player.open();
     await player.says(2.4);
-    await tester.tap(find.text('The town wakes early.', findRichText: true));
+    final town = player.text.firstWhere((t) => t.$1 == 'The town wakes early.').$2;
+    await tester.tapAt(town.topLeft + const Offset(5, 5));
     await tester.pump();
     expect(player.asked, contains(('seek', 40)));
     await player.says(40);
     player.asked.clear();
     await tester.tap(find.byTooltip('Previous sentence'));
     await tester.pump();
-    expect(player.asked, [('seek', 6)]);
-    expect(player.lit, contains('never stops.'));
+    // The last of the three sentences its caption has.
+    expect(player.asked.single.$1, 'seek');
+    expect(player.asked.single.$2, closeTo(10.1, 0.1));
+    expect(player.lit.$1, startsWith('And the boats go'));
   });
 
   testWidgets('text keeps clear of the player, tucked or not', (tester) async {
     final player = _Player(tester);
     await player.open();
-    double widest() => tester
-        .widgetList<RichText>(find.byType(RichText))
-        .where((t) => t.text.toPlainText().startsWith('The river still'))
-        .map((t) => tester.getTopRight(find.byWidget(t)).dx)
-        .first;
-    final tab = find.byTooltip('Tuck the player');
-    expect(widest(), lessThanOrEqualTo(tester.getTopLeft(tab).dx + 1));
-    await tester.tap(tab);
+    void clear(String tab) {
+      final left = tester.getTopLeft(find.byTooltip(tab)).dx;
+      final beside = player.text.where((t) => t.$2.top < 200).toList();
+      expect(beside.length, greaterThan(2));
+      for (final (text, at) in beside) {
+        expect(at.right, lessThanOrEqualTo(left), reason: text);
+      }
+    }
+
+    clear('Tuck the player');
+    await tester.tap(find.byTooltip('Tuck the player'));
     await tester.pumpAndSettle();
-    expect(widest(), lessThanOrEqualTo(tester.getTopLeft(find.byTooltip('Show the full player')).dx + 1));
+    clear('Show the full player');
+  });
+
+  testWidgets('a page turned by hand is a look around', (tester) async {
+    final player = _Player(tester);
+    await player.open();
+    await player.says(2.4);
+    bool away() => tester.widget<BackToReadingPill>(find.byType(BackToReadingPill)).detached.value;
+    final said = player.text.first.$1;
+    player.asked.clear();
+    await tester.fling(find.byType(PagedBook), const Offset(-300, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(away(), isTrue);
+    expect(player.asked, isEmpty);
+    await player.says(9);
+    await tester.pumpAndSettle();
+    expect(player.text.first.$1, isNot(said));
+    await tester.tap(find.text('Back to reading'));
+    await tester.pumpAndSettle();
+    expect(away(), isFalse);
+    expect(player.text.first.$1, said);
   });
 
   testWidgets('an ad is waited for, a lost connection is not', (tester) async {
@@ -213,7 +258,7 @@ void main() {
     expect(find.textContaining('showing an ad'), findsNothing);
     await player.says(7, state: 3, still: 14, lost: true);
     await tester.pumpAndSettle();
-    expect(player.result, (unit: 4, useVoice: true, failed: true));
+    expect(player.result, (unit: player.unit('It never stops.'), useVoice: true, failed: true));
   });
 
   testWidgets('closed while paused, nothing is read', (tester) async {
@@ -224,7 +269,7 @@ void main() {
     await tester.tap(find.byTooltip('Pause'));
     await tester.pump();
     expect(player.asked, contains(('pause', null)));
-    await tester.tap(find.byTooltip('Back to reading'));
+    await tester.tap(find.byTooltip('Back to the article'));
     await tester.pumpAndSettle();
     expect(player.result?.useVoice, isFalse);
   });
