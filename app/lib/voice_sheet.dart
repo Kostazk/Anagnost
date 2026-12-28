@@ -121,7 +121,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       ..._names,
       if (_c.voiceName case final now?) now,
       for (final name in _c.prefs.starredVoices)
-        if (offerOf(name) case final v? when v.language.isEmpty || v.language == _c.language) name,
+        if (offerOf(name) case final v? when v.language.isEmpty || sameLanguage(v.language) == sameLanguage(_c.language)) name,
     }.toList();
   }
 
@@ -163,7 +163,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
         words: voiceWords([
           if (v.word.isNotEmpty) v.word,
           // Standing in, where there is none of this language.
-          if (v.language.isNotEmpty && v.language != _c.language) languageName(v.language),
+          if (v.language.isNotEmpty && sameLanguage(v.language) != sameLanguage(_c.language)) languageName(v.language),
           if (regions && v.region.isNotEmpty && accentName(v.region) != language) accentName(v.region),
           if (v.kind != VoiceKind.phone) voicePlace(v) else if (v.asks) 'online',
           if (using) 'in use',

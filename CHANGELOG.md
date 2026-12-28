@@ -28,6 +28,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   the phone's speech engine are on one page, in place of three.
 - **Kokoro's British and French voices speak.** Emma, Isabella, Fable, George and Siwis made no sound,
   and nothing said so. A voice that makes none now gives way to another, with a word on why.
+- **No voices that are not there.** Speech Central tells the phone it has a voice for every language
+  Android knows, two hundred of them; it reads a handful. The others are left out, so an article in
+  Welsh is no longer given a voice that cannot read it.
 - **Copy the text.** In the menu of an article's page: all of it at once, to paste into notes or an
   email. It comes under its title, who wrote it, where it is from and its address, with its headings,
   lists and tables, and without its pictures. A translation is copied when that is what you are

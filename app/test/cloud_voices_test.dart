@@ -288,7 +288,7 @@ void main() {
       fake.more = [
         for (final place in ['de-DE', 'en-AU', 'en-US', 'fr-FR'])
           for (final letter in ['A', 'B', 'C', 'D']) '$place-Wavenet-$letter',
-        'en-GB-Chirp3-HD-Algenib', 'en-GB-Standard-B', 'Algenib',
+        'en-GB-Chirp3-HD-Algenib', 'en-GB-Standard-B', 'Algenib', 'cmn-CN-Wavenet-A',
         for (var i = 0; i < 9; i++) 'en-GB-Wavenet-${String.fromCharCode(70 + i)}',
       ];
       await cloud.setKey(CloudService.google, 'good-key');
@@ -305,6 +305,10 @@ void main() {
       expect(found('neural woman'), ['en-GB-Neural2-A']);
       expect(found('gravelly british man'), ['en-GB-Chirp3-HD-Algenib']);
       expect(found('klingon'), isEmpty);
+      expect(found('wavenet', language: 'zh'), ['cmn-CN-Wavenet-A'], reason: 'Chinese, by another code');
+      final all = voiceLanguages();
+      expect(all, allOf(contains('zh'), isNot(contains('cmn')), isNot(contains('nb'))));
+      expect([for (final l in all) if (languageName(l) == l.toUpperCase()) l], isEmpty, reason: 'said by name');
       expect(voicesFor('en', downloads: false).map((v) => v.cloudId), isNot(contains('Algenib')),
           reason: 'one with no language in its name costs otherwise, and none of it is free');
     });
