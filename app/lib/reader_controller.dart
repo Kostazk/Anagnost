@@ -385,7 +385,10 @@ class ReaderController {
       cover = found?.shownCover;
       view.changed();
       _updateSession(force: true);
-      if (found?.video?.words ?? false) said = await SaidTimes.kept(found!.sourcePath);
+      if (found?.video?.words ?? false) {
+        said = await SaidTimes.kept(found!.sourcePath);
+        if (view.mounted) view.changed();
+      }
     } on Object {
       // The card goes without a picture, the video without its times.
     }

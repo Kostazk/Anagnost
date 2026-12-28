@@ -280,6 +280,49 @@ class _Label {
   }
 }
 
+typedef VideoRange = ({int unit, int start, int end, int seconds});
+
+/// The saved caption clock, shared by seeking and the wash on the page.
+class CaptionClock {
+  CaptionClock(this.ranges) {
+    for (final range in ranges) {
+      (_byTime[range.seconds] ??= []).add(range);
+    }
+    _times = _byTime.keys.toList()..sort();
+  }
+
+  final List<VideoRange> ranges;
+  final _byTime = <int, List<VideoRange>>{};
+  late final List<int> _times;
+
+  VideoRange? at(double seconds, {int? preferUnit}) {
+    var low = 0;
+    var high = _times.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (_times[mid] <= seconds) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (low == 0) return null;
+    final active = _byTime[_times[low - 1]]!;
+    return active.where((range) => range.unit == preferUnit).firstOrNull ?? active.first;
+  }
+
+  VideoRange forUnit(int unit) {
+    for (final range in ranges) {
+      if (range.unit >= unit) return range;
+    }
+    return ranges.last;
+  }
+
+  bool lights(int unit, int start, int end, int? seconds) =>
+      (_byTime[seconds] ?? const <VideoRange>[]).any((range) =>
+          range.unit == unit && range.start < end && range.end > start);
+}
+
 /// When each word of an article made from a transcript is said.
 class SaidTimes {
   SaidTimes._(this._words, this._at);
@@ -318,6 +361,49 @@ class SaidTimes {
       }
     }
     return words.isEmpty ? null : SaidTimes._(words, at);
+  }
+
+  /// Match the reader's sentences to the saved caption words in their original
+  /// order. Each range inherits its caption's start time; there is no invented
+  /// word-level timing between captions. Unmatched sentences have no range.
+  List<VideoRange> ranges(
+    List<String> sentences,
+  ) {
+    final out = <VideoRange>[];
+    var from = 0;
+    for (final (unit, text) in sentences.indexed) {
+      final words = RegExp(r'\S+')
+          .allMatches(text)
+          .where((m) => _plain(m[0]!).isNotEmpty)
+          .toList();
+      if (words.isEmpty) continue;
+      final plain = words.map((m) => _plain(m[0]!)).toList();
+      int? found;
+      for (var i = from; i + plain.length <= _words.length; i++) {
+        var j = 0;
+        while (j < plain.length && _words[i + j] == plain[j]) {
+          j++;
+        }
+        if (j == plain.length) {
+          found = i;
+          break;
+        }
+      }
+      if (found == null) continue;
+      var first = 0;
+      for (var j = 1; j <= words.length; j++) {
+        if (j < words.length && _at[found + j] == _at[found + first]) continue;
+        out.add((
+          unit: unit,
+          start: words[first].start,
+          end: words[j - 1].end,
+          seconds: _at[found + first],
+        ));
+        first = j;
+      }
+      from = found + words.length;
+    }
+    return out;
   }
 
   static String _plain(String word) => word.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');

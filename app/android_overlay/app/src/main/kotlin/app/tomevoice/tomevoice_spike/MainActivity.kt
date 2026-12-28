@@ -188,6 +188,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "anagnost/youtube", YoutubeVoiceFactory(flutterEngine.dartExecutor.binaryMessenger)
+        )
         // An engine already running: the app is there, or a book was being
         // read or saved as audio with no activity, and this activity only
         // shows it. (Saving as audio, "tomevoice/export", is the engine's:

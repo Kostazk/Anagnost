@@ -14,6 +14,7 @@ Something leaves the phone only when a feature needs it. This is all of it.
 | save an article with a video in it | a request for the video's picture, which names the video | the site the video is on: YouTube, TikTok, Instagram and the like |
 | save a thread from X | which post you asked for | FxTwitter, a public service that shows posts outside X; and X |
 | save a video, or get its words | a request for its page, as a browser makes | YouTube, TED, Vimeo or whichever site it is on |
+| choose the trial of a video's own voice | the video ID, app identity and playback requests through YouTube’s embedded player, which can use its own cookies and ads | YouTube |
 | play a site's own recording | a request for the sound file | that site, or whoever keeps its recordings |
 | open a page in the browser inside the app | what any browser sends. What you sign in to stays signed in, on the phone | that site |
 | follow reading lists | a request for the lists at the address you gave, every few hours while you use the app. Not what you add or read | whoever keeps them online |

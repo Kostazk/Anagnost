@@ -82,6 +82,14 @@ A video inside an article is a picture that leads to it. The page seldom has tha
 of the video's own site, in the way that site shows it to any page with the video in it. That changes now
 and then too. When it does, a plain picture with the same button stands there, and nothing else is lost.
 
+### A trial of a video's voice
+
+On the inner screen, in one-column Pages, open More and Try the video’s voice on a YouTube video whose
+words have been saved with times. The video plays in YouTube’s embedded player beside the text. The
+wash follows the saved caption times, which are only in whole seconds, and a tap goes to a sentence’s
+first caption. The player pauses when the app leaves the foreground. Anagnost’s voice can take over at
+that sentence, and does so if the player reports an error. YouTube’s normal adverts and controls remain.
+
 ## The site's own recording
 
 Many magazines have their articles read out, by people or by machines, and do not say which second belongs

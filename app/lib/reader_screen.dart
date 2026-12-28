@@ -83,7 +83,8 @@ import 'set_apart.dart';
 import 'stats.dart';
 import 'theme.dart';
 import 'ui.dart';
-import 'video.dart' show clockTime, videoFrom;
+import 'video.dart' show clockTime, videoFrom, youtubeVideoOf;
+import 'youtube_voice_trial.dart';
 import 'voice_glow.dart';
 import 'vocabulary.dart';
 import 'voice_offers.dart';
@@ -3927,6 +3928,54 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return 'No voice';
   }
 
+  String? get _trialVideo {
+    if (!Platform.isAndroid ||
+        !_inPages ||
+        !_prefs.pages ||
+        _prefs.pageLayout != PageLayout.one ||
+        MediaQuery.sizeOf(context).width < 600 ||
+        _reader.said == null ||
+        (widget.store?.translationOf(_book.id)?.shown ?? false)) {
+      return null;
+    }
+    final video = _reader.entry?.video;
+    return video == null ? null : youtubeVideoOf(video.url);
+  }
+
+  Future<void> _tryVideoVoice(String id) async {
+    final said = _reader.said;
+    if (said == null) return;
+    final sentences = [for (final unit in _l.units) unit.text];
+    final ranges = said.ranges(sentences);
+    if (ranges.isEmpty) {
+      _snack('The saved words have no matching video times.');
+      return;
+    }
+    _auto.stop();
+    await _player.stop();
+    if (!mounted) return;
+    final result = await Navigator.of(context).push<VideoVoiceResult>(
+      MaterialPageRoute(
+        builder: (_) => YoutubeVoiceTrial(
+          videoId: id,
+          sentences: sentences,
+          ranges: ranges,
+          initialUnit: _cursor.value,
+          style: _style.look.text,
+          onPlace: _reader.moveQuietly,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result?.useVoice ?? false) {
+      _snack('Reading the saved words in Anagnost’s voice.');
+      await _reader.goTo(result!.unit, play: true);
+    } else {
+      _reader.follow(force: true);
+    }
+    await _reader.persist();
+  }
+
   /// The top bar, for the scroll and over the pages.
   Widget _topBar(BuildContext context) => ReaderTopBar(
         layout: _l,
@@ -3941,6 +3990,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         article: _article,
         onOriginal: switch (addressOf(_book)) {
           final address? => () => unawaited(openOriginal(context, address)),
+          null => null,
+        },
+        onVideoVoice: switch (_trialVideo) {
+          final id? => () => unawaited(_tryVideoVoice(id)),
           null => null,
         },
         bookmarked: _bookmarkedHere,

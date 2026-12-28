@@ -43,6 +43,7 @@ class ReaderTopBar extends StatelessWidget {
     this.source,
     this.article = false,
     this.onOriginal,
+    this.onVideoVoice,
     this.realPages,
     this.onRealPages,
     this.pages,
@@ -82,6 +83,7 @@ class ReaderTopBar extends StatelessWidget {
 
   /// Opens the page an article came from; null when there is none.
   final VoidCallback? onOriginal;
+  final VoidCallback? onVideoVoice;
 
   /// The page (or the paragraph read) shown has a bookmark.
   final ValueListenable<bool> bookmarked;
@@ -285,6 +287,7 @@ class ReaderTopBar extends StatelessWidget {
           else
             menuLine(onBookmark, Icons.bookmark_border_rounded, 'Bookmark this page'),
           menuLine(onBookmarks, Icons.bookmarks_outlined, 'Bookmarks'),
+          if (onVideoVoice case final open?) menuLine(open, Icons.smart_display_outlined, 'Try the video’s voice'),
           if (onOriginal case final open?) menuLine(open, Icons.open_in_new_rounded, 'Open the original'),
         ],
         child: const IgnorePointer(child: RoundButton(frosted: true, icon: Icons.more_vert_rounded)),
