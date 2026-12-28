@@ -225,8 +225,9 @@ class NeuralVoice {
   final NeuralPack? pack;
   final int sid;
 
-  /// The language its text is read in (Kokoro's speakers: espeak-ng's
-  /// "hi", "en-gb"); empty for a model that knows its own.
+  /// The language its text is read in, by the name of espeak-ng's own file
+  /// for it (Kokoro's speakers: "hi", "en-us", and "en" for British
+  /// English); empty for a model that knows its own.
   final String lang;
 
   /// Read through a lexicon and rules rather than espeak-ng (two Chinese
@@ -1856,6 +1857,11 @@ Future<void> _workerMain(SendPort out) async {
             if (!urgent) _setNice(tid, 0);
           }
           if (kind == NeuralKind.pocket && audio.samples.isEmpty) throw StateError('Pocket TTS made no sound');
+          // Said, so that another voice reads on, and not passed over in
+          // silence: the engine only logs that it could not pronounce it.
+          if (audio.samples.isEmpty && hasPlainWords(text) && !File('${m['dir']}/lexicon.txt').existsSync()) {
+            throw StateError('the voice made no sound');
+          }
           // A piece that made no sound says no rate either: the model's own.
           final rate = audio.sampleRate > 0 ? audio.sampleRate : engine.tts.sampleRate;
           final key = m['job'] as int;
@@ -1885,6 +1891,13 @@ Future<void> _workerMain(SendPort out) async {
     }
   }
 }
+
+/// Whether [text] has a word in Latin letters, which espeak-ng says in some
+/// way whatever its language: no sound for one is a voice that cannot speak.
+/// (No sound for a row of stars, or a word in letters it does not know, is
+/// only a piece with nothing in it to say.)
+@visibleForTesting
+bool hasPlainWords(String text) => RegExp('[A-Za-z]{3}').hasMatch(text);
 
 /// Ids of this process's threads.
 Set<int> _threads() {

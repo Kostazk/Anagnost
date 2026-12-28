@@ -297,6 +297,9 @@ def licence_for(vid: str, name: str, card: str, outside: dict | None) -> dict:
 # that sherpa-onnx 1.13.8 does not have, so they are left out too.
 KOKORO_SPEAKERS = [
     # sid, speaker, locale, espeak language, grade
+    # (The language is the name of espeak-ng's own file for it, in
+    # espeak-ng-data/lang: British English is "en" and French "fr". Asked for
+    # by another name, "en-gb", it says nothing at all, and nor does Kokoro.)
     (3, "af_heart", "en_US", "en-us", "A"),
     (2, "af_bella", "en_US", "en-us", "A-"),
     (6, "af_nicole", "en_US", "en-us", "B-"),
@@ -309,14 +312,14 @@ KOKORO_SPEAKERS = [
     (0, "af_alloy", "en_US", "en-us", "C"),
     (7, "af_nova", "en_US", "en-us", "C"),
     (10, "af_sky", "en_US", "en-us", "C-"),
-    (21, "bf_emma", "en_GB", "en-gb", "B-"),
-    (22, "bf_isabella", "en_GB", "en-gb", "C"),
-    (25, "bm_fable", "en_GB", "en-gb", "C"),
-    (26, "bm_george", "en_GB", "en-gb", "C"),
+    (21, "bf_emma", "en_GB", "en", "B-"),
+    (22, "bf_isabella", "en_GB", "en", "C"),
+    (25, "bm_fable", "en_GB", "en", "C"),
+    (26, "bm_george", "en_GB", "en", "C"),
     (28, "ef_dora", "es_ES", "es", ""),
     (29, "em_alex", "es_ES", "es", ""),
     (53, "em_santa", "es_ES", "es", ""),
-    (30, "ff_siwis", "fr_FR", "fr-fr", "B-"),
+    (30, "ff_siwis", "fr_FR", "fr", "B-"),
     (31, "hf_alpha", "hi_IN", "hi", "C"),
     (32, "hf_beta", "hi_IN", "hi", "C"),
     (33, "hm_omega", "hi_IN", "hi", "C"),
