@@ -273,8 +273,9 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
   }
 
   void _layOut(Size size, TextScaler scale) {
-    if (_pageSize == size && _pageStyle == _style && _pageScale == scale)
+    if (_pageSize == size && _pageStyle == _style && _pageScale == scale) {
       return;
+    }
     _pageSize = size;
     _pageStyle = _style;
     _pageScale = scale;
@@ -387,11 +388,11 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
         onSelected: (rate) => unawaited(_send('rate', rate)),
         itemBuilder: (_) => [
           for (final rate in _rates)
-            PopupMenuItem(value: rate, child: Text('${rate}×')),
+            PopupMenuItem(value: rate, child: Text('$rate×')),
         ],
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Text('${_rate}×', style: const TextStyle(color: Colors.white)),
+          child: Text('$_rate×', style: const TextStyle(color: Colors.white)),
         ),
       ),
       IconButton(
