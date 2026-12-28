@@ -26,6 +26,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   sends from this version on, not what the same key is used for elsewhere.
 - **Voices in Settings, once.** The usual voice of each language, keys, this month's use, downloads and
   the phone's speech engine are on one page, in place of three.
+- **Kokoro's British and French voices speak.** Emma, Isabella, Fable, George and Siwis made no sound,
+  and nothing said so. A voice that makes none now gives way to another, with a word on why.
 - **Copy the text.** In the menu of an article's page: all of it at once, to paste into notes or an
   email. It comes under its title, who wrote it, where it is from and its address, with its headings,
   lists and tables, and without its pictures. A translation is copied when that is what you are

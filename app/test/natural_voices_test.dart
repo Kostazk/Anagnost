@@ -122,7 +122,13 @@ void main() {
       expect(alpha.lang, 'hi');
       expect(alpha.modelId, kokoro.id);
       expect(alpha.bytes, kokoro.bytes);
-      expect(voice('kokoro-multi-lang-v1_0:bf_emma').lang, 'en-gb');
+      expect(voice('kokoro-multi-lang-v1_0:bf_emma').lang, 'en');
+      // By any other name than its file's, "en-gb", espeak-ng says nothing.
+      expect({for (final v in catalog.voices) if (v.kind == NeuralKind.kokoro) v.lang},
+          {'en-us', 'en', 'es', 'fr', 'hi', 'it', 'pt-br'});
+      expect(hasPlainWords('This is how.'), isTrue);
+      expect(hasPlainWords('* * *'), isFalse);
+      expect(hasPlainWords('δειλός, 1974'), isFalse);
       expect(voice('kokoro-multi-lang-v1_0:pf_dora').locale, 'pt-BR');
       final kitten = catalog.packs['kitten-nano-en-v0_8-fp32']!;
       expect(kitten.mustKeepUp, isFalse);
