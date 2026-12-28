@@ -179,8 +179,8 @@ class ListenController {
     if (own != null && catalog.byName(own) != null) return own;
     // Only a voice of this language: a Bengali voice chosen for a Bengali
     // novel once taken for English was saved as English's default.
-    final usual = catalog.byName(prefs.voiceByLanguage[language]);
-    if (usual != null && (usual.language == language || readsAnyLanguage(usual.name))) return usual.name;
+    final usual = catalog.byName(prefs.voiceByLanguage[language] ?? prefs.voiceByLanguage[sameLanguage(language)]);
+    if (usual != null && _speaksIt(usual.name)) return usual.name;
     // None of its own on the phone: the usual voice of the language read
     // in its place (a Ukrainian book in the reader's Russian voice).
     final near = catalog.voiceLanguageFor(language);
@@ -192,8 +192,10 @@ class ListenController {
   }
 
   /// Whether [name] reads this language, so that it can be its usual voice.
-  bool _speaksIt(String name) =>
-      VoiceCatalog.instance.byName(name)?.language == language || readsAnyLanguage(name);
+  bool _speaksIt(String name) {
+    final v = VoiceCatalog.instance.byName(name);
+    return v != null && sameLanguage(v.language) == sameLanguage(language) || readsAnyLanguage(name);
+  }
 
   /// Use [name] for this book, and as the usual voice of its language when it
   /// speaks that language (another language's voice stays this book's own).

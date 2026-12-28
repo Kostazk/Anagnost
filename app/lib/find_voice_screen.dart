@@ -346,7 +346,7 @@ class _FindVoiceScreenState extends State<FindVoiceScreen> {
       options: () => [
         for (final l in used) (l, languageName(l)),
         for (final l in voiceLanguages(downloads: _downloads))
-          if (!used.contains(l)) (l, languageName(l)),
+          if (!used.map(sameLanguage).contains(l)) (l, languageName(l)),
       ],
       onChanged: _speak,
     );

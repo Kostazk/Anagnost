@@ -355,6 +355,36 @@ void main() {
     expect(ukrainian.voiceName, 'ru-ru-x-rud-local');
   });
 
+  test('a voice an engine only claims is left out', () {
+    // Two hundred languages of Android's, each by its code alone.
+    final claimed = [
+      for (var a = 0; a < 20; a++)
+        for (var b = 0; b < 10; b++) String.fromCharCodes([97 + a, 97 + b]),
+    ];
+    final list = [
+      phone('bm_daniel', 'en-GB'),
+      phone('en', 'en'),
+      for (final l in claimed) phone(l, l),
+    ];
+    expect([for (final v in VoiceCatalog.withoutClaims(list)) v.name], ['bm_daniel']);
+    // One with no speakers named has its languages so, and means them.
+    expect(VoiceCatalog.withoutClaims([for (final l in claimed) phone(l, l)]), hasLength(200));
+    // A few by their code alone are its default voices.
+    final few = [phone('en-us-x-iob-local', 'en-US'), phone('cy', 'cy'), phone('de_DE', 'de-DE')];
+    expect(VoiceCatalog.withoutClaims(few), few);
+  });
+
+  test('a language with two codes is one language', () {
+    final catalog = VoiceCatalog.instance;
+    catalog.voices = [phone('nb-no-x-cfl-local', 'nb-NO'), phone('no-x-other', 'no-NO')];
+    expect([for (final v in catalog.forLanguage('no')) v.name], unorderedEquals(['nb-no-x-cfl-local', 'no-x-other']));
+    final prefs = ListeningPrefs();
+    final article = ListenController(prefs: prefs, language: 'nb', article: true, onChanged: ({required bool restart}) {});
+    ListenController(prefs: prefs, language: 'no', article: true, onChanged: ({required bool restart}) {})
+        .chooseVoice('nb-no-x-cfl-local');
+    expect(article.voiceName, 'nb-no-x-cfl-local');
+  });
+
   test("a language's usual voice speaks that language", () {
     final catalog = VoiceCatalog.instance;
     catalog.voices = [

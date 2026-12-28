@@ -117,7 +117,7 @@ class VoiceCatalog extends ChangeNotifier {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           continue;
         }
-        voices = [for (final v in list) VoiceInfo.fromMap(v)];
+        voices = withoutClaims([for (final v in list) VoiceInfo.fromMap(v)]);
         error = null;
         return;
       } on PlatformException catch (e) {
@@ -125,6 +125,29 @@ class VoiceCatalog extends ChangeNotifier {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
     }
+  }
+
+  /// [list] without the voices an engine only claims to have. Asked for its
+  /// voices, Speech Central's names its speakers, which read a handful of
+  /// languages, and one more for every language Android knows, two hundred of
+  /// them, called by the language's code alone ("cy"). Those are its default
+  /// speaker, who does not speak it.
+  ///
+  /// An engine with no speakers named (eSpeak) has its languages so, and
+  /// means them.
+  @visibleForTesting
+  static List<VoiceInfo> withoutClaims(List<VoiceInfo> list) {
+    String plain(String s) => s.toLowerCase().replaceAll('_', '-');
+    bool bare(VoiceInfo v) => plain(v.name) == plain(v.locale);
+    final claimed = {
+      for (final v in list)
+        if (bare(v)) v.language,
+    };
+    if (claimed.length <= 60 || list.every((v) => bare(v) || v.isAlias)) return list;
+    return [
+      for (final v in list)
+        if (!bare(v)) v,
+    ];
   }
 
   /// The phone's voices and the natural voices downloaded to it that can
@@ -243,9 +266,8 @@ class VoiceCatalog extends ChangeNotifier {
       final has = known ??
           (_otherHas[key] = await () async {
             try {
-              final list = await _svc.voices(id);
-              return list.any((v) =>
-                  (v['locale'] as String? ?? '').toLowerCase().startsWith(language) && v['installed'] != false);
+              final list = withoutClaims([for (final v in await _svc.voices(id)) VoiceInfo.fromMap(v)]);
+              return list.any((v) => v.locale.toLowerCase().startsWith(language) && v.installed);
             } on Object {
               return false;
             }
@@ -313,7 +335,7 @@ class VoiceCatalog extends ChangeNotifier {
   List<VoiceInfo> forLanguage(String language, {String? keep}) {
     final list = _withoutAliases([
       for (final v in all)
-        if (v.language == language) v,
+        if (sameLanguage(v.language) == sameLanguage(language)) v,
     ], keep: keep);
     int score(VoiceInfo v) =>
         (v.installed ? 4000 : 0) +
@@ -391,6 +413,11 @@ bool readsAnyLanguage(String? voiceName) =>
 
 String languageName(String code) => _languages[code] ?? code.toUpperCase();
 
+/// One code for a language that has two: Google's Chinese voices are "cmn"
+/// and its Norwegian ones "nb", where others say "zh" and "no".
+String sameLanguage(String code) =>
+    const {'cmn': 'zh', 'nb': 'no', 'nn': 'no', 'iw': 'he', 'in': 'id', 'tl': 'fil', 'ji': 'yi'}[code] ?? code;
+
 String regionLabel(String code) => _regions[code] ?? code;
 
 const _languages = {
@@ -421,6 +448,13 @@ const _languages = {
   'yo': 'Yoruba', 'ig': 'Igbo', 'mt': 'Maltese', 'lb': 'Luxembourgish',
   'gd': 'Scottish Gaelic', 'fy': 'Frisian', 'bo': 'Tibetan', 'ug': 'Uyghur',
   'ku': 'Kurdish',
+  // Those eSpeak has besides, and Google's on the phone.
+  'an': 'Aragonese', 'az': 'Azerbaijani', 'ba': 'Bashkir', 'br': 'Breton', 'ceb': 'Cebuano', 'chr': 'Cherokee',
+  'ckb': 'Central Kurdish', 'cmn': 'Chinese', 'cv': 'Chuvash', 'eo': 'Esperanto', 'fo': 'Faroese', 'gn': 'Guarani',
+  'haw': 'Hawaiian', 'ht': 'Haitian Creole', 'ia': 'Interlingua', 'io': 'Ido', 'kl': 'Greenlandic', 'ky': 'Kyrgyz',
+  'ltg': 'Latgalian', 'mi': 'Māori', 'nn': 'Norwegian', 'om': 'Oromo', 'pap': 'Papiamento', 'qu': 'Quechua',
+  'rw': 'Kinyarwanda', 'st': 'Sotho', 'tg': 'Tajik', 'tk': 'Turkmen', 'tn': 'Tswana', 'tt': 'Tatar', 'xh': 'Xhosa',
+  'yi': 'Yiddish',
 };
 
 const _regions = {

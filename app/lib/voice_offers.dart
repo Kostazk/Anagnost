@@ -309,7 +309,7 @@ List<VoiceOffer> voicesFor(String language, {String? keep, bool downloads = true
     for (final v in phone)
       if (_kokoroName.hasMatch(v.name)) v.name,
   };
-  bool speaks(String spoken) => spoken.isEmpty || spoken == language;
+  bool speaks(String spoken) => spoken.isEmpty || sameLanguage(spoken) == sameLanguage(language);
   final eleven = ElevenLabs.instance;
   final all = [
     for (final v in phone)
@@ -319,9 +319,7 @@ List<VoiceOffer> voicesFor(String language, {String? keep, bool downloads = true
         _ofPhone(v, catalog, again: own.contains(v.name)),
     for (final s in CloudService.values)
       for (final v in CloudVoices.instance.voicesOf(s))
-        // (One with no language in its name is Gemini's: another price, and
-        // none of it free.)
-        if (s != CloudService.google || v.id.split('-').length > 2)
+        if (_listed(v))
           if (_ofCloud(v) case final o when speaks(o.language)) o,
     if (eleven.hasKey)
       for (final v in eleven.voices) _ofEleven(v),
@@ -365,14 +363,18 @@ List<VoiceOffer> _apart(List<VoiceOffer> all) {
   ];
 }
 
+/// Not one of Google's with no language in its name: those are Gemini's, at
+/// another price, and none of it free.
+bool _listed(CloudVoice v) => v.service != CloudService.google || v.id.split('-').length > 2;
+
 /// Every language with a voice of its own, here or to be had, by name.
 List<String> voiceLanguages({bool downloads = true}) {
   final all = <String>{
     ...VoiceCatalog.instance.languages(),
     for (final s in CloudService.values)
       for (final v in CloudVoices.instance.voicesOf(s))
-        if (v.language.isNotEmpty) v.language.split('-').first.toLowerCase(),
+        if (_listed(v) && v.language.isNotEmpty) v.language.split('-').first.toLowerCase(),
     if (downloads) ...?NeuralVoices.instance.catalog?.languages,
   };
-  return all.toList()..sort((a, b) => languageName(a).compareTo(languageName(b)));
+  return {for (final l in all) sameLanguage(l)}.toList()..sort((a, b) => languageName(a).compareTo(languageName(b)));
 }
