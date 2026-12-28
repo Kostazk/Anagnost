@@ -629,6 +629,14 @@ class NeuralVoices extends ChangeNotifier {
     return _speeds[key] = s;
   }
 
+  /// Whether [v] is heavy on the battery: the phone works a good part of the
+  /// time it reads. By what the speed test measured here; before a download,
+  /// by which models are known for it.
+  bool heavy(NeuralVoice v) => switch (speedOf(v)) {
+        final s? => s < 3,
+        null => const {NeuralKind.kokoro, NeuralKind.supertonic, NeuralKind.pocket}.contains(v.kind),
+      };
+
   /// The model whose speed is being measured ([NeuralVoice.modelId]), if
   /// any. Kept here, not on the screen: the test after a download runs on
   /// when the screen is left (Kokoro is offered for reading only once it

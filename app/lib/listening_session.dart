@@ -17,6 +17,7 @@ import 'recordings.dart';
 import 'scheduler.dart';
 import 'speech_service.dart';
 import 'stats.dart';
+import 'voice_offers.dart';
 import 'voices.dart';
 import 'web_reader.dart';
 
@@ -112,6 +113,7 @@ PlaybackScheduler readingScheduler({
     quoteOpenAt: quoteOpenAt,
     fallbackVoiceOf: () => VoiceCatalog.instance.phoneVoiceFor(language)?.name,
     standbyVoiceOf: () => standbyVoice(prefs(), language),
+    standInsOf: () => standInsFor(prefs(), language),
     // A book in letters no voice here reads (Bengali, with Samsung's engine
     // alone): said so, not handed to a voice that crashes on it.
     noVoice: () =>

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'neural_voices.dart';
+import 'prefs.dart';
 import 'speech_service.dart';
 
 /// One system voice, with the names people actually read.
@@ -118,7 +119,9 @@ class VoiceCatalog extends ChangeNotifier {
       // book's natural voice is there when the list says it has loaded.
       await NeuralVoices.instance.ready;
       engines = await _svc.engines();
-      engineId ??= engines.isNotEmpty ? engines.first['name'] : null;
+      // The engine chosen, while it is still on the phone; else its first.
+      final chosen = ListeningPrefs.loaded?.engineId;
+      engineId ??= engines.any((e) => e['name'] == chosen) ? chosen : engines.firstOrNull?['name'];
       await _loadVoices();
     } on PlatformException catch (e) {
       error = e.message ?? e.code;
@@ -197,6 +200,33 @@ class VoiceCatalog extends ChangeNotifier {
     notifyListeners();
     await _loadVoices();
     notifyListeners();
+  }
+
+  /// The voices of another engine, looked at without making it the one in use.
+  Future<List<VoiceInfo>> voicesOfEngine(String id) async {
+    if (id == engineId) return voices;
+    final known = _ofEngine[id];
+    if (known != null) return known;
+    try {
+      final list = withoutClaims([for (final v in await _svc.voices(id)) VoiceInfo.fromMap(v)]);
+      return list.isEmpty ? list : _ofEngine[id] = list;
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  final _ofEngine = <String, List<VoiceInfo>>{};
+
+  /// What people call the engine [id]: "Google" for "Speech Services by
+  /// Google", "Speech Central" for the app that brings it.
+  String engineName(String? id) {
+    final label = engines.where((e) => e['name'] == id).firstOrNull?['label'] ?? '';
+    final all = '$id $label'.toLowerCase();
+    if (all.contains(RegExp(r'speech ?central|\bsc kokoro'))) return 'Speech Central';
+    if (all.contains('google')) return 'Google';
+    return label.isEmpty ? id ?? '' : label;
   }
 
   VoiceInfo? byName(String? name) {
@@ -308,7 +338,7 @@ class VoiceCatalog extends ChangeNotifier {
       final has = known ??
           (_otherHas[key] = await () async {
             try {
-              final list = withoutClaims([for (final v in await _svc.voices(id)) VoiceInfo.fromMap(v)]);
+              final list = await voicesOfEngine(id);
               return list.any((v) => v.locale.toLowerCase().startsWith(language) && v.installed && !v.claimed);
             } on Object {
               return false;
@@ -377,10 +407,11 @@ class VoiceCatalog extends ChangeNotifier {
 
   /// Voices for [language], installed and offline first, then by quality.
   /// [keep] is listed even when it would be left out as an alias, so the
-  /// voice in use always has its row.
-  List<VoiceInfo> forLanguage(String language, {String? keep}) {
+  /// voice in use always has its row. [among] is another engine's voices, in
+  /// place of those that can read now.
+  List<VoiceInfo> forLanguage(String language, {String? keep, List<VoiceInfo>? among}) {
     final speaking = [
-      for (final v in all)
+      for (final v in among ?? all)
         if (sameLanguage(v.language) == sameLanguage(language)) v,
     ];
     // One only claimed is listed where there is no other.
@@ -418,8 +449,8 @@ class VoiceCatalog extends ChangeNotifier {
   /// A name people can read. Google's voices are only told apart by codes
   /// ("IOL", "SFG"), so those become "Voice 1", "Voice 2" in their region;
   /// the engine's default stays "Default voice", and an engine that already
-  /// names its voices keeps those names.
-  String friendlyName(VoiceInfo v) {
+  /// names its voices keeps those names. [among] as in [forLanguage].
+  String friendlyName(VoiceInfo v, {List<VoiceInfo>? among}) {
     final natural = neuralVoiceFor(v.name);
     if (natural != null) return naturalName(natural);
     final eleven = ElevenLabs.instance.byVoiceName(v.name);
@@ -429,7 +460,7 @@ class VoiceCatalog extends ChangeNotifier {
     if (v.variant == 'Default') return 'Default voice';
     if (!RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(v.variant)) return v.variant;
     final same = [
-      for (final x in forLanguage(v.language))
+      for (final x in forLanguage(v.language, among: among))
         if (x.region == v.region && RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(x.variant)) x,
     ];
     final i = same.indexWhere((x) => x.variant == v.variant);

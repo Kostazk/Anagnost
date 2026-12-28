@@ -166,6 +166,7 @@ class ChoiceRow<T> extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.minSegment = 62,
+    this.inset = Gap.m,
     this.premium = const {},
   });
 
@@ -176,6 +177,10 @@ class ChoiceRow<T> extends StatefulWidget {
   /// The narrowest a segment may be.
   final double minSegment;
 
+  /// The room either side of a label: less, where more of them should be
+  /// seen at once.
+  final double inset;
+
   /// The options Premium holds: a small lock after their label.
   final Set<T> premium;
 
@@ -183,14 +188,14 @@ class ChoiceRow<T> extends StatefulWidget {
   static const _markRoom = _Segment.markSize + _Segment.markGap;
 
   /// Width of [label] as a segment draws it, padding included.
-  static double _segmentWidth(String label, TextScaler scale) {
+  static double _segmentWidth(String label, TextScaler scale, double inset) {
     final painter = TextPainter(
       text: TextSpan(text: label, style: Skin.ui(size: 13.5, weight: FontWeight.w700)),
       textDirection: TextDirection.ltr,
       textScaler: scale,
       maxLines: 1,
     )..layout();
-    return painter.width + Gap.m * 2 + 2;
+    return painter.width + inset * 2 + 2;
   }
 
   @override
@@ -244,7 +249,7 @@ class _ChoiceRowState<T> extends State<ChoiceRow<T>> {
     // cut to "Newsrea…" beside "Sans"), sharing out what is left over.
     final widths = [
       for (final (value, label) in options)
-        (ChoiceRow._segmentWidth(label, MediaQuery.textScalerOf(context)) +
+        (ChoiceRow._segmentWidth(label, MediaQuery.textScalerOf(context), widget.inset) +
                 (widget.premium.contains(value) ? ChoiceRow._markRoom : 0))
             .clamp(widget.minSegment, 400.0),
     ];
@@ -268,6 +273,7 @@ class _ChoiceRowState<T> extends State<ChoiceRow<T>> {
         _Segment(
           label: options[i].$2,
           selected: i == selected,
+          inset: widget.inset,
           premium: widget.premium.contains(options[i].$1),
           onTap: () => widget.onChanged(options[i].$1),
           flex: fits ? flexes[i] : null,
@@ -349,6 +355,7 @@ class _Segment extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.inset = Gap.m,
     this.premium = false,
     this.flex,
     this.width,
@@ -357,6 +364,7 @@ class _Segment extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final double inset;
 
   /// Premium holds it: a lock after the label, in the label's colour.
   final bool premium;
@@ -383,7 +391,7 @@ class _Segment extends StatelessWidget {
           borderRadius: BorderRadius.circular(Radii.pill),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: 9),
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 9),
             child: AnimatedDefaultTextStyle(
               duration: Motion.of(context, Motion.standard),
               curve: Motion.out,

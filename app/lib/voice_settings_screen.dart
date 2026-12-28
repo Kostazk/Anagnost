@@ -18,6 +18,7 @@ import 'theme.dart';
 import 'ui.dart';
 import 'voice_offers.dart';
 import 'voice_rows.dart';
+import 'voice_sheet.dart';
 import 'voice_use.dart';
 import 'voices.dart';
 
@@ -163,23 +164,31 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
         ),
       );
 
-  /// The voice [language]'s articles are read in, and the way to another.
+  /// The voice [language]'s articles are read in, who reads on should it
+  /// fail, and the way to others.
   Widget _usual(BuildContext context, String language) {
     final c = usualVoiceOf(language, _prefs);
     final v = offerOf(c.voiceName);
+    final next = [
+      for (final f in favourites(_prefs, language))
+        if (f.here && f.voiceName != c.voiceName) f.name,
+    ];
     return _line(
       context,
       title: '${languageName(language)} voice',
       detail: v != null
-          ? voiceWords([
-              v.name,
-              if (v.region.isNotEmpty && accentName(v.region) != languageName(language)) accentName(v.region),
-              voicePlace(v),
-            ])
+          ? [
+              voiceWords([
+                v.name,
+                if (v.region.isNotEmpty && accentName(v.region) != languageName(language)) accentName(v.region),
+                voicePlace(v),
+              ]),
+              if (next.isNotEmpty) 'Then ${next.join(', ')}',
+            ].join('\n')
           : _catalog.loaded
               ? 'None yet'
               : '',
-      onTap: () => unawaited(_open(FindVoiceScreen(controller: c))),
+      onTap: () => unawaited(showVoiceSheet(context, c).then((_) => _changed())),
     );
   }
 
@@ -230,9 +239,9 @@ class _VoiceSettingsScreenState extends State<VoiceSettingsScreen> {
       Text(
         [
           if (free && limit == 0)
-            'A voice on your phone reads on from there.'
+            'Another voice reads on from there.'
           else if (limit != null)
-            'A voice on your phone reads on once that is spent.',
+            'Another voice reads on once that is spent.',
           if (use.since case final since?) 'Counted since ${since.day} ${_months[since.month - 1]}.',
           'What the same key is used for elsewhere is not counted.',
         ].join(' '),

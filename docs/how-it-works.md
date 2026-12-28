@@ -108,10 +108,10 @@ need both, and a key of your own. The app tries to ask for little and never to b
   a row.
 - **When you skip** past what is ready, the first clause where you land, then the minute after it. Tapping
   on through sentences asks only for the one you stop at.
-- **When the connection goes,** what is ready is read first. Then a natural voice on the phone reads on, the
-  one you had before or the one you use most, and the online voice is asked again every ten seconds, later
-  every thirty. It comes back at the start of a sentence. A request that stalls is given up after six
-  seconds when you are waiting for it, and twelve when you are not.
+- **When the connection goes,** what is ready is read first. Then a voice on the phone reads on: the first
+  of those you have starred, or else the one you had before or use most. The online voice is asked again
+  every ten seconds, later every thirty. It comes back at the start of a sentence. A request that stalls is
+  given up after six seconds when you are waiting for it, and twelve when you are not.
 - **The rest of an article** only when you choose Keep for offline.
 
 What comes is Opus in an Ogg file, about 4 kB a second, and is kept as it came, at the voice's own speed;
@@ -120,12 +120,17 @@ nothing. Beyond 200 MB, what was heard longest ago goes first, but never what yo
 
 Google gives away a number of characters each month and charges past it, and a budget set there only sends
 an email. So the app counts ([`voice_use.dart`](../app/lib/voice_use.dart)): every sentence, by the
-characters Google bills, before it goes. At 98% of the free amount it sends no more, and a voice on the
-phone reads on, unless you have said how much a month may cost. WaveNet and Standard voices are taken to
+characters Google bills, before it goes. At 98% of the free amount it sends no more, and another voice
+reads on, unless you have said how much a month may cost. WaveNet and Standard voices are taken to
 share one amount, as Google's price page can be read either way. The month is taken to turn at midnight
 in California, as Google's bills do.
 
-Voices are looked for on one page ([`find_voice_screen.dart`](../app/lib/find_voice_screen.dart)). A sample
+When a voice fails for good (its key refused, its free hours gone, its speech engine not answering), the
+next of your starred voices reads on, in the order you have put them
+([`scheduler.dart`](../app/lib/scheduler.dart)).
+
+Voices are looked for on one page ([`find_voice_screen.dart`](../app/lib/find_voice_screen.dart)), one choice
+at a time: whose voices, made where, by what, and then the voice. A sample
 is Google's or the voice's maker's own recording where there is one, which costs nothing; another is made
 from a set line. What was being read is paused, not stopped, and goes on from the same word.
 

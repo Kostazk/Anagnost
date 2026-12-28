@@ -43,9 +43,11 @@ String recordingLine(SiteRecording r) {
   return [if (minutes != null) minutes, 'on the phone, $size', 'lit as it is read'].join(' · ');
 }
 
-/// Who reads this, from the few the reader keeps: the voice in use, the
-/// starred ones, and the recording it came with, where it has one. A tap on
-/// a name uses it at once; the rest are a page away (find_voice_screen.dart).
+/// Who reads this, from the few the reader keeps: the voice in use, and under
+/// it the starred ones, which read on in turn should it fail, in the order
+/// they are dragged into; and the recording it came with, where it has one. A
+/// tap on a name uses it at once; the rest are a page away
+/// (find_voice_screen.dart).
 ///
 /// [settings] opens the speed, the sleep timer and the style, where this is
 /// opened over a player.
@@ -120,10 +122,17 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     _names = {
       ..._names,
       if (_c.voiceName case final now?) now,
-      for (final name in _c.prefs.starredVoices)
-        if (offerOf(name) case final v? when v.language.isEmpty || sameLanguage(v.language) == sameLanguage(_c.language)) name,
+      for (final v in favourites(_c.prefs, _c.language)) v.voiceName,
     }.toList();
   }
+
+  bool _starred(VoiceOffer v) => _c.prefs.starredVoices.contains(v.voiceName);
+
+  Widget _lifted(Widget child, int index, Animation<double> animation) => Material(
+        color: Skin.capsuleOn(context),
+        borderRadius: BorderRadius.circular(Radii.row),
+        child: child,
+      );
 
   void _changed() {
     if (!mounted) return;
@@ -151,11 +160,21 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       for (final name in _names)
         if (offerOf(name) case final v? when v.here) v,
     ];
-    final starred = voices.any((v) => _c.prefs.starredVoices.contains(v.voiceName) && v.voiceName != _c.voiceName);
+    final now = voices.where((v) => v.voiceName == _c.voiceName).firstOrNull;
+    // Those that read on in its place, as they would.
+    final next = [
+      for (final v in favourites(_c.prefs, _c.language))
+        if (v.here && v.voiceName != now?.voiceName) v,
+    ];
+    // One used until a moment ago, or whose star was just taken away.
+    final others = [
+      for (final v in voices)
+        if (v.voiceName != now?.voiceName && !_starred(v)) v,
+    ];
     final speed = _c.prefs.speedFor(_c.bookId, language: _c.language);
     // Which way of speaking is said once they differ.
     final regions = {for (final v in voices) v.region}.length > 1;
-    Widget row(VoiceOffer v) {
+    Widget row(VoiceOffer v, {int? at}) {
       final using = !_c.narrated && v.voiceName == _c.voiceName;
       return VoiceRow(
         key: ValueKey(v.voiceName),
@@ -171,8 +190,18 @@ class _VoiceSheetState extends State<_VoiceSheet> {
         inUse: using,
         playing: _samples.isPlaying(v),
         coming: _samples.coming,
-        starred: _c.prefs.starredVoices.contains(v.voiceName),
+        starred: _starred(v),
         onStar: () => setState(() => starVoice(_c.prefs, v)),
+        handle: at == null
+            ? null
+            : ReorderableDragStartListener(
+                index: at,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.m, Gap.s, Gap.m),
+                  child: Icon(Icons.drag_indicator_rounded,
+                      color: Skin.inkFaintOn(context), semanticLabel: 'Move ${v.name}'),
+                ),
+              ),
         onPlay: () => _hear(v),
         onTap: () => _use(v),
         // Not only once it has stopped.
@@ -198,19 +227,28 @@ class _VoiceSheetState extends State<_VoiceSheet> {
                 padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
                 child: _RecordingRow(controller: _c, onChanged: () => setState(() {})),
               ),
-            Padding(
+            if (now != null) Padding(padding: const EdgeInsets.symmetric(horizontal: Gap.m), child: row(now)),
+            if (now != null && next.isNotEmpty) _line(next.length > 1 ? 'If it fails, in this order' : 'If it fails', soft),
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
               padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final v in voices) row(v)],
-              ),
+              proxyDecorator: _lifted,
+              onReorderItem: (from, to) => setState(() {
+                final names = [for (final v in next) v.voiceName];
+                names.insert(to, names.removeAt(from));
+                orderFavourites(_c.prefs, names);
+              }),
+              children: [for (final (i, v) in next.indexed) row(v, at: next.length > 1 ? i : null)],
             ),
+            for (final v in others) Padding(padding: const EdgeInsets.symmetric(horizontal: Gap.m), child: row(v)),
             if (voices.isEmpty && VoiceCatalog.instance.loaded)
               _line('No $language voice yet.', soft)
             else if (_problem case final why?)
               _line(why, soft.copyWith(color: Skin.dangerOn(context)))
-            else if (!starred && voices.isNotEmpty)
-              _line('Voices you star are kept here.', soft),
+            else if (next.isEmpty && voices.isNotEmpty)
+              _line('Voices you star are kept here, and read on if this one fails.', soft),
             const SizedBox(height: Gap.s),
             SheetAction(
               icon: Icons.search_rounded,
