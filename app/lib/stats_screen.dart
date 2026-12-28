@@ -108,6 +108,37 @@ class _StatsScreenState extends State<StatsScreen> {
     ];
   }
 
+  /// The goals there are, with the one in use ticked. A goal that isn't one of
+  /// them (kept by another version) leaves them all unticked.
+  Future<void> _pickGoal(BuildContext context) async {
+    final goal = _stats.goal.inMinutes;
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      sheetAnimationStyle: sheetMotion(context),
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const SheetHeader('Daily goal'),
+            for (final m in StatsStore.goals)
+              ListTile(
+                selected: m == goal,
+                title: Text(_minutes(m)),
+                trailing: m == goal ? const Icon(Icons.check_rounded) : null,
+                onTap: () => Navigator.pop(ctx, m),
+              ),
+            const SizedBox(height: Gap.s),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) await _setGoal(picked);
+  }
+
+  static String _minutes(int m) => m == 1 ? '1 minute' : '$m minutes';
+
   /// A new daily goal: the streak, the ring and the days count by it at
   /// once, and so do the home-screen widgets, drawn again now.
   Future<void> _setGoal(int minutes) async {
@@ -133,41 +164,34 @@ class _StatsScreenState extends State<StatsScreen> {
                   children: [
                     _card(
                       context,
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    DotText('$streak', dot: 9, color: ink, off: ink.withValues(alpha: 0.07)),
-                                    const SizedBox(height: Gap.m),
-                                    Text(streak == 1 ? 'DAY STREAK' : 'DAYS STREAK', style: Skin.meta(context)),
-                                    if (best > streak) ...[
-                                      const SizedBox(height: 2),
-                                      Text('BEST $best', style: Skin.meta(context, size: 10)),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              _TodayRing(minutes: todayMin, goal: goal, color: accent),
-                            ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                DotText('$streak', dot: 9, color: ink, off: ink.withValues(alpha: 0.07)),
+                                const SizedBox(height: Gap.m),
+                                Text(streak == 1 ? 'DAY STREAK' : 'DAYS STREAK', style: Skin.meta(context)),
+                                if (best > streak) ...[
+                                  const SizedBox(height: 2),
+                                  Text('BEST $best', style: Skin.meta(context, size: 10)),
+                                ],
+                              ],
+                            ),
                           ),
-                          // How much a day needs to count, beside the streak
-                          // it makes.
-                          const SizedBox(height: Gap.l),
-                          Text('MINUTES A DAY', style: Skin.meta(context, size: 10)),
-                          const SizedBox(height: Gap.s),
-                          ChoiceRow<int>(
-                            options: [for (final m in StatsStore.goals) (m, '$m')],
-                            value: goal,
-                            minSegment: 40,
-                            onChanged: (m) => unawaited(_setGoal(m)),
-                          ),
+                          _TodayRing(minutes: todayMin, goal: goal, color: accent),
                         ],
+                      ),
+                      // How much a day needs to count, under the streak it
+                      // makes.
+                      foot: SettingRow(
+                        title: 'Daily goal',
+                        value: _minutes(goal),
+                        inset: Gap.l,
+                        trailing: Icon(Icons.chevron_right_rounded, color: Skin.inkFaintOn(context)),
+                        onTap: () => unawaited(_pickGoal(context)),
                       ),
                     ),
                     ..._finishing(context),
@@ -260,13 +284,23 @@ class _StatsScreenState extends State<StatsScreen> {
         ),
       );
 
-  Widget _card(BuildContext context, Widget child) => Container(
-        padding: const EdgeInsets.all(Gap.l),
+  /// [foot]: a line to tap along the card's bottom edge, as wide as the card.
+  Widget _card(BuildContext context, Widget child, {Widget? foot}) => Container(
+        padding: foot == null ? const EdgeInsets.all(Gap.l) : null,
+        clipBehavior: foot == null ? Clip.none : Clip.antiAlias,
         decoration: BoxDecoration(
           color: Skin.capsuleOn(context),
           borderRadius: BorderRadius.circular(Radii.card),
         ),
-        child: child,
+        child: foot == null
+            ? child
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.s), child: child),
+                  Material(type: MaterialType.transparency, child: foot),
+                ],
+              ),
       );
 
   Widget _figure(BuildContext context, String value, String label) => FractionallySizedBox(

@@ -496,11 +496,15 @@ class SettingRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.logName,
+    this.inset = Gap.page,
   });
 
   final String title;
   final String? subtitle;
   final String? value;
+
+  /// How far in from the sides it is written: a page's margin, or a card's.
+  final double inset;
   final IconData? icon;
   final Widget? trailing;
   final VoidCallback? onTap;
@@ -521,7 +525,7 @@ class SettingRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.page, vertical: Gap.m),
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: Gap.m),
             child: Row(
               children: [
                 if (icon != null) ...[

@@ -131,11 +131,22 @@ void main() {
       await store.flush();
       final calls = await pumpStats(tester);
       expect(find.text('DONE TODAY'), findsOneWidget);
-      await tester.tap(find.text('15'));
+      // A setting like any other: what it is, what it is set to, and a tap
+      // to the others, with that one ticked.
+      expect(find.text('5 minutes'), findsOneWidget);
+      await tester.tap(find.text('Daily goal'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile), findsNWidgets(StatsStore.goals.length));
+      final ticked = find.ancestor(of: find.byIcon(Icons.check_rounded), matching: find.byType(ListTile));
+      expect(find.descendant(of: ticked, matching: find.text('5 minutes')), findsOneWidget);
+      await tester.tap(find.text('15 minutes'));
+      await tester.pump();
       // Written at once (real time, for the file), then the widgets told.
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await tester.pumpAndSettle();
       expect(store.goal, const Duration(minutes: 15));
+      expect(find.byType(ListTile), findsNothing);
+      expect(find.text('15 minutes'), findsOneWidget);
       expect(find.text('OF 15 MIN TODAY'), findsOneWidget);
       expect(calls, contains('refreshWidgets'));
       await tester.scrollUntilVisible(
@@ -146,14 +157,35 @@ void main() {
       expect(find.textContaining('with 15 minutes of listening'), findsOneWidget);
     });
 
+    testWidgets('one that is not among those offered is said, and nothing ticked', (tester) async {
+      File('${tmp.path}/stats.json').writeAsStringSync(jsonEncode({'goalMinutes': 25}));
+      await tester.runAsync(() => store.attach(tmp));
+      await pumpStats(tester);
+      expect(find.text('25 minutes'), findsOneWidget);
+      await tester.tap(find.text('Daily goal'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListTile), findsNWidgets(StatsStore.goals.length));
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      // Closed without a choice, it stays.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(store.goal, const Duration(minutes: 25));
+    });
+
     testWidgets("the week's bars make room for the phone's larger text", (tester) async {
       store.addTime('b', const Duration(minutes: 40), listening: true);
       await store.flush();
       await pumpStats(tester, text: 2);
       // A fixed 140 overflowed: Flutter reports it as an error.
       expect(tester.takeException(), isNull);
-      final bars = tester.getSize(find.byWidgetPredicate((w) => w.runtimeType.toString() == '_WeekBars'));
-      expect(bars.height, greaterThan(140));
+      final bars = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_WeekBars');
+      await tester.scrollUntilVisible(
+        bars,
+        200,
+        scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first,
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(bars).height, greaterThan(140));
     });
   });
 }

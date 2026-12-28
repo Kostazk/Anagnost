@@ -53,6 +53,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   article, a book or a web novel and while you read an article, has an icon beside each line. On the
   page of an article or a book, its name, cover, tags, group and shelf are changed behind one line
   there, Edit details.
+- **The daily goal is a line like any other setting.** In History, Stats, it says how many minutes a day
+  you have set, and a tap lists the others. It was a bare row of numbers.
 
 ## 1.2.0 (2026-12-27)
 
