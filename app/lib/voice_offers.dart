@@ -1,6 +1,7 @@
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'neural_voices.dart';
+import 'prefs.dart';
 import 'voice_use.dart';
 import 'voices.dart';
 
@@ -35,6 +36,7 @@ class VoiceOffer {
     this.natural,
     this.cloudId,
     this.asks = false,
+    this.engine = '',
   });
 
   /// What the preferences know it by.
@@ -67,6 +69,9 @@ class VoiceOffer {
 
   /// One of the phone's own that asks its maker for every sentence.
   final bool asks;
+
+  /// The speech engine it is one of; empty for a voice of this app's.
+  final String engine;
 
   CloudService? get service => switch (kind) {
         VoiceKind.newest || VoiceKind.wavenet || VoiceKind.older => CloudService.google,
@@ -179,8 +184,9 @@ VoiceOffer _ofNatural(NeuralVoice v, {required bool here}) {
   );
 }
 
-/// [again]: one of the same name is in this app too.
-VoiceOffer _ofPhone(VoiceInfo v, VoiceCatalog catalog, {bool again = false}) {
+/// [again]: one of the same name is in this app too. [among], for a voice of
+/// an engine that is not the one in use, is all of that [engine]'s.
+VoiceOffer _ofPhone(VoiceInfo v, VoiceCatalog catalog, {bool again = false, String? engine, List<VoiceInfo>? among}) {
   final kokoro = _kokoroName.firstMatch(v.name);
   if (kokoro != null) {
     return VoiceOffer(
@@ -190,27 +196,29 @@ VoiceOffer _ofPhone(VoiceInfo v, VoiceCatalog catalog, {bool again = false}) {
       language: v.language,
       region: v.region.isNotEmpty ? v.region : (kokoro[1] == 'b' ? 'GB' : (kokoro[1] == 'a' ? 'US' : '')),
       woman: kokoro[2] == 'f',
-      word: again ? _fromEngine(catalog) : '',
+      word: again ? 'From ${catalog.engineName(engine ?? catalog.engineId)}' : '',
       asks: v.networkRequired,
+      engine: engine ?? catalog.engineId ?? '',
     );
   }
   return VoiceOffer(
     voiceName: v.name,
-    name: catalog.friendlyName(v),
+    name: catalog.friendlyName(v, among: among),
     kind: VoiceKind.phone,
     language: v.language,
     region: v.region,
     asks: v.networkRequired,
+    engine: engine ?? catalog.engineId ?? '',
   );
 }
 
-/// "From Speech Central", to tell a voice another app on the phone lends
-/// from this app's own of the same name.
-String _fromEngine(VoiceCatalog catalog) {
-  final id = catalog.engineId ?? '';
-  final label = catalog.engines.where((e) => e['name'] == id).firstOrNull?['label'] ?? '';
-  if ('$id $label'.toLowerCase().contains(RegExp(r'speech ?central|\bsc kokoro'))) return 'From Speech Central';
-  return label.isEmpty ? '' : 'From $label';
+/// The [language] voices of the speech engine [id], out of [among], all it has.
+List<VoiceOffer> engineVoices(String language, String id, List<VoiceInfo> among, {String? keep}) {
+  final catalog = VoiceCatalog.instance;
+  return [
+    for (final v in catalog.forLanguage(language, keep: keep, among: among))
+      _ofPhone(v, catalog, engine: id, among: among),
+  ];
 }
 
 VoiceOffer _ofCloud(CloudVoice v) {
@@ -276,6 +284,39 @@ VoiceOffer _ofEleven(ElevenVoice v) {
   );
 }
 
+/// The voices starred that read [language], in the reader's order.
+List<VoiceOffer> favourites(ListeningPrefs prefs, String language) => [
+      for (final name in prefs.starredVoices)
+        if (offerOf(name) case final v? when v.language.isEmpty || sameLanguage(v.language) == sameLanguage(language)) v,
+    ];
+
+/// Those of them that could read it now, for when the voice in use fails: not
+/// one to download, too slow for this phone, or stopped for the month.
+List<String> standInsFor(ListeningPrefs prefs, String language) => [
+      for (final v in favourites(prefs, language))
+        if (v.here &&
+            (v.natural == null || NeuralVoices.instance.readable(v.natural!)) &&
+            !(v.pot != null && VoiceUse.instance.stopped(v.pot!, v.perMillion)))
+          v.voiceName,
+    ];
+
+/// Puts the stars of [names] in that order, where they are among the others.
+void orderFavourites(ListeningPrefs prefs, List<String> names) {
+  final stars = [...prefs.starredVoices];
+  final moved = names.where(prefs.starredVoices.contains).toList();
+  final places = [
+    for (var i = 0; i < stars.length; i++)
+      if (moved.contains(stars[i])) i,
+  ];
+  for (final (n, at) in places.indexed) {
+    stars[at] = moved[n];
+  }
+  prefs.starredVoices
+    ..clear()
+    ..addAll(stars);
+  prefs.save();
+}
+
 /// The voice the preferences call [voiceName], as the lists show it; null
 /// when it is not to be had here now.
 VoiceOffer? offerOf(String? voiceName) {
@@ -309,7 +350,7 @@ List<VoiceOffer> voicesFor(String language, {String? keep, bool downloads = true
     for (final v in phone)
       if (_kokoroName.hasMatch(v.name)) v.name,
   };
-  bool speaks(String spoken) => spoken.isEmpty || spoken == language;
+  bool speaks(String spoken) => spoken.isEmpty || sameLanguage(spoken) == sameLanguage(language);
   final eleven = ElevenLabs.instance;
   final all = [
     for (final v in phone)
@@ -319,9 +360,7 @@ List<VoiceOffer> voicesFor(String language, {String? keep, bool downloads = true
         _ofPhone(v, catalog, again: own.contains(v.name)),
     for (final s in CloudService.values)
       for (final v in CloudVoices.instance.voicesOf(s))
-        // (One with no language in its name is Gemini's: another price, and
-        // none of it free.)
-        if (s != CloudService.google || v.id.split('-').length > 2)
+        if (_listed(v))
           if (_ofCloud(v) case final o when speaks(o.language)) o,
     if (eleven.hasKey)
       for (final v in eleven.voices) _ofEleven(v),
@@ -365,14 +404,18 @@ List<VoiceOffer> _apart(List<VoiceOffer> all) {
   ];
 }
 
+/// Not one of Google's with no language in its name: those are Gemini's, at
+/// another price, and none of it free.
+bool _listed(CloudVoice v) => v.service != CloudService.google || v.id.split('-').length > 2;
+
 /// Every language with a voice of its own, here or to be had, by name.
 List<String> voiceLanguages({bool downloads = true}) {
   final all = <String>{
     ...VoiceCatalog.instance.languages(),
     for (final s in CloudService.values)
       for (final v in CloudVoices.instance.voicesOf(s))
-        if (v.language.isNotEmpty) v.language.split('-').first.toLowerCase(),
+        if (_listed(v) && v.language.isNotEmpty) v.language.split('-').first.toLowerCase(),
     if (downloads) ...?NeuralVoices.instance.catalog?.languages,
   };
-  return all.toList()..sort((a, b) => languageName(a).compareTo(languageName(b)));
+  return {for (final l in all) sameLanguage(l)}.toList()..sort((a, b) => languageName(a).compareTo(languageName(b)));
 }

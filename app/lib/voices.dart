@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
 import 'neural_voices.dart';
+import 'prefs.dart';
 import 'speech_service.dart';
 
 /// One system voice, with the names people actually read.
@@ -16,6 +17,7 @@ class VoiceInfo {
     required this.quality,
     required this.networkRequired,
     required this.installed,
+    this.claimed = false,
   });
 
   final String name;
@@ -26,12 +28,23 @@ class VoiceInfo {
   final bool networkRequired;
   final bool installed;
 
+  /// Its engine says it speaks every language there is, and names nobody who
+  /// speaks this one ([VoiceCatalog.withoutClaims]).
+  final bool claimed;
+
+  VoiceInfo _asClaimed() => VoiceInfo(
+      name: name, locale: locale, quality: quality, networkRequired: networkRequired, installed: installed, claimed: true);
+
   String get language => locale.split(RegExp('[-_]')).first.toLowerCase();
 
-  String get region {
-    final parts = locale.split(RegExp('[-_]'));
-    return parts.length > 1 ? parts[1].toUpperCase() : '';
-  }
+  /// The country, passing over letters named before it: "TW" in "zh-Hant-TW",
+  /// none in "ff-Latn".
+  String get region => locale
+      .split(RegExp('[-_]'))
+      .skip(1)
+      .takeWhile((p) => p.length > 1)
+      .firstWhere((p) => RegExp(r'^([A-Za-z]{2}|\d{3})$').hasMatch(p), orElse: () => '')
+      .toUpperCase();
 
   /// "English (UK)".
   String get languageLabel {
@@ -49,7 +62,7 @@ class VoiceInfo {
   String get variant {
     final m = RegExp(r'-x-([a-z0-9]+)', caseSensitive: false).firstMatch(name);
     if (m != null) return m.group(1)!.toUpperCase();
-    if (name.toLowerCase().endsWith('-language')) return 'Default';
+    if (claimed || name.toLowerCase().endsWith('-language')) return 'Default';
     return name;
   }
 
@@ -88,7 +101,17 @@ class VoiceCatalog extends ChangeNotifier {
 
   Future<void>? _loading;
 
-  Future<void> ensureLoaded() => _loading ??= _load();
+  Future<void> ensureLoaded() {
+    // An engine that named no speaker the last time may name them now.
+    if (loaded && voices.isNotEmpty && voices.every((v) => v.claimed) && _asked.elapsed > const Duration(minutes: 1)) {
+      _asked.reset();
+      unawaited(_loadVoices().then((_) => notifyListeners()));
+    }
+    return _loading ??= _load();
+  }
+
+  /// Since the engine was last asked for its voices.
+  final _asked = Stopwatch()..start();
 
   Future<void> _load() async {
     try {
@@ -96,7 +119,9 @@ class VoiceCatalog extends ChangeNotifier {
       // book's natural voice is there when the list says it has loaded.
       await NeuralVoices.instance.ready;
       engines = await _svc.engines();
-      engineId ??= engines.isNotEmpty ? engines.first['name'] : null;
+      // The engine chosen, while it is still on the phone; else its first.
+      final chosen = ListeningPrefs.loaded?.engineId;
+      engineId ??= engines.any((e) => e['name'] == chosen) ? chosen : engines.firstOrNull?['name'];
       await _loadVoices();
     } on PlatformException catch (e) {
       error = e.message ?? e.code;
@@ -117,7 +142,7 @@ class VoiceCatalog extends ChangeNotifier {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           continue;
         }
-        voices = [for (final v in list) VoiceInfo.fromMap(v)];
+        voices = withoutClaims([for (final v in list) VoiceInfo.fromMap(v)]);
         error = null;
         return;
       } on PlatformException catch (e) {
@@ -125,6 +150,36 @@ class VoiceCatalog extends ChangeNotifier {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
     }
+  }
+
+  /// [list] without the voices an engine only claims to have. Asked for its
+  /// voices, Speech Central's names its speakers, which read a handful of
+  /// languages, and one more for every language Android knows, two hundred of
+  /// them, called by the language's code alone ("cy", and "ff" for "ff-Latn").
+  /// Those are its default speaker, who does not speak it.
+  ///
+  /// At times it names no speaker, and there are only those. They are kept
+  /// then, as [VoiceInfo.claimed]: something has to read, but any other voice
+  /// for a language comes before them.
+  ///
+  /// Such an engine is told by claiming languages none speaks. One that has
+  /// its languages by their codes and means them (eSpeak) has not got these.
+  @visibleForTesting
+  static List<VoiceInfo> withoutClaims(List<VoiceInfo> list) {
+    // Aghem, Zarma, Embu, Bafia, Vunjo and Yangben.
+    const unspoken = {'agq', 'dje', 'ebu', 'ksf', 'vun', 'yav'};
+    Set<String> parts(String code) => {...code.toLowerCase().split(RegExp('[-_#]+'))};
+    bool bare(VoiceInfo v) => parts(v.locale).containsAll(parts(v.name));
+    final claimed = {
+      for (final v in list)
+        if (bare(v)) v.language,
+    };
+    if (claimed.intersection(unspoken).length < 3) return list;
+    final named = [
+      for (final v in list)
+        if (!bare(v)) v,
+    ];
+    return named.isNotEmpty ? named : [for (final v in list) v._asClaimed()];
   }
 
   /// The phone's voices and the natural voices downloaded to it that can
@@ -145,6 +200,33 @@ class VoiceCatalog extends ChangeNotifier {
     notifyListeners();
     await _loadVoices();
     notifyListeners();
+  }
+
+  /// The voices of another engine, looked at without making it the one in use.
+  Future<List<VoiceInfo>> voicesOfEngine(String id) async {
+    if (id == engineId) return voices;
+    final known = _ofEngine[id];
+    if (known != null) return known;
+    try {
+      final list = withoutClaims([for (final v in await _svc.voices(id)) VoiceInfo.fromMap(v)]);
+      return list.isEmpty ? list : _ofEngine[id] = list;
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  final _ofEngine = <String, List<VoiceInfo>>{};
+
+  /// What people call the engine [id]: "Google" for "Speech Services by
+  /// Google", "Speech Central" for the app that brings it.
+  String engineName(String? id) {
+    final label = engines.where((e) => e['name'] == id).firstOrNull?['label'] ?? '';
+    final all = '$id $label'.toLowerCase();
+    if (all.contains(RegExp(r'speech ?central|\bsc kokoro'))) return 'Speech Central';
+    if (all.contains('google')) return 'Google';
+    return label.isEmpty ? id ?? '' : label;
   }
 
   VoiceInfo? byName(String? name) {
@@ -175,15 +257,28 @@ class VoiceCatalog extends ChangeNotifier {
     return null;
   }
 
-  /// The voice to use for [language] when the user has not chosen one: a
-  /// speaker of its own, so it is one the list can show as chosen. With no
-  /// voice for [language] on the phone, one for [voiceLanguageFor].
+  /// The voice to use for [language] when the user has not chosen one: the
+  /// phone's own, or one downloaded here where that has none.
+  VoiceInfo? bestFor(String language) => downloadedFor(language) ?? phoneVoiceFor(language);
+
+  /// The natural voice downloaded here that speaks [language], when the
+  /// phone's engine has none that does: better a French voice for a French
+  /// article than the phone's English one. Null when the engine has its own.
+  VoiceInfo? downloadedFor(String language) {
+    bool speaks(VoiceInfo v) => !v.claimed && sameLanguage(v.language) == sameLanguage(language);
+    return voices.any(speaks) ? null : all.where(speaks).firstOrNull;
+  }
+
+  /// The phone's own voice for [language], which also reads where a natural
+  /// one fails: a speaker of its own, so it is one the list can show as
+  /// chosen. With no voice for [language] on the phone, one for
+  /// [voiceLanguageFor].
   ///
   /// None for a language with letters of its own (Bengali, Hindi, Arabic…)
   /// when no voice here reads them: an English voice handed Bengali text
   /// says nothing, or stalls, and the reader is better told there is no
   /// Bengali voice, and where to get one.
-  VoiceInfo? bestFor(String language) {
+  VoiceInfo? phoneVoiceFor(String language) {
     final pick = SpeechService.pickVoice(
       [for (final v in _withoutAliases(voices)) v.toMap()],
       voiceLanguageFor(language),
@@ -206,7 +301,7 @@ class VoiceCatalog extends ChangeNotifier {
     'zh': 'hani', 'ja': 'jpan', 'ko': 'kore',
   };
 
-  static String _script(String language) => _scripts[language] ?? 'latn';
+  static String _script(String language) => _scripts[sameLanguage(language)] ?? 'latn';
 
   /// Whether [language] has letters of its own, not Latin ones.
   static bool ownLetters(String language) => _script(language) != 'latn';
@@ -226,7 +321,7 @@ class VoiceCatalog extends ChangeNotifier {
   /// language, its relative ([relatedLanguage]), the same letters, or any
   /// voice for a book in Latin letters.
   static bool readsLettersOf(String voice, String language) =>
-      voice == language ||
+      sameLanguage(voice) == sameLanguage(language) ||
       relatedLanguage[language] == voice ||
       _script(language) == 'latn' ||
       _script(voice) == _script(language);
@@ -243,9 +338,8 @@ class VoiceCatalog extends ChangeNotifier {
       final has = known ??
           (_otherHas[key] = await () async {
             try {
-              final list = await _svc.voices(id);
-              return list.any((v) =>
-                  (v['locale'] as String? ?? '').toLowerCase().startsWith(language) && v['installed'] != false);
+              final list = await voicesOfEngine(id);
+              return list.any((v) => v.locale.toLowerCase().startsWith(language) && v.installed && !v.claimed);
             } on Object {
               return false;
             }
@@ -276,18 +370,22 @@ class VoiceCatalog extends ChangeNotifier {
   /// language, rather than whichever voice ranks best, English as often as
   /// not; else [language] (any voice will have to do).
   String voiceLanguageFor(String language) {
-    bool has(String l) => voices.any((v) => v.language == l);
+    final real = voices.where((v) => !v.claimed);
+    bool has(String l) => real.any((v) => v.language == l);
     if (has(language)) return language;
+    // Its own by another code: "nb" for "no".
+    final alike = real.where((v) => sameLanguage(v.language) == sameLanguage(language)).firstOrNull;
+    if (alike != null) return alike.language;
     final near = relatedLanguage[language];
     if (near != null && has(near)) return near;
     // In the same letters (Marathi in a Hindi voice, both Devanagari).
     if (ownLetters(language)) {
-      final same = voices.where((v) => _script(v.language) == _script(language)).firstOrNull;
+      final same = real.where((v) => _script(v.language) == _script(language)).firstOrNull;
       if (same != null) return same.language;
     }
     final own = (phoneLanguage ?? PlatformDispatcher.instance.locale.languageCode).toLowerCase();
     // Only a voice that can read its letters: not English for Bengali.
-    return has(own) && readsLettersOf(own, language) ? own : language;
+    return voices.any((v) => v.language == own) && readsLettersOf(own, language) ? own : language;
   }
 
   /// The phone's own language, in tests.
@@ -309,11 +407,18 @@ class VoiceCatalog extends ChangeNotifier {
 
   /// Voices for [language], installed and offline first, then by quality.
   /// [keep] is listed even when it would be left out as an alias, so the
-  /// voice in use always has its row.
-  List<VoiceInfo> forLanguage(String language, {String? keep}) {
+  /// voice in use always has its row. [among] is another engine's voices, in
+  /// place of those that can read now.
+  List<VoiceInfo> forLanguage(String language, {String? keep, List<VoiceInfo>? among}) {
+    final speaking = [
+      for (final v in among ?? all)
+        if (sameLanguage(v.language) == sameLanguage(language)) v,
+    ];
+    // One only claimed is listed where there is no other.
+    final real = speaking.any((v) => !v.claimed);
     final list = _withoutAliases([
-      for (final v in all)
-        if (v.language == language) v,
+      for (final v in speaking)
+        if (!real || !v.claimed || v.name == keep) v,
     ], keep: keep);
     int score(VoiceInfo v) =>
         (v.installed ? 4000 : 0) +
@@ -344,8 +449,8 @@ class VoiceCatalog extends ChangeNotifier {
   /// A name people can read. Google's voices are only told apart by codes
   /// ("IOL", "SFG"), so those become "Voice 1", "Voice 2" in their region;
   /// the engine's default stays "Default voice", and an engine that already
-  /// names its voices keeps those names.
-  String friendlyName(VoiceInfo v) {
+  /// names its voices keeps those names. [among] as in [forLanguage].
+  String friendlyName(VoiceInfo v, {List<VoiceInfo>? among}) {
     final natural = neuralVoiceFor(v.name);
     if (natural != null) return naturalName(natural);
     final eleven = ElevenLabs.instance.byVoiceName(v.name);
@@ -355,7 +460,7 @@ class VoiceCatalog extends ChangeNotifier {
     if (v.variant == 'Default') return 'Default voice';
     if (!RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(v.variant)) return v.variant;
     final same = [
-      for (final x in forLanguage(v.language))
+      for (final x in forLanguage(v.language, among: among))
         if (x.region == v.region && RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(x.variant)) x,
     ];
     final i = same.indexWhere((x) => x.variant == v.variant);
@@ -364,7 +469,10 @@ class VoiceCatalog extends ChangeNotifier {
 
   /// Languages that have at least one voice, by display name.
   List<String> languages() {
-    final set = {for (final v in all) v.language};
+    final set = {
+      for (final v in all)
+        if (!v.claimed) v.language,
+    };
     return set.toList()
       ..sort((a, b) => languageName(a).compareTo(languageName(b)));
   }
@@ -390,6 +498,11 @@ bool readsAnyLanguage(String? voiceName) =>
     (isCloud(voiceName) && (voiceName!.startsWith('${cloudPrefix}openai:') || voiceName.contains('Multilingual')));
 
 String languageName(String code) => _languages[code] ?? code.toUpperCase();
+
+/// One code for a language that has two: Google's Chinese voices are "cmn"
+/// and its Norwegian ones "nb", where others say "zh" and "no".
+String sameLanguage(String code) =>
+    const {'cmn': 'zh', 'nb': 'no', 'nn': 'no', 'iw': 'he', 'in': 'id', 'tl': 'fil', 'ji': 'yi'}[code] ?? code;
 
 String regionLabel(String code) => _regions[code] ?? code;
 
@@ -421,6 +534,13 @@ const _languages = {
   'yo': 'Yoruba', 'ig': 'Igbo', 'mt': 'Maltese', 'lb': 'Luxembourgish',
   'gd': 'Scottish Gaelic', 'fy': 'Frisian', 'bo': 'Tibetan', 'ug': 'Uyghur',
   'ku': 'Kurdish',
+  // Those eSpeak has besides, and Google's on the phone.
+  'an': 'Aragonese', 'az': 'Azerbaijani', 'ba': 'Bashkir', 'br': 'Breton', 'ceb': 'Cebuano', 'chr': 'Cherokee',
+  'ckb': 'Central Kurdish', 'cmn': 'Chinese', 'cv': 'Chuvash', 'eo': 'Esperanto', 'fo': 'Faroese', 'gn': 'Guarani',
+  'haw': 'Hawaiian', 'ht': 'Haitian Creole', 'ia': 'Interlingua', 'io': 'Ido', 'kl': 'Greenlandic', 'ky': 'Kyrgyz',
+  'ltg': 'Latgalian', 'mi': 'Māori', 'nn': 'Norwegian', 'om': 'Oromo', 'pap': 'Papiamento', 'qu': 'Quechua',
+  'rw': 'Kinyarwanda', 'st': 'Sotho', 'tg': 'Tajik', 'tk': 'Turkmen', 'tn': 'Tswana', 'tt': 'Tatar', 'xh': 'Xhosa',
+  'yi': 'Yiddish',
 };
 
 const _regions = {

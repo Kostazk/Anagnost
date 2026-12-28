@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart' show PipelineSettings;
 import 'package:tomevoice_document/tomevoice_document.dart';
@@ -17,6 +18,8 @@ import 'package:tomevoice_spike/speech_service.dart';
 
 const _online = 'cloud:google:en-GB-Neural2-A';
 const _standby = 'neural:am_puck';
+const _second = 'cloud:openai:marin';
+const _third = 'neural:bm_fable';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +46,8 @@ void main() {
     }
   });
 
-  PlaybackScheduler reading(List<String> sentences, {bool standby = true}) {
+  PlaybackScheduler reading(List<String> sentences,
+      {bool standby = true, String voice = _online, List<String> favourites = const []}) {
     final layout = ReadingLayout.build(ingestString(sentences.join('\n\n'), filename: 'online.md'));
     expect([for (final u in layout.units) u.text], sentences);
     final player = PlaybackScheduler(
@@ -51,10 +55,11 @@ void main() {
       units: layout.units,
       settingsFor: (text) => const PipelineSettings().copyWith(text: text),
       engineIdOf: () => 'test',
-      voiceNameOf: () => _online,
+      voiceNameOf: () => voice,
       pauseAfter: (_) => 0,
       fallbackVoiceOf: () => 'phone',
       standbyVoiceOf: standby ? () => _standby : null,
+      standInsOf: () => favourites,
     );
     addTearDown(player.dispose);
     return player;
@@ -235,6 +240,79 @@ void main() {
     expect(player.notice.value, startsWith('Google did not accept the key.'));
     expect(player.notice.value, endsWith('reads on.'));
   });
+
+  test('the reader\'s next favourite reads on, online or not, when a voice will not', () async {
+    voices.out[_online] = const CloudError('Google did not accept the key.', status: 403, passing: false);
+    final player = reading(lines(20), favourites: [_online, _second, _third]);
+    await player.play(0);
+    await until(() => voices.ahead >= 60, 'a minute of the second is fetched, as of any online one');
+    expect(voices.said.map((s) => s.voice).toSet(), {_second});
+    expect(voices.said.first.text, lines(1).single, reason: 'nothing left out');
+
+    // That one goes too: the third.
+    voices.out[_second] = const CloudError('OpenAI: no credit left.', status: 402, passing: false);
+    await heard(() => voices.said.length == 20, 'all read');
+    expect(voices.said.last.voice, _third);
+    expect(voices.said.map((s) => s.text), lines(20));
+  });
+
+  test('with no connection, the next favourite that is on the phone; then the first again', () async {
+    final player = reading(lines(60), favourites: [_second, _third]);
+    voices.down = true;
+    await player.play(0);
+    await until(() => voices.said.isNotEmpty, 'somebody reads');
+    expect(voices.said.first.voice, _third);
+    expect(voices.asked, isNot(contains(_second)), reason: 'not waited for in vain');
+    voices.down = false;
+    await heard(() => voices.said.last.voice == _online, 'the voice is back');
+    expect(voices.said.map((s) => s.text), lines(60).take(voices.said.length));
+  });
+
+  test('a stand-in online that is out of reach for a while comes back too', () async {
+    voices.out[_online] = const CloudError('Google did not accept the key.', status: 403, passing: false);
+    final player = reading(lines(90), favourites: [_second, _third]);
+    await player.play(0);
+    await until(() => voices.ahead >= 60, 'a minute ahead');
+    voices.down = true;
+    await heard(() => voices.said.last.voice == _third, 'the one on the phone');
+    voices.down = false;
+    await heard(() => voices.said.last.voice == _second, 'and back');
+    expect(voices.said.map((s) => s.text), lines(90).take(voices.said.length));
+  });
+
+  test('a natural voice that cannot speak gives way to the next favourite, not to the phone\'s', () async {
+    voices.out[_standby] = StateError('no memory for it');
+    final player = reading(lines(3), voice: _standby, favourites: [_standby, _third]);
+    await player.play(0);
+    await heard(() => voices.said.length == 3, 'all read');
+    expect(voices.said.map((s) => s.voice).toSet(), {_third});
+  });
+
+  test('a speech engine that does not answer gives way, and its other voices are not tried', () async {
+    voices.out['daniel'] = PlatformException(code: 'TTS_TIMEOUT');
+    final player = reading(lines(3), voice: 'daniel', favourites: ['daniel', 'lewis', _third]);
+    await player.play(0);
+    await heard(() => voices.said.length == 3, 'all read');
+    expect(voices.said.map((s) => s.voice).toSet(), {_third});
+    expect(player.notice.value, contains('did not answer'));
+    expect(player.error.value, isNull);
+
+    // Started afresh, it is asked itself.
+    voices.out.clear();
+    await player.stop();
+    await player.play(0);
+    await until(() => voices.said.length > 3, 'read again');
+    expect(voices.said[3].voice, 'daniel');
+  });
+
+  test('with nobody to take over from it, the reading stops and says why', () async {
+    voices.out['daniel'] = PlatformException(code: 'TTS_TIMEOUT');
+    final player = reading(lines(3), voice: 'daniel', standby: false, favourites: ['daniel', 'lewis']);
+    await player.play(0);
+    await until(() => player.error.value != null, 'said so');
+    expect(player.error.value, PlaybackScheduler.timeoutHint);
+    expect(voices.said, isEmpty);
+  });
 }
 
 /// The voices: each sentence is [seconds] of a quiet hum, at once. The online
@@ -256,6 +334,12 @@ class _Voices extends SpeechService {
   CloudError? refuses;
   int refused = 0;
 
+  /// What a voice says in place of speaking, and those asked at all.
+  final out = <String, Object>{};
+  final asked = <String>{};
+  final _keptByOthers = <String, Set<String>>{};
+  Set<String> _keptBy(String voice) => voice == _online ? kept : _keptByOthers.putIfAbsent(voice, () => {});
+
   int frames = 0;
   int head = 0;
   int _n = 0;
@@ -263,21 +347,23 @@ class _Voices extends SpeechService {
   /// How many seconds are queued ahead of what is heard.
   double get ahead => (frames - head) / 24000;
 
-  void _ask(String text) {
-    if (kept.contains(text)) return;
+  void _ask(String voice, String text) {
+    asked.add(voice);
+    if (out[voice] case final why?) throw why;
+    if (_keptBy(voice).contains(text)) return;
     if (down || refuses != null) {
       refused++;
       throw refuses ?? const CloudError('Could not reach Google Cloud. Check the internet connection.');
     }
     network.add(text);
-    kept.add(text);
+    _keptBy(voice).add(text);
   }
 
   @override
-  bool keeps(String voiceName, String text) => kept.contains(text);
+  bool keeps(String voiceName, String text) => _keptBy(voiceName).contains(text);
 
   @override
-  Future<void> fetch(String voiceName, String text, {String? previousText, String? nextText}) async => _ask(text);
+  Future<void> fetch(String voiceName, String text, {String? previousText, String? nextText}) async => _ask(voiceName, text);
 
   @override
   Future<Map<String, Object?>> synthesise({
@@ -291,7 +377,11 @@ class _Voices extends SpeechService {
     String? nextText,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 2));
-    if (isOnline(voiceName)) _ask(text);
+    if (isOnline(voiceName)) {
+      _ask(voiceName!, text);
+    } else if (out[voiceName] case final why?) {
+      throw why;
+    }
     said.add((voice: voiceName ?? '', text: text));
     const n = 24000 * seconds;
     final hum = Float32List(n);

@@ -15,6 +15,11 @@ import 'voices.dart';
 
 /// Where [v] is, in the few words a row has for it.
 String voicePlace(VoiceOffer v) => switch (v.kind) {
+      VoiceKind.phone when v.engine.isNotEmpty => switch (VoiceCatalog.instance.engineName(v.engine)) {
+          // Not its online voices, which are paid for.
+          'Google' => 'Google on this phone',
+          final name => name,
+        },
       VoiceKind.phone => 'on this phone',
       VoiceKind.newest || VoiceKind.wavenet || VoiceKind.older => 'Google',
       VoiceKind.openai => 'OpenAI',
@@ -42,7 +47,8 @@ String voiceCost(VoiceOffer v, {double speed = 1}) {
   String left(String whose) => voiceStopped(v) ? '$whose.' : '$whose. ${voiceLeft(v, speed: speed)}.';
 
   return switch (v.kind) {
-    VoiceKind.phone => v.asks ? 'Free, and needs the internet.' : 'Free, and works without the internet.',
+    VoiceKind.phone when v.asks => 'Free, and needs the internet.',
+    VoiceKind.phone => 'Free, and works without the internet.${voiceHeavy(v) ? ' $heavyLine.' : ''}',
     VoiceKind.newest => left("Google's newest"),
     VoiceKind.wavenet => left('Google WaveNet'),
     VoiceKind.older => left('Google'),
@@ -52,6 +58,13 @@ String voiceCost(VoiceOffer v, {double speed = 1}) {
     VoiceKind.download => 'Free, once downloaded.',
   };
 }
+
+/// Whether [v] is heavy on the battery, where that is known: one made by a
+/// model of this app's.
+bool voiceHeavy(VoiceOffer v) => v.natural != null && NeuralVoices.instance.heavy(v.natural!);
+
+/// What is said of one that is.
+const heavyLine = 'Uses more battery than most';
 
 /// Whether [v] is stopped for the month (voice_use.dart).
 bool voiceStopped(VoiceOffer v) => v.pot != null && VoiceUse.instance.stopped(v.pot!, v.perMillion);
@@ -72,6 +85,7 @@ class VoiceRow extends StatelessWidget {
     this.inUse = false,
     this.open = false,
     this.below,
+    this.handle,
   });
 
   final VoiceOffer voice;
@@ -80,7 +94,10 @@ class VoiceRow extends StatelessWidget {
   /// Null where it cannot be heard now: no internet.
   final VoidCallback? onPlay;
   final VoidCallback onTap;
-  final VoidCallback onStar;
+
+  /// Null for a voice of a speech engine not in use: it is known here only
+  /// once its engine is.
+  final VoidCallback? onStar;
   final bool starred;
   final bool playing;
   final bool coming;
@@ -89,6 +106,9 @@ class VoiceRow extends StatelessWidget {
   /// Its own buttons are shown, in [below] or beside the list.
   final bool open;
   final Widget? below;
+
+  /// What it is dragged by, in a list with an order.
+  final Widget? handle;
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +155,8 @@ class VoiceRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                StarButton(name: voice.name, starred: starred, onTap: onStar),
+                if (onStar case final onStar?) StarButton(name: voice.name, starred: starred, onTap: onStar),
+                if (handle case final handle?) handle,
               ],
             ),
             if (below case final below?)

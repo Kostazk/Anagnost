@@ -18,6 +18,7 @@ import 'package:tomevoice_spike/secrets.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 import 'package:tomevoice_spike/voice_offers.dart';
 import 'package:tomevoice_spike/voice_settings_screen.dart';
+import 'package:tomevoice_spike/voice_sheet.dart';
 import 'package:tomevoice_spike/voice_use.dart';
 import 'package:tomevoice_spike/voices.dart';
 
@@ -288,7 +289,7 @@ void main() {
       fake.more = [
         for (final place in ['de-DE', 'en-AU', 'en-US', 'fr-FR'])
           for (final letter in ['A', 'B', 'C', 'D']) '$place-Wavenet-$letter',
-        'en-GB-Chirp3-HD-Algenib', 'en-GB-Standard-B', 'Algenib',
+        'en-GB-Chirp3-HD-Algenib', 'en-GB-Standard-B', 'Algenib', 'cmn-CN-Wavenet-A',
         for (var i = 0; i < 9; i++) 'en-GB-Wavenet-${String.fromCharCode(70 + i)}',
       ];
       await cloud.setKey(CloudService.google, 'good-key');
@@ -305,6 +306,10 @@ void main() {
       expect(found('neural woman'), ['en-GB-Neural2-A']);
       expect(found('gravelly british man'), ['en-GB-Chirp3-HD-Algenib']);
       expect(found('klingon'), isEmpty);
+      expect(found('wavenet', language: 'zh'), ['cmn-CN-Wavenet-A'], reason: 'Chinese, by another code');
+      final all = voiceLanguages();
+      expect(all, allOf(contains('zh'), isNot(contains('cmn')), isNot(contains('nb'))));
+      expect([for (final l in all) if (languageName(l) == l.toUpperCase()) l], isEmpty, reason: 'said by name');
       expect(voicesFor('en', downloads: false).map((v) => v.cloudId), isNot(contains('Algenib')),
           reason: 'one with no language in its name costs otherwise, and none of it is free');
     });
@@ -318,6 +323,81 @@ void main() {
       expect((of('en-US-Wavenet-D').name, of('en-US-Wavenet-D').kind), ('WaveNet D', VoiceKind.wavenet));
       expect(of('en-GB-Neural2-A').kind, VoiceKind.older);
       expect(of('en-GB-Standard-B').pot, VoicePot.googleWavenet, reason: 'one free amount for both');
+    });
+
+    test('the starred ones of a language stand in for the voice in use, in their order', () {
+      const us = 'cloud:google:en-US-Wavenet-D';
+      const gb = 'cloud:google:en-GB-Wavenet-G';
+      const older = 'cloud:google:en-GB-Neural2-A';
+      const french = 'cloud:google:fr-FR-Wavenet-D';
+      final prefs = ListeningPrefs(starredVoices: {us, french, gb, 'cloud:openai:marin', older});
+      expect(standInsFor(prefs, 'en'), [us, gb, older], reason: "none another language's, nor one with no key");
+      expect(standInsFor(prefs, 'fr'), [french]);
+      orderFavourites(prefs, [older, us]);
+      expect(prefs.starredVoices, [older, french, gb, 'cloud:openai:marin', us], reason: 'the others stay where they are');
+
+      // One chosen that is there no more: the next is the voice.
+      final c = usualVoiceOf('en', prefs);
+      prefs.voiceByLanguage['en'] = 'a-voice-long-gone';
+      expect(c.voiceName, older);
+      prefs.voiceByLanguage['en'] = us;
+      expect(c.voiceName, us);
+    });
+
+    testWidgets('those starred are listed in the order they read on in, and dragged into another', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      ListeningPrefs.reset();
+      addTearDown(ListeningPrefs.reset);
+      final prefs = ListeningPrefs.memory;
+      const usual = 'cloud:google:en-GB-Chirp3-HD-Algenib';
+      const f = 'cloud:google:en-GB-Wavenet-F';
+      const g = 'cloud:google:en-GB-Wavenet-G';
+      const h = 'cloud:google:en-GB-Wavenet-H';
+      prefs.voiceByLanguage['en'] = usual;
+      final c = usualVoiceOf('en', prefs);
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(onPressed: () => showVoiceSheet(context, c), child: const Text('Voices')),
+        ),
+      ));
+      await tester.tap(find.text('Voices'));
+      await tester.pumpAndSettle();
+      expect(find.text('Voices you star are kept here, and read on if this one fails.'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Find a voice'))).pop();
+      await tester.pumpAndSettle();
+
+      prefs.starredVoices.addAll([f, usual, g, h]);
+      await tester.tap(find.text('Voices'));
+      await tester.pumpAndSettle();
+      expect(find.text('If it fails, in this order'), findsOneWidget);
+      double at(String name) => tester.getCenter(find.text(name)).dy;
+      final tops = [at('Algenib'), at('WaveNet F'), at('WaveNet G'), at('WaveNet H')];
+      expect(tops, [...tops]..sort());
+      expect(find.byIcon(Icons.drag_indicator_rounded), findsNWidgets(3), reason: 'not the one in use');
+
+      // The last is dragged above the first.
+      final drag = await tester.startGesture(tester.getCenter(find.byIcon(Icons.drag_indicator_rounded).last));
+      final up = at('WaveNet F') - at('WaveNet H') - 20;
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(Offset(0, up / 10));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(prefs.starredVoices, [h, usual, f, g]);
+      expect(at('WaveNet H'), lessThan(at('WaveNet F')));
+
+      // Another used: the last one takes its own place among them.
+      await tester.tap(find.text('WaveNet F'));
+      await tester.pumpAndSettle();
+      expect(c.voiceName, f);
+      expect(at('WaveNet F'), lessThan(at('WaveNet H')));
+      expect(at('Algenib'), inExclusiveRange(at('WaveNet H'), at('WaveNet G')));
+      expect(prefs.starredVoices, [h, usual, f, g]);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('are heard without being chosen, chosen, and taken back', (tester) async {
@@ -352,9 +432,12 @@ void main() {
       expect(find.text('British'), findsOneWidget);
       expect(find.text('Men'), findsOneWidget);
       expect(find.text('Gravelly, in use'), findsOneWidget);
-      expect(find.text('18 free hours left'), findsOneWidget);
-      expect(find.text('Neural2 A'), findsNothing, reason: 'a woman, and folded away');
-      expect(find.text('Show 5 more'), findsOneWidget);
+      expect(find.text('18 free hours left.'), findsOneWidget);
+      expect(find.text('WaveNet F'), findsNothing, reason: 'of another pack');
+      await tester.tap(find.text('WaveNet'));
+      await tester.pumpAndSettle();
+      expect(find.text('British'), findsOneWidget, reason: 'the accent goes along');
+      expect(find.text('Algenib'), findsNothing);
 
       await tester.tap(find.byTooltip('Hear WaveNet F'));
       await tester.pump();
@@ -395,7 +478,76 @@ void main() {
       expect(find.text('No English voice matches that.'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'american d');
       await tester.pumpAndSettle();
-      expect(find.text('WaveNet D'), findsOneWidget, reason: 'whatever the filters say');
+      expect(find.text('WaveNet D'), findsOneWidget, reason: 'wherever the choices lead');
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+
+      // Whose they are is asked before what they need.
+      await tester.tap(find.text('OpenAI'));
+      await tester.pumpAndSettle();
+      expect(find.text('OpenAI’s voices need a key of your own.'), findsOneWidget);
+      expect(find.text('Add a key'), findsOneWidget);
+      expect(find.text('Pack'), findsNothing);
+      await tester.tap(find.text('Speech engine'));
+      await tester.pumpAndSettle();
+      expect(find.text('Provider'), findsNothing);
+      expect(find.text('No English voice in this speech engine.'), findsOneWidget);
+      expect(controller.voiceName, usual, reason: 'looking about chooses nothing');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('a voice of another speech engine brings that engine, and Undo takes it back', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      ListeningPrefs.reset();
+      addTearDown(ListeningPrefs.reset);
+      Map<String, Object?> voice(String name) =>
+          {'name': name, 'locale': 'en-GB', 'quality': 300, 'networkRequired': false, 'installed': true};
+      const tts = MethodChannel('tomevoice/tts');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const engines = [
+        {'name': 'com.labsii.voices', 'label': 'SC Kokoro'},
+        {'name': 'com.other', 'label': 'Other'},
+      ];
+      messenger.setMockMethodCallHandler(tts, (call) async => switch (call.method) {
+            // Asked again when the page is the first to want them.
+            'listEngines' => engines,
+            'listVoices' => [voice((call.arguments as Map)['engineId'] == 'com.other' ? 'Martha' : 'bm_daniel')],
+            _ => null,
+          });
+      addTearDown(() => messenger.setMockMethodCallHandler(tts, null));
+      final catalog = VoiceCatalog.instance;
+      addTearDown(() => catalog
+        ..engines = const []
+        ..engineId = null
+        ..voices = const []);
+      catalog
+        ..engines = engines
+        ..engineId = 'com.labsii.voices'
+        ..voices = [VoiceInfo.fromMap(voice('bm_daniel'))];
+      final prefs = ListeningPrefs.memory..voiceByLanguage['en'] = 'bm_daniel';
+      final controller = usualVoiceOf('en', prefs);
+      await tester.pumpWidget(MaterialApp(home: FindVoiceScreen(controller: controller)));
+      await tester.pumpAndSettle();
+      expect(find.text('Speech Central'), findsOneWidget, reason: 'it opens where the voice in use is');
+      expect(find.text('Daniel'), findsOneWidget);
+      expect(find.text('Where'), findsNothing, reason: 'asked only of the voices of this app');
+
+      await tester.tap(find.text('Other'));
+      await tester.pumpAndSettle();
+      expect(find.text('Martha'), findsOneWidget);
+      expect(find.text('Daniel'), findsNothing);
+      expect(catalog.engineId, 'com.labsii.voices', reason: 'only looked at');
+      await tester.tap(find.text('Martha'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use this voice'));
+      await tester.pumpAndSettle();
+      expect((catalog.engineId, prefs.engineId, controller.voiceName), ('com.other', 'com.other', 'Martha'));
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect((catalog.engineId, prefs.engineId, controller.voiceName), ('com.labsii.voices', null, 'bm_daniel'));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
@@ -519,7 +671,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('10 free hours left'), findsOneWidget);
       expect(find.text('70 free hours left'), findsOneWidget);
-      expect(find.text('A voice on your phone reads on from there. What the same key is used for elsewhere is not counted.'),
+      expect(find.text('Another voice reads on from there. What the same key is used for elsewhere is not counted.'),
           findsOneWidget);
       await tester.tap(find.text(r'Up to $10'));
       await tester.pumpAndSettle();

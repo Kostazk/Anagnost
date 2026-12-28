@@ -372,8 +372,8 @@ As built (`PlaybackScheduler`, `scheduler.dart`):
 - **On a jump** the queue is dropped and refilled from the target sentence. Previous,
   Next or a tapped sentence while a sentence is still being made reads the target from
   its start, all of it (2.9.2).
-- **A voice that fails** reads on in the phone's voice for the book's language rather
-  than stopping ([04 §4.9](04-tts-engine-contract.md#49-engine-selection-and-fallback));
+- **A voice that fails** gives way to the reader's next starred voice, or the phone's voice
+  for the book's language, rather than stopping ([04 §4.9](04-tts-engine-contract.md#49-engine-selection-and-fallback));
   for an own-key voice that means no credit or no internet. A natural voice that runs
   dry twice at a speed for being slower than speech says so, once, and suggests a slower
   speed or the phone's voice (2.8.0). A book in a language the phone's speech engine has

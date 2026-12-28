@@ -364,36 +364,48 @@ Which voice reads a book, as built:
 1. The voice the reader chose for this book on its page.
 2. Else the voice they use for the book's language (a language's usual voice must speak
    that language).
-3. Else the phone's best voice for the language (§4.3), or a related language's where the
-   phone has none: Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian in a Russian
+3. Else the phone's best voice for the language (§4.3). Voices an engine only claims are
+   left out first: Speech Central's lists its default speaker under every language code
+   Android knows (`VoiceCatalog.withoutClaims`). At times it names no speaker of its own;
+   those are kept then, for want of others, and come after everything below.
+4. Else a natural voice downloaded here that speaks it.
+5. Else a related language's: Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian in a Russian
    voice, Urdu in a Hindi one, Persian in an Arabic one.
 
-A natural voice is used only once the reader has chosen one; nothing downloads by
-itself. A voice on the reader's own key is used only once they have added a key and
+So a natural voice is used where the reader has chosen it, or where the phone has none of
+its own for the language; nothing downloads by itself. A voice on the reader's own key is used only once they have added a key and
 picked one of its voices (§4.11). On top of the narrator's voice, a book can have a
 dialogue voice and, in English books, a voice per character
 ([05 §5.10](05-tts-controls-spec.md#510-multi-voice-and-language)).
 
 **Failure.** A natural voice that fails (a model that will not load, a worker that dies)
-does not stop the book or skip sentences: the phone's voice for the book's language reads
-on in its place (`fallbackVoiceOf` and `_fallBack` in `scheduler.dart`), from the piece
-where it failed, saying none of it twice. A failed natural voice is not asked again in
-that reading. A natural dialogue voice gives way to the narrator's, and a character's
+does not stop the book or skip sentences: another reads on in its place (`_standIn` and
+`_fallBack` in `scheduler.dart`), from the piece where it failed, saying none of it twice.
+That is the first of the reader's starred voices of the language that can (`standInsOf`,
+from `standInsFor` in `voice_offers.dart`: not one to download, one too slow for the phone,
+or one stopped for the month), in the order they are dragged into in the voice sheet; with
+none, the phone's voice for the language (`fallbackVoiceOf`). A failed natural voice is not
+asked again in that reading. A dialogue voice gives way to the narrator's, and a character's
 voice to the dialogue voice. A line on screen says what happened. A voice that fails and
 cannot be replaced says so instead of going quiet.
+
+A voice of the phone's speech engine that does not answer in 30 seconds, or whose engine
+fails, gives way likewise, to a starred voice or a natural one on the phone. The engine's
+other voices are not tried. With neither, the reading stops and says why.
 
 A paid voice (ElevenLabs or a cloud voice) fails with a `PaidVoiceError` that says why
 and whether it will likely pass. One that will pass (no network, the service busy or in
 trouble: 429 or 5xx) is asked for the same sentence again twice, after 0.9 and 1.8
 seconds, while more than 20 seconds of speech are in hand; with less, once, and only if it
-said no at once. Then a natural voice on the phone stands in for it (`standbyVoiceOf`: the
-one the reader had for the language before, else the one most of their books are in), or
-the phone's own where there is none. What is in hand is read first, and the line on screen
+said no at once. Then a voice on the phone stands in for it: the first starred one that is
+not online, since the connection is most often what went; else a natural one
+(`standbyVoiceOf`: the one the reader had for the language before, else the one most of
+their books are in), or the phone's own where there is none. What is in hand is read first, and the line on screen
 comes only once the other voice does. The paid voice is asked again every 10 seconds, after
 three tries every 30, for the next sentence it has not said (`_askAgain`), and reads on
 from the start of a sentence once it answers. One that will not pass (the key refused, no
-credit or billing, a voice the service does not have) gives way for that reading, and the
-line on screen gives the service's reason. Sentences kept of it are read in it either way.
+credit or billing, a voice the service does not have) gives way for that reading, to the
+next starred voice, online or not, and the line on screen gives the service's reason. Sentences kept of it are read in it either way.
 
 **A voice that cannot keep up** is not a failure, and is not replaced. Since 2.8.0, when a
 natural voice runs dry twice at one speed because it makes speech slower than it is said,
@@ -479,15 +491,17 @@ service the reader picks).
 
 A key is kept only once the service has answered to it (its voice list, or for OpenAI its
 models), in `Secrets` in the app's own storage, never in a backup, and shown only as its
-last four characters. Once added, its voices are in Find a voice (`find_voice_screen.dart`)
-beside the phone's own, a few per group with *Show … more* for the rest; a book in a language
-the phone has no voice for gets them too.
+last four characters. Once added, its voices are in Find a voice (`find_voice_screen.dart`),
+where a voice is reached one choice at a time: this app's own or a speech engine's; the app's
+made on the phone or online; then the model, or whose they are and which pack; then the
+voices, by accent and sex. A step with one answer is not asked, and the search looks through
+all of them. A book in a language the phone has no voice for gets them too.
 
 **What is sent is counted, and stops before it costs** (`voice_use.dart`, kept in
 `voice_use.json`). Google gives some characters free each month, a separate amount for each
 kind of voice. Each sentence is counted before it is sent, and given back if it was refused;
-at 98% of the free amount the service is not asked again until the next month, and a voice on
-the phone reads on. The reader may allow a sum past that in Settings → Voices.
+at 98% of the free amount the service is not asked again until the next month, and another
+voice reads on (§4.9). The reader may allow a sum past that in Settings → Voices.
 
 **Each sentence is asked for once, at normal speed, and kept.** The request is for Opus
 (`opus` at OpenAI, `OGG_OPUS` at Google, `ogg-24khz-16bit-mono-opus` at Azure,

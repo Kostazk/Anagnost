@@ -10,10 +10,12 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_spike/find_voice_screen.dart';
+import 'package:tomevoice_spike/listen_sheet.dart';
 import 'package:tomevoice_spike/neural_screen.dart';
 import 'package:tomevoice_spike/neural_voices.dart';
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/voice_offers.dart';
+import 'package:tomevoice_spike/voice_rows.dart';
 import 'package:tomevoice_spike/voices.dart';
 
 NeuralCatalog readCatalog() => NeuralCatalog.parse(File('assets/voices/catalog.json').readAsStringSync());
@@ -122,7 +124,13 @@ void main() {
       expect(alpha.lang, 'hi');
       expect(alpha.modelId, kokoro.id);
       expect(alpha.bytes, kokoro.bytes);
-      expect(voice('kokoro-multi-lang-v1_0:bf_emma').lang, 'en-gb');
+      expect(voice('kokoro-multi-lang-v1_0:bf_emma').lang, 'en');
+      // By any other name than its file's, "en-gb", espeak-ng says nothing.
+      expect({for (final v in catalog.voices) if (v.kind == NeuralKind.kokoro) v.lang},
+          {'en-us', 'en', 'es', 'fr', 'hi', 'it', 'pt-br'});
+      expect(hasPlainWords('This is how.'), isTrue);
+      expect(hasPlainWords('* * *'), isFalse);
+      expect(hasPlainWords('δειλός, 1974'), isFalse);
       expect(voice('kokoro-multi-lang-v1_0:pf_dora').locale, 'pt-BR');
       final kitten = catalog.packs['kitten-nano-en-v0_8-fp32']!;
       expect(kitten.mustKeepUp, isFalse);
@@ -357,6 +365,38 @@ void main() {
       expect([for (final v in natural.installedVoices) v.id], ['en_US-kristin-medium', 'de_DE-retired-high']);
     });
 
+    test('one is read in without being chosen where the phone has none for its language', () {
+      final phone = VoiceCatalog.instance;
+      addTearDown(() => phone.voices = const []);
+      const english = VoiceInfo(name: 'bm_daniel', locale: 'en-GB', quality: 400, networkRequired: false, installed: true);
+      const french = VoiceInfo(name: 'fr-fr-x-frb', locale: 'fr-FR', quality: 400, networkRequired: false, installed: true);
+      final siwis = catalog.voices.firstWhere((v) => v.language == 'fr' && v.pack == null);
+      install(root, siwis);
+      natural.attach(root);
+      // The usual English voice does not stand in for a French one that is here.
+      ListenController article(String language) => ListenController(
+          prefs: ListeningPrefs(voiceByLanguage: {'en': 'bm_daniel'}), language: language, article: true,
+          onChanged: ({required bool restart}) {});
+
+      phone.voices = const [english];
+      expect(phone.bestFor('fr')!.name, siwis.voiceName);
+      expect(article('fr').voiceName, siwis.voiceName);
+      expect(phone.phoneVoiceFor('fr')!.name, 'bm_daniel', reason: 'should the French one fail');
+      expect(article('en').voiceName, 'bm_daniel');
+      // Nor does one the phone's engine only claims to have.
+      phone.voices = VoiceCatalog.withoutClaims([
+        for (final l in ['agq', 'ebu', 'en', 'fr', 'vun'])
+          VoiceInfo(name: l, locale: l, quality: 400, networkRequired: false, installed: true),
+      ]);
+      expect(article('fr').voiceName, siwis.voiceName);
+      expect([for (final v in phone.forLanguage('fr')) v.name], [siwis.voiceName]);
+      expect(phone.languages(), ['fr']);
+      // The phone's own French voice goes on reading, as before.
+      phone.voices = const [english, french];
+      expect(phone.bestFor('fr')!.name, 'fr-fr-x-frb');
+      expect(article('fr').voiceName, 'fr-fr-x-frb');
+    });
+
     test("removing the voice the engine reads pronunciation through keeps that data until the next start",
         () async {
       final kristin = voice('en_US-kristin-medium');
@@ -527,11 +567,13 @@ void main() {
 
       await find_('hi');
       expect(find.text('No Hindi voice in this speech engine.'), findsNothing);
-      expect(find.text('On this phone'), findsOneWidget);
-      final list = find.descendant(of: find.byKey(const Key('voices')), matching: find.byType(Scrollable));
-      await tester.scrollUntilVisible(find.text('Rohan'), 200, scrollable: list);
-      expect(find.byTooltip(RegExp('^Hear ')), findsNWidgets(4),
-          reason: "the phone's own and Piper's three; Kokoro's need more memory than this phone has");
+      expect(find.byTooltip(RegExp('^Hear ')), findsOneWidget, reason: "the phone's own, which would read it");
+      await tester.tap(find.text('Anagnost'));
+      await tester.pumpAndSettle();
+      expect(find.text('Where'), findsOneWidget);
+      expect(find.text('Model'), findsNothing, reason: "Piper's only: Kokoro needs more memory than this phone has");
+      expect(find.byTooltip(RegExp('^Hear ')), findsNWidgets(3));
+      expect(find.text('$heavyLine.'), findsNothing);
       await tester.tap(find.text('Rohan'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Download, '), findsOneWidget);
@@ -565,6 +607,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('In use'), findsOneWidget);
+      expect(find.text('$heavyLine.'), findsOneWidget, reason: 'it works for a good part of the time it reads');
+      await tester.tap(find.text('Piper'));
+      await tester.pumpAndSettle();
+      expect(find.text('$heavyLine.'), findsNothing);
+      expect(find.text('Rohan'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });

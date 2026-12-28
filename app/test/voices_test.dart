@@ -355,6 +355,82 @@ void main() {
     expect(ukrainian.voiceName, 'ru-ru-x-rud-local');
   });
 
+  test('a voice an engine only claims is left out', () {
+    // Two hundred languages of Android's, each by its code alone.
+    final claimed = [
+      for (var a = 0; a < 20; a++)
+        for (var b = 0; b < 10; b++) String.fromCharCodes([97 + a, 97 + b]),
+    ];
+    final list = [
+      phone('bm_daniel', 'en-GB'),
+      phone('en', 'en'),
+      for (final l in claimed) phone(l, l),
+      // Android adds the letters a language is written in, and the engine does not.
+      phone('ff', 'ff-Latn'),
+      phone('zh_TW_#Hant', 'zh-Hant-TW'),
+      // Aghem, Embu and Vunjo: no engine speaks them.
+      for (final l in ['agq', 'ebu', 'vun']) phone(l, l),
+    ];
+    expect([for (final v in VoiceCatalog.withoutClaims(list)) v.name], ['bm_daniel']);
+    // One with no speakers named has its languages so, and means them.
+    final espeak = [for (final l in claimed) phone(l, l)];
+    expect(VoiceCatalog.withoutClaims(espeak), espeak);
+    // A few by their code alone are its default voices.
+    final few = [phone('en-us-x-iob-local', 'en-US'), phone('cy', 'cy'), phone('de_DE', 'de-DE')];
+    expect(VoiceCatalog.withoutClaims(few), few);
+  });
+
+  test('an engine that claims every language and names no speaker reads only where nothing else does', () {
+    final catalog = VoiceCatalog.instance;
+    addTearDown(() {
+      catalog
+        ..voices = const []
+        ..phoneLanguage = null;
+    });
+    catalog
+      ..phoneLanguage = 'en'
+      ..voices = VoiceCatalog.withoutClaims([
+        for (final l in ['agq', 'cy', 'de', 'ebu', 'el', 'en', 'fr', 'vun']) phone(l, l),
+      ]);
+    expect(catalog.voices, hasLength(8));
+    expect(catalog.languages(), isEmpty, reason: 'none of them is known to be spoken');
+    expect(catalog.friendlyName(catalog.bestFor('en')!), 'Default voice');
+    // Its default speaker, as with any language it has no voice for.
+    expect(catalog.bestFor('de')!.name, 'en');
+    expect(catalog.bestFor('el')!.name, 'el', reason: 'an English one has not got its letters');
+    // The usual English voice reads German, and the empty one does not.
+    catalog.voices = [...catalog.voices, phone('bm_daniel', 'en-GB')];
+    final german = ListenController(
+        prefs: ListeningPrefs(voiceByLanguage: {'en': 'bm_daniel'}), language: 'de', article: true,
+        onChanged: ({required bool restart}) {});
+    expect(german.voiceName, 'bm_daniel');
+    expect([for (final v in catalog.forLanguage('en')) v.name], ['bm_daniel']);
+  });
+
+  test('a country is told from the letters named before it', () {
+    String of(String locale) => phone('v', locale).region;
+    expect([for (final l in ['en-GB', 'en_us', 'zh-Hant-TW', 'es-419', 'ff-Latn', 'el', 'en-x-gb']) of(l)],
+        ['GB', 'US', 'TW', '419', '', '', '']);
+  });
+
+  test('a language with two codes is one language', () {
+    final catalog = VoiceCatalog.instance;
+    catalog.voices = [phone('nb-no-x-cfl-local', 'nb-NO'), phone('no-x-other', 'no-NO')];
+    expect([for (final v in catalog.forLanguage('no')) v.name], unorderedEquals(['nb-no-x-cfl-local', 'no-x-other']));
+    final prefs = ListeningPrefs();
+    final article = ListenController(prefs: prefs, language: 'nb', article: true, onChanged: ({required bool restart}) {});
+    ListenController(prefs: prefs, language: 'no', article: true, onChanged: ({required bool restart}) {})
+        .chooseVoice('nb-no-x-cfl-local');
+    expect(article.voiceName, 'nb-no-x-cfl-local');
+
+    // With nothing chosen, not the phone's own language in its place.
+    catalog.phoneLanguage = 'en';
+    addTearDown(() => catalog.phoneLanguage = null);
+    catalog.voices = [phone('en-us-x-iob-local', 'en-US'), phone('nb-no-x-cfl-local', 'nb-NO'), phone('cmn-x', 'cmn-CN')];
+    expect(catalog.bestFor('no')!.name, 'nb-no-x-cfl-local');
+    expect(catalog.bestFor('zh')!.name, 'cmn-x', reason: 'and it reads Chinese letters');
+  });
+
   test("a language's usual voice speaks that language", () {
     final catalog = VoiceCatalog.instance;
     catalog.voices = [
