@@ -3946,7 +3946,17 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final said = _reader.said;
     if (said == null) return;
     final sentences = [for (final unit in _l.units) unit.text];
-    final ranges = said.ranges(sentences);
+    final paragraphs = <int>{};
+    final headings = <int>{};
+    for (final item in _l.items) {
+      if (item.unitCount == 0) continue;
+      paragraphs.add(item.firstUnit);
+      if (item.block?.role == BlockRole.heading) {
+        headings.addAll([for (var i = 0; i < item.unitCount; i++) item.firstUnit + i]);
+      }
+    }
+    // The name of a part of the video is written, not said.
+    final ranges = said.ranges(sentences).where((range) => !headings.contains(range.unit)).toList();
     if (ranges.isEmpty) {
       _snack('The saved words have no matching video times.');
       return;
@@ -3960,6 +3970,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           videoId: id,
           sentences: sentences,
           ranges: ranges,
+          paragraphs: paragraphs,
+          headings: headings,
           initialUnit: _cursor.value,
           style: _style.look.text,
           onPlace: _reader.moveQuietly,
@@ -3968,8 +3980,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     );
     if (!mounted) return;
     if (result?.useVoice ?? false) {
-      _snack('Reading the saved words in Anagnost’s voice.');
-      await _reader.goTo(result!.unit, play: true);
+      _snack(result!.failed
+          ? 'The video would not play on. Anagnost’s voice reads from here.'
+          : 'Reading the saved words in Anagnost’s voice.');
+      await _reader.goTo(result.unit, play: true);
     } else {
       _reader.follow(force: true);
     }

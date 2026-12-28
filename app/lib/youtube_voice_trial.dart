@@ -5,11 +5,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'theme.dart' show Motion;
+import 'theme.dart' show Motion, Skin;
 import 'transcript.dart' show CaptionClock, VideoRange;
 import 'video.dart' show clockTime;
 
-typedef VideoVoiceResult = ({int unit, bool useVoice});
+/// Where the listener is as the page closes; whether Anagnost's voice goes on
+/// from there; and whether that is because the video [failed].
+typedef VideoVoiceResult = ({int unit, bool useVoice, bool failed});
 
 /// A deliberately separate reading mode for a captioned video. The normal
 /// reader owns the place, and takes its voice back if the embed fails.
@@ -19,6 +21,8 @@ class YoutubeVoiceTrial extends StatefulWidget {
     required this.videoId,
     required this.sentences,
     required this.ranges,
+    required this.paragraphs,
+    required this.headings,
     required this.initialUnit,
     required this.style,
     required this.onPlace,
@@ -27,6 +31,9 @@ class YoutubeVoiceTrial extends StatefulWidget {
   final String videoId;
   final List<String> sentences;
   final List<VideoRange> ranges;
+
+  /// The sentences that begin a paragraph, and those that are a heading.
+  final Set<int> paragraphs, headings;
   final int initialUnit;
   final TextStyle style;
   final ValueChanged<int> onPlace;
@@ -50,6 +57,9 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
   int _state = -1;
   double _duration = 0;
   double _rate = 1;
+
+  /// The speed asked for last, for the next video too.
+  static double _chosenRate = 1;
   List<double> _rates = const [1];
   bool _ready = false;
   bool _tucked = false;
@@ -66,15 +76,28 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
   String? _notice;
 
   List<_CaptionPage> _pages = const [];
-  Size? _pageSize;
-  TextStyle? _pageStyle;
-  TextScaler? _pageScale;
+  ({Size size, TextStyle style, TextScaler scale, double beside})? _laidOut;
   int _shownPage = 0;
 
   TextStyle get _style => widget.style.copyWith(
     color: const Color(0xffeeeae3),
     backgroundColor: null,
   );
+  TextStyle get _headingStyle => _style.copyWith(
+    fontSize: (_style.fontSize ?? 18) * 1.15,
+    fontWeight: FontWeight.w600,
+  );
+
+  /// The first sentence shown. The article's own title and writer, over what
+  /// is said, are no part of it; the name of its first part is.
+  late final int _first = () {
+    var first = widget.ranges.first.unit;
+    while (first > 0 && widget.headings.contains(first - 1)) {
+      first--;
+    }
+    return first;
+  }();
+
   bool get _playing => _wantPlay || _state == 1 || _state == 3;
 
   @override
@@ -132,13 +155,14 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
   }
 
   void _snapshot(Map<String, dynamic> data) {
-    if (data['error'] != null) {
+    if (data['error'] != null || data['lost'] == true) {
       _fallback();
       return;
     }
     final ready = data['ready'] == true;
     if (!ready) return;
     _timeout?.cancel();
+    if (!_ready && _chosenRate != 1) unawaited(_send('rate', _chosenRate));
     final state = (data['state'] as num?)?.toInt() ?? -1;
     final time = (data['time'] as num?)?.toDouble() ?? _time;
     final duration = (data['duration'] as num?)?.toDouble() ?? _duration;
@@ -167,7 +191,10 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
       }
     }
     final cue = follow ? _clock.at(time, preferUnit: _unit) : null;
-    setState(() {
+    // This comes four times a second: the page is made again only when
+    // something on it is another than it was.
+    final before = _look;
+    void take() {
       _ready = true;
       _state = state;
       if (follow) _time = time;
@@ -181,6 +208,12 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
         _shown = true;
         _notice = null;
       }
+      // An ad stands still as well, and is not to be passed over.
+      if (((data['still'] as num?) ?? 0) >= 20) {
+        _notice =
+            'The video is waiting, or showing an ad. '
+            '“Anagnost’s voice” would go on from here.';
+      }
       if ((state == 2 && !starting) || state == 0) {
         if (_started) _shown = false;
         _wantPlay = false;
@@ -189,28 +222,53 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
         _wantPlay = false;
         _notice = 'Tap Play in the video to begin.';
       }
-      if (cue != null) _place(cue);
-    });
+      if (cue != null) _place(cue, at: time);
+    }
+
+    take();
+    if (_look != before) setState(() {});
   }
 
-  void _place(VideoRange cue) {
+  /// All that the page shows of the player's state.
+  Object get _look => (
+    (_ready, _state, _time.floor(), _duration.floor(), _rate, _rates.length),
+    (_wantPlay, _shown, _notice, _litAt, _unit, _shownPage),
+  );
+
+  void _place(VideoRange cue, {double? at}) {
     _litAt = cue.seconds;
     if (_unit != cue.unit) {
       _unit = cue.unit;
       widget.onPlace(_unit);
     }
-    _shownPage = _pageOf(cue);
+    _shownPage = _pageAt(cue, at);
+  }
+
+  /// The page to show while [cue] is said. One that goes on over the page's
+  /// end is followed there once the share of its words before it has been said,
+  /// as near as its length in time tells.
+  int _pageAt(VideoRange cue, double? at) {
+    final first = _pageOf(cue);
+    final next = _clock.after(cue.seconds);
+    if (at == null || next == null || first + 1 >= _pages.length) return first;
+    int lit(int page) =>
+        _pages[page].words
+            .where((w) => _clock.lights(w.unit, w.start, w.end, cue.seconds))
+            .length;
+    final over = lit(first + 1);
+    if (over == 0) return first;
+    final here = lit(first);
+    final said = (at - cue.seconds) / (next - cue.seconds);
+    return said < here / (here + over) ? first : first + 1;
   }
 
   int _pageOf(VideoRange cue) {
     final page = _pages.indexWhere(
-      (page) => page.lines.any(
-        (line) => line.any(
-          (word) =>
-              word.unit == cue.unit &&
-              word.end > cue.start &&
-              word.start < cue.end,
-        ),
+      (page) => page.words.any(
+        (word) =>
+            word.unit == cue.unit &&
+            word.end > cue.start &&
+            word.start < cue.end,
       ),
     );
     return page < 0 ? _shownPage : page;
@@ -252,120 +310,169 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
   }
 
   void _step(int delta) {
-    final target = (_unit + delta).clamp(0, widget.sentences.length - 1);
-    final cue = _clock.forUnit(target);
-    _seek(cue, play: _playing);
+    final cue = _clock.step(_unit, delta);
+    if (cue != null) _seek(cue, play: _playing);
   }
 
-  void _fallback() => unawaited(_leave(useVoice: _foreground && _playing));
+  void _fallback() =>
+      unawaited(_leave(useVoice: _foreground && _playing, failed: true));
 
   void _useVoice() => unawaited(_leave(useVoice: true));
 
-  Future<void> _leave({required bool useVoice}) async {
+  Future<void> _leave({required bool useVoice, bool failed = false}) async {
     if (_closing || !mounted) return;
     _closing = true;
     _timeout?.cancel();
     await _send('pause');
     if (!mounted) return;
     widget.onPlace(_unit);
-    Navigator.of(context)
-        .pop<VideoVoiceResult>((unit: _unit, useVoice: useVoice));
+    Navigator.of(
+      context,
+    ).pop<VideoVoiceResult>((unit: _unit, useVoice: useVoice, failed: failed));
   }
 
   void _layOut(Size size, TextScaler scale) {
-    if (_pageSize == size && _pageStyle == _style && _pageScale == scale) {
-      return;
-    }
-    _pageSize = size;
-    _pageStyle = _style;
-    _pageScale = scale;
+    final beside = 12 + _tabWidth + (_tucked ? _tuckedWidth : _playerSize);
+    final asked = (size: size, style: _style, scale: scale, beside: beside);
+    if (_laidOut == asked) return;
+    _laidOut = asked;
     final painter = TextPainter(
       textDirection: TextDirection.ltr,
       textScaler: scale,
     );
-    double widthOf(String text) {
-      painter.text = TextSpan(text: text, style: _style);
-      painter.layout();
-      return painter.width;
-    }
-
-    painter.text = TextSpan(text: 'Ag', style: _style);
-    painter.layout();
-    final height = painter.height + 2;
-    final space = widthOf(' ');
-    final maxLines = math.max(1, (size.height / height).floor());
+    final plain = _Ruler(painter, _style);
+    final large = _Ruler(painter, _headingStyle);
     final pages = <_CaptionPage>[];
-    var lines = <List<_CaptionWord>>[];
+    var lines = <_CaptionLine>[];
     var line = <_CaptionWord>[];
+    var top = 0.0;
+    var gap = 0.0;
     var used = 0.0;
-    double limit() => math.max(
-      1.0,
-      size.width -
-          (lines.length * height < _playerSize
-              ? _tuckedWidth + _tabWidth
-              : _margin),
-    );
-    void finishLine() {
-      if (line.isEmpty) return;
-      lines.add(line);
-      line = [];
-      used = 0;
-      if (lines.length == maxLines) {
-        pages.add(_CaptionPage(lines, height));
-        lines = [];
-      }
+    void endPage() {
+      if (lines.isEmpty) return;
+      pages.add(_CaptionPage(lines));
+      lines = [];
+      top = gap = 0;
     }
 
-    for (final (unit, text) in widget.sentences.indexed) {
-      for (final match in RegExp(r'\S+').allMatches(text)) {
-        final word = match[0]!;
-        final width = widthOf(word);
-        if (line.isNotEmpty && used + space + width > limit()) finishLine();
-        line.add(_CaptionWord(unit, match.start, match.end, word));
-        used += (line.length == 1 ? 0 : space) + width;
+    void endLine(_Ruler ruler) {
+      if (line.isEmpty) return;
+      if (top + gap + ruler.height > size.height) endPage();
+      lines.add(_CaptionLine(line, ruler.style, gap, ruler.height));
+      top += gap + ruler.height;
+      line = [];
+      used = gap = 0;
+    }
+
+    // A line is as long as the page is wide, but for the player beside it.
+    double room(_Ruler ruler) {
+      final over = lines.isNotEmpty && top + gap + ruler.height > size.height;
+      final at = over ? 0.0 : top + gap;
+      return math.max(1, size.width - (at < _playerSize ? beside : _margin));
+    }
+
+    var ruler = plain;
+    for (var unit = _first; unit < widget.sentences.length; unit++) {
+      if (widget.paragraphs.contains(unit)) {
+        endLine(ruler);
+        final heading = widget.headings.contains(unit);
+        ruler = heading ? large : plain;
+        if (lines.isNotEmpty) gap = plain.height * (heading ? 1 : .5);
+        // Not left alone at the foot of a page.
+        if (heading &&
+            top + gap + large.height + 2 * plain.height > size.height) {
+          endPage();
+        }
+      }
+      for (final match in RegExp(r'\S+').allMatches(widget.sentences[unit])) {
+        final width = ruler.widthOf(match[0]!);
+        if (line.isNotEmpty && used + ruler.space + width > room(ruler)) {
+          endLine(ruler);
+        }
+        if (line.isNotEmpty) used += ruler.space;
+        line.add(_CaptionWord(unit, match.start, match.end, match[0]!, used));
+        used += width;
       }
     }
-    finishLine();
-    if (lines.isNotEmpty) pages.add(_CaptionPage(lines, height));
+    endLine(ruler);
+    endPage();
     painter.dispose();
     _pages = pages;
-    _shownPage = _pageOf(_clock.forUnit(_unit))
-        .clamp(0, math.max(0, pages.length - 1));
+    final here = _clock.at(_time, preferUnit: _unit) ?? _clock.forUnit(_unit);
+    _shownPage = _pageAt(here, _time).clamp(0, math.max(0, pages.length - 1));
   }
 
-  Widget _line(List<_CaptionWord> words, double height, TextScaler scale) {
-    return SizedBox(
-      height: height,
-      child: Row(
-        children: [
-          for (final (i, word) in words.indexed) ...[
-            if (i > 0) Text(' ', style: _style, textScaler: scale),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _seek(_clock.forUnit(word.unit)),
-              child: Text(
-                word.text,
-                textScaler: scale,
-                style: _style.copyWith(
-                  backgroundColor:
-                      _clock.lights(word.unit, word.start, word.end, _litAt)
-                      ? const Color(0xff775c2f)
-                      : null,
-                ),
-              ),
-            ),
-          ],
-        ],
+  Widget _line(_CaptionLine line, TextScaler scale) {
+    // The words in runs, lit or not; the space between two lit ones is lit.
+    final spans = <TextSpan>[];
+    var run = '';
+    var lit = false;
+    void end() {
+      if (run.isEmpty) return;
+      spans.add(
+        TextSpan(
+          text: run,
+          style:
+              lit ? const TextStyle(backgroundColor: Color(0xff775c2f)) : null,
+        ),
+      );
+    }
+
+    for (final word in line.words) {
+      final now = _clock.lights(word.unit, word.start, word.end, _litAt);
+      if (run.isNotEmpty && now == lit) {
+        run += ' ${word.text}';
+        continue;
+      }
+      if (run.isNotEmpty && !lit) run += ' ';
+      final spaced = run.isNotEmpty && lit;
+      end();
+      lit = now;
+      run = spaced ? ' ${word.text}' : word.text;
+    }
+    end();
+    return Padding(
+      padding: EdgeInsets.only(top: line.gap),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (tap) {
+          final word = line.words.lastWhere(
+            (word) => word.left <= tap.localPosition.dx,
+            orElse: () => line.words.first,
+          );
+          _seek(_clock.forUnit(word.unit));
+        },
+        child: SizedBox(
+          height: line.height,
+          child: Text.rich(
+            TextSpan(children: spans),
+            style: line.style,
+            textScaler: scale,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.visible,
+          ),
+        ),
       ),
     );
   }
 
   void _turnPage(int delta) {
-    final next = (_shownPage + delta).clamp(0, _pages.length - 1);
-    if (next == _shownPage) return;
-    final target = _pages[next].lines.first.first;
-    _seek(_clock.forUnit(target.unit), play: _playing);
+    final to = _shownPage + delta;
+    if (to < 0 || to >= _pages.length) return;
+    // The first words of the page whose time is known. Its first sentence may
+    // have begun on the page before, and going there turned the page back.
+    for (final word in _pages[to].words) {
+      final cue = _clock.covering(word.unit, word.start);
+      if (cue != null && _pageOf(cue) == to) {
+        _seek(cue, play: _playing);
+        return;
+      }
+    }
   }
+
+  static String _times(double rate) =>
+      '${rate == rate.roundToDouble() ? rate.toInt() : rate}×';
 
   Widget _controls() => Row(
     mainAxisAlignment: MainAxisAlignment.end,
@@ -385,14 +492,21 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
       const SizedBox(width: 8),
       PopupMenuButton<double>(
         tooltip: 'Video speed',
-        onSelected: (rate) => unawaited(_send('rate', rate)),
-        itemBuilder: (_) => [
-          for (final rate in _rates)
-            PopupMenuItem(value: rate, child: Text('$rate×')),
-        ],
+        onSelected: (rate) {
+          _chosenRate = rate;
+          unawaited(_send('rate', rate));
+        },
+        itemBuilder:
+            (_) => [
+              for (final rate in _rates)
+                PopupMenuItem(value: rate, child: Text(_times(rate))),
+            ],
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Text('$_rate×', style: const TextStyle(color: Colors.white)),
+          child: Text(
+            _times(_rate),
+            style: const TextStyle(color: Colors.white),
+          ),
         ),
       ),
       IconButton(
@@ -423,146 +537,191 @@ class _YoutubeVoiceTrialState extends State<YoutubeVoiceTrial>
         unawaited(_send('pause'));
       }
     },
-    child: Scaffold(
-      backgroundColor: _column,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'Back to reading',
-                  onPressed: () => _leave(useVoice: false),
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+    // Dark whatever the app is: its buttons, menu and the phone's own bar too.
+    child: AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Theme(
+        data: Skin.themeFor(Skin.paletteOf(context), Brightness.dark),
+        child: _page(),
+      ),
+    ),
+  );
+
+  Widget _page() => Scaffold(
+    backgroundColor: _column,
+    body: SafeArea(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Back to reading',
+                onPressed: () => _leave(useVoice: false),
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+              ),
+              const Expanded(
+                child: Text(
+                  'Video voice',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
                 ),
-                const Expanded(
-                  child: Text(
-                    'Video voice',
-                    style: TextStyle(color: Colors.white, fontSize: 16),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: _useVoice,
-                  icon: const Icon(Icons.record_voice_over_outlined),
-                  label: const Text('Anagnost’s voice'),
-                ),
-              ],
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  if (box.maxWidth < 600) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && !_closing) _leave(useVoice: false);
-                    });
-                    return const SizedBox.shrink();
-                  }
-                  final scale = MediaQuery.textScalerOf(context);
-                  _layOut(Size(box.maxWidth - _margin, box.maxHeight), scale);
-                  final page = _pages[_shownPage];
-                  return ClipRect(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: GestureDetector(
-                            onHorizontalDragEnd: (details) => _turnPage(
-                              (details.primaryVelocity ?? 0) < 0 ? 1 : -1,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: _margin),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (final line in page.lines)
-                                    _line(line, page.lineHeight, scale),
-                                ],
+              ),
+              TextButton.icon(
+                onPressed: _useVoice,
+                icon: const Icon(Icons.record_voice_over_outlined),
+                label: const Text('Anagnost’s voice'),
+              ),
+            ],
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                if (box.maxWidth < 600) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && !_closing) _leave(useVoice: false);
+                  });
+                  return const SizedBox.shrink();
+                }
+                final scale = MediaQuery.textScalerOf(context);
+                _layOut(Size(box.maxWidth - _margin, box.maxHeight), scale);
+                final page = _pages[_shownPage];
+                return ClipRect(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          onHorizontalDragEnd:
+                              (details) => _turnPage(
+                                (details.primaryVelocity ?? 0) < 0 ? 1 : -1,
                               ),
-                            ),
-                          ),
-                        ),
-                        // The WebView always has a 200x200 viewport. Only its position
-                        // changes, and the tab sits to its left outside the player.
-                        AnimatedPositioned(
-                          duration: Motion.of(context, Motion.standard),
-                          curve: Curves.easeOut,
-                          top: 0,
-                          right: _tucked ? -(_playerSize - _tuckedWidth) : 0,
-                          child: Visibility(
-                            visible: _shown,
-                            maintainState: true,
-                            child: Row(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: _margin),
+                            child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SizedBox(
-                                  width: _tabWidth,
-                                  height: 64,
-                                  child: Tooltip(
-                                    message: _tucked
-                                        ? 'Show the full player'
-                                        : 'Tuck the player',
-                                    child: Material(
-                                      color: const Color(0xff343437),
-                                      child: InkWell(
-                                        onTap: () =>
-                                            setState(() => _tucked = !_tucked),
-                                        child: Icon(
-                                          _tucked
-                                              ? Icons.chevron_left
-                                              : Icons.chevron_right,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: _playerSize,
-                                  height: _playerSize,
-                                  child: AndroidView(
-                                    viewType: 'anagnost/youtube',
-                                    creationParams: {
-                                      'videoId': widget.videoId,
-                                      'start': _clock
-                                          .forUnit(widget.initialUnit)
-                                          .seconds,
-                                    },
-                                    creationParamsCodec:
-                                        const StandardMessageCodec(),
-                                    onPlatformViewCreated: _connected,
-                                  ),
-                                ),
+                                for (final line in page.lines)
+                                  _line(line, scale),
                               ],
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                      ),
+                      // The WebView always has a 200x200 viewport. Only its position
+                      // changes, and the tab sits to its left outside the player.
+                      AnimatedPositioned(
+                        duration: Motion.of(context, Motion.standard),
+                        curve: Curves.easeOut,
+                        top: 0,
+                        right: _tucked ? -(_playerSize - _tuckedWidth) : 0,
+                        child: Visibility(
+                          visible: _shown,
+                          maintainState: true,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: _tabWidth,
+                                height: 64,
+                                child: Tooltip(
+                                  message:
+                                      _tucked
+                                          ? 'Show the full player'
+                                          : 'Tuck the player',
+                                  child: Material(
+                                    color: const Color(0xff343437),
+                                    child: InkWell(
+                                      onTap:
+                                          () => setState(
+                                            () => _tucked = !_tucked,
+                                          ),
+                                      child: Icon(
+                                        _tucked
+                                            ? Icons.chevron_left
+                                            : Icons.chevron_right,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: _playerSize,
+                                height: _playerSize,
+                                child: AndroidView(
+                                  viewType: 'anagnost/youtube',
+                                  creationParams: {
+                                    'videoId': widget.videoId,
+                                    'start':
+                                        _clock
+                                            .forUnit(widget.initialUnit)
+                                            .seconds,
+                                  },
+                                  creationParamsCodec:
+                                      const StandardMessageCodec(),
+                                  onPlatformViewCreated: _connected,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-            IconTheme(
-              data: const IconThemeData(color: Colors.white),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: _controls(),
-              ),
-            ),
-          ],
-        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: _controls(),
+          ),
+        ],
       ),
     ),
   );
 }
 
+/// How wide words are in one style. A long talk says the same few thousand of
+/// them over and over, and measuring is the slow part.
+class _Ruler {
+  _Ruler(this._painter, this.style) {
+    space = widthOf(' ');
+    height = _painter.height + 2;
+  }
+
+  final TextPainter _painter;
+  final TextStyle style;
+  final _widths = <String, double>{};
+  late final double space, height;
+
+  double widthOf(String text) =>
+      _widths[text] ??= () {
+        _painter.text = TextSpan(text: text, style: style);
+        _painter.layout();
+        return _painter.width;
+      }();
+}
+
 class _CaptionWord {
-  const _CaptionWord(this.unit, this.start, this.end, this.text);
+  const _CaptionWord(this.unit, this.start, this.end, this.text, this.left);
   final int unit, start, end;
   final String text;
+
+  /// How far along its line it begins.
+  final double left;
+}
+
+class _CaptionLine {
+  const _CaptionLine(this.words, this.style, this.gap, this.height);
+  final List<_CaptionWord> words;
+  final TextStyle style;
+
+  /// The space over it.
+  final double gap;
+  final double height;
 }
 
 class _CaptionPage {
-  const _CaptionPage(this.lines, this.lineHeight);
-  final List<List<_CaptionWord>> lines;
-  final double lineHeight;
+  const _CaptionPage(this.lines);
+  final List<_CaptionLine> lines;
+  Iterable<_CaptionWord> get words => lines.expand((line) => line.words);
 }

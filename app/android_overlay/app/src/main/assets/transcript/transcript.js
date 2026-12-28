@@ -62,6 +62,9 @@ function tvTranscript(root) {
     while (mark.parentElement && textOf(mark.parentElement) === time) mark = mark.parentElement;
     let row = mark.parentElement;
     if (!row || row === root) continue;
+    // The names of a video's parts, and other videos: each a link to a video, at
+    // a moment or from its start. What is said is no link.
+    if (n.parentElement.closest('a[href*="/watch?"]') || row.querySelector('a[href*="/watch?"]')) continue;
     let words = wordsOf(row, mark, time);
     for (let up = 0; !words && up < 3 && row.parentElement && row.parentElement !== root; up++) {
       row = row.parentElement;

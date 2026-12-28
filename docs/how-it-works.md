@@ -88,7 +88,9 @@ On the inner screen, in one-column Pages, open More and Try the video’s voice 
 words have been saved with times. The video plays in YouTube’s embedded player beside the text. The
 wash follows the saved caption times, which are only in whole seconds, and a tap goes to a sentence’s
 first caption. The player pauses when the app leaves the foreground. Anagnost’s voice can take over at
-that sentence, and does so if the player reports an error. YouTube’s normal adverts and controls remain.
+that sentence, and does so if the player reports an error, or stands still and YouTube no longer
+answers. An advert stands still too, but then YouTube does answer: it is waited for, and the page says
+that the voice could go on. YouTube’s normal adverts and controls remain.
 
 ## The site's own recording
 

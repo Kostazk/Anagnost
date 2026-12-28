@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -71,7 +72,8 @@ private class YoutubeVoiceView(
                     }
                 }
             }
-            handler.postDelayed(this, 250)
+            // Paused, there is little to follow.
+            handler.postDelayed(this, if (requestedPlay) 250 else 1000)
         }
     }
 
@@ -88,6 +90,13 @@ private class YoutubeVoiceView(
         web.webViewClient = object : WebViewClient() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) webError = true
+            }
+
+            // The page's own process went down, or the phone took it back for its
+            // memory: the app stays, and its voice goes on.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                webError = true
+                return true
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -107,9 +116,16 @@ private class YoutubeVoiceView(
                 result.notImplemented()
             } else if (closed) {
                 result.error("closed", "Video closed", null)
+            } else if (webError) {
+                // Nothing answers there any more.
+                result.success(null)
             } else {
                 val value = (call.arguments as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: 0.0
-                if (command == "play") requestedPlay = true
+                if (command == "play") {
+                    requestedPlay = true
+                    handler.removeCallbacks(poll)
+                    handler.postDelayed(poll, 250)
+                }
                 if (command == "pause") requestedPlay = false
                 web.evaluateJavascript("window.control && control(${JSONObject.quote(command)}, $value)") {
                     result.success(null)
@@ -173,9 +189,27 @@ private class YoutubeVoiceView(
             }
           });
         }
+        // Cut off in the middle, the player waits for ever and calls it no
+        // error. So when it should play and has stood still for a while, YouTube
+        // is asked for an empty page: twice without an answer, and the connection
+        // is lost. An ad stands still too, but YouTube answers.
+        let at=-1, moved=Date.now(), asked=0, unanswered=0;
+        function still() {
+          const now=Date.now(), state=player.getPlayerState(), time=player.getCurrentTime();
+          if(!wanted||state===2||state===0||time!==at) { at=time; moved=now; unanswered=0; return 0; }
+          if(now-moved>8000&&now-asked>5000) {
+            asked=now;
+            const cut=new AbortController();
+            setTimeout(()=>cut.abort(),4000);
+            fetch('https://www.youtube.com/generate_204',{mode:'no-cors',cache:'no-store',signal:cut.signal})
+              .then(()=>{unanswered=0;},()=>{unanswered++;});
+          }
+          return Math.floor((now-moved)/1000);
+        }
         function snapshot(){
           if(!ready)return {ready,error};
-          return {ready,error,blocked,state:player.getPlayerState(),time:player.getCurrentTime(),
+          return {ready,error,blocked,still:still(),lost:unanswered>1,
+            state:player.getPlayerState(),time:player.getCurrentTime(),
             duration:player.getDuration(),rate:player.getPlaybackRate(),rates:player.getAvailablePlaybackRates()};
         }
         </script>

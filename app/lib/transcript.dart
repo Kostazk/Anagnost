@@ -318,6 +318,44 @@ class CaptionClock {
     return ranges.last;
   }
 
+  /// Where the listener can step to: the start of each sentence. Two that
+  /// begin in the same caption begin at the same second as far as anyone
+  /// knows, and count as one: stepping between them went nowhere.
+  late final List<VideoRange> starts = () {
+    final out = <VideoRange>[];
+    var unit = -1;
+    for (final range in ranges) {
+      if (range.unit == unit) continue;
+      unit = range.unit;
+      if (out.isEmpty || out.last.seconds != range.seconds) out.add(range);
+    }
+    return out;
+  }();
+
+  /// The start [delta] sentences on from [unit]; null past either end.
+  VideoRange? step(int unit, int delta) {
+    var here = starts.lastIndexWhere((range) => range.unit <= unit);
+    if (here < 0) here = 0;
+    final to = here + delta;
+    return to < 0 || to >= starts.length ? null : starts[to];
+  }
+
+  /// The part of a caption that has the letter [at] of sentence [unit].
+  VideoRange? covering(int unit, int at) {
+    for (final range in ranges) {
+      if (range.unit == unit && range.start <= at && at < range.end) return range;
+    }
+    return null;
+  }
+
+  /// When the caption after the one at [seconds] begins.
+  int? after(int seconds) {
+    for (final time in _times) {
+      if (time > seconds) return time;
+    }
+    return null;
+  }
+
   bool lights(int unit, int start, int end, int? seconds) =>
       (_byTime[seconds] ?? const <VideoRange>[]).any((range) =>
           range.unit == unit && range.start < end && range.end > start);
