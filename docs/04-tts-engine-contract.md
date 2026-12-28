@@ -366,7 +366,8 @@ Which voice reads a book, as built:
    that language).
 3. Else the phone's best voice for the language (§4.3). Voices an engine only claims are
    left out first: Speech Central's lists its default speaker under every language code
-   Android knows (`VoiceCatalog.withoutClaims`).
+   Android knows (`VoiceCatalog.withoutClaims`). At times it names no speaker of its own;
+   those are kept then, for want of others, and come after everything below.
 4. Else a natural voice downloaded here that speaks it.
 5. Else a related language's: Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian in a Russian
    voice, Urdu in a Hindi one, Persian in an Arabic one.

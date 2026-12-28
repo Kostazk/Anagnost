@@ -200,6 +200,7 @@ VoiceOffer _ofPhone(VoiceInfo v, VoiceCatalog catalog, {bool again = false}) {
     kind: VoiceKind.phone,
     language: v.language,
     region: v.region,
+    word: v.claimed ? _fromEngine(catalog) : '',
     asks: v.networkRequired,
   );
 }

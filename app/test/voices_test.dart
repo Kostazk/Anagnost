@@ -368,13 +368,43 @@ void main() {
       // Android adds the letters a language is written in, and the engine does not.
       phone('ff', 'ff-Latn'),
       phone('zh_TW_#Hant', 'zh-Hant-TW'),
+      // Aghem, Embu and Vunjo: no engine speaks them.
+      for (final l in ['agq', 'ebu', 'vun']) phone(l, l),
     ];
     expect([for (final v in VoiceCatalog.withoutClaims(list)) v.name], ['bm_daniel']);
     // One with no speakers named has its languages so, and means them.
-    expect(VoiceCatalog.withoutClaims([for (final l in claimed) phone(l, l)]), hasLength(200));
+    final espeak = [for (final l in claimed) phone(l, l)];
+    expect(VoiceCatalog.withoutClaims(espeak), espeak);
     // A few by their code alone are its default voices.
     final few = [phone('en-us-x-iob-local', 'en-US'), phone('cy', 'cy'), phone('de_DE', 'de-DE')];
     expect(VoiceCatalog.withoutClaims(few), few);
+  });
+
+  test('an engine that claims every language and names no speaker reads only where nothing else does', () {
+    final catalog = VoiceCatalog.instance;
+    addTearDown(() {
+      catalog
+        ..voices = const []
+        ..phoneLanguage = null;
+    });
+    catalog
+      ..phoneLanguage = 'en'
+      ..voices = VoiceCatalog.withoutClaims([
+        for (final l in ['agq', 'cy', 'de', 'ebu', 'el', 'en', 'fr', 'vun']) phone(l, l),
+      ]);
+    expect(catalog.voices, hasLength(8));
+    expect(catalog.languages(), isEmpty, reason: 'none of them is known to be spoken');
+    expect(catalog.friendlyName(catalog.bestFor('en')!), 'Default voice');
+    // Its default speaker, as with any language it has no voice for.
+    expect(catalog.bestFor('de')!.name, 'en');
+    expect(catalog.bestFor('el')!.name, 'el', reason: 'an English one has not got its letters');
+    // The usual English voice reads German, and the empty one does not.
+    catalog.voices = [...catalog.voices, phone('bm_daniel', 'en-GB')];
+    final german = ListenController(
+        prefs: ListeningPrefs(voiceByLanguage: {'en': 'bm_daniel'}), language: 'de', article: true,
+        onChanged: ({required bool restart}) {});
+    expect(german.voiceName, 'bm_daniel');
+    expect([for (final v in catalog.forLanguage('en')) v.name], ['bm_daniel']);
   });
 
   test('a country is told from the letters named before it', () {
