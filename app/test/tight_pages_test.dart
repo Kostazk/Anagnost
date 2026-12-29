@@ -229,6 +229,8 @@ void main() {
                 pictureOf: (block, size) => SizedBox.fromSize(size: size),
                 spread: true,
                 paper: paper,
+                // A scene's wash, which the reader gives with or without one.
+                sceneWash: const Color(0xCCFFFFFF),
                 oneSheet: one ? around : null,
                 bottomInset: tightFoot,
               ),

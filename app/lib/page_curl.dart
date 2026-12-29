@@ -366,7 +366,8 @@ class _PageCurlState extends State<PageCurl> with SingleTickerProviderStateMixin
               : CustomPaint(
                   painter: _SceneLeaf(
                     scene,
-                    widget.sceneWash ?? const Color(0x00000000),
+                    // Over a scene only: the page's own paper needs none.
+                    (widget.scene == null ? null : widget.sceneWash) ?? const Color(0x00000000),
                     whole: _size,
                     around: widget.oneSheet ?? EdgeInsets.zero,
                     side: side,
