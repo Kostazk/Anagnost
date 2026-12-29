@@ -13,7 +13,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   YouTube", no longer only in the menu while you read. When it cannot be used, the button says what it
   needs: a wider screen, the original in place of a translation, or its words got again, for a video saved
   before their times were kept. Getting a video's words again goes straight to them, and those you have
-  stay when no others come.
+  stay when no others come. The player slides half away by itself once the video plays; it opened over the
+  ends of the first lines, and stayed there.
 - **Started in the groups of To read.** Short, Essays, Papers, Videos and Books, the last read first in
   each, in place of what you are reading now and what you left off. "Change its group…" works for what you
   have started too.

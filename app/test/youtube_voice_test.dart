@@ -38,6 +38,7 @@ class _Player {
   int unit(String said) => layout.units.indexWhere((u) => u.text == said);
 
   Future<void> open({ListeningPrefs? prefs}) async {
+    YoutubeVoicePage.forget();
     tester.view.physicalSize = const Size(800, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -211,6 +212,30 @@ void main() {
     expect(player.asked.single.$1, 'seek');
     expect(player.asked.single.$2, closeTo(10.1, 0.1));
     expect(player.lit.$1, startsWith('And the boats go'));
+  });
+
+  testWidgets('the player tucks itself away once the video plays, until it is moved by hand', (tester) async {
+    final player = _Player(tester);
+    await player.open();
+    Finder whole() => find.byTooltip('Tuck the player');
+    // An advert: the video's own time stands still.
+    for (var i = 0; i < 12; i++) {
+      await player.says(2, state: i.isEven ? 1 : 3);
+    }
+    // A jump is not playing.
+    await player.says(9);
+    expect(whole(), findsOneWidget);
+    for (var i = 1; i <= 5; i++) {
+      await player.says(9 + i * 0.5);
+    }
+    await tester.pumpAndSettle();
+    expect(whole(), findsNothing);
+    await tester.tap(find.byTooltip('Show the full player'));
+    for (var i = 1; i <= 10; i++) {
+      await player.says(12 + i * 0.5);
+    }
+    await tester.pumpAndSettle();
+    expect(whole(), findsOneWidget, reason: 'slid out by hand, it stays');
   });
 
   testWidgets('text keeps clear of the tucked player, and stays as it is when that slides out', (tester) async {

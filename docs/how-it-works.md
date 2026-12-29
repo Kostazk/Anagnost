@@ -91,7 +91,8 @@ is needed first. The
 words are on the reader's own pages ([`paged_view.dart`](../app/lib/paged_view.dart)), set as Reading
 settings set them. Only the top corner differs: YouTube's embedded player is there, and the lines go round
 it as it is when tucked half away. A tab slides it out whole and back: then it covers the ends of a few
-lines, and none of them moves.
+lines, and none of them moves. It opens whole, so that an advert can be seen, and slides away by itself
+once the video plays, unless it has been moved by hand.
 
 The wash follows the saved caption times. They are cut to whole seconds, so they are read half a second
 late, and there is one to a caption, so within it the sentence being said is told by the share of its

@@ -57,6 +57,10 @@ class YoutubeVoicePage extends StatefulWidget {
   final ValueListenable<Map<int, Mark>>? highlights;
   final String? Function(int chapter)? chapterLabel;
 
+  /// As when the app has just been opened.
+  @visibleForTesting
+  static void forget() => _YoutubeVoicePageState._leftTucked = null;
+
   @override
   State<YoutubeVoicePage> createState() => _YoutubeVoicePageState();
 }
@@ -87,9 +91,14 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
   List<double> _rates = const [1];
   bool _ready = false;
 
-  /// Whole at first, for an advert at the start; then as it was left last.
-  static bool _leftTucked = false;
-  bool _tucked = _leftTucked;
+  /// Whole at first, for an advert at the start, and tucked away by itself once
+  /// the video plays; from when the listener moves it, as they left it.
+  static bool? _leftTucked;
+  bool _tucked = _leftTucked ?? false;
+
+  /// How much of the video has played here, in seconds. (An advert's time
+  /// stands still, and a jump to another place is none of it.)
+  double _played = 0;
   bool _foreground = true;
   bool _closing = false;
   bool _started = false;
@@ -229,6 +238,8 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
         follow = false;
       }
     }
+    if (_state == 1 && state == 1 && time > _time && time - _time < 3) _played += time - _time;
+    if (mounted && !_closing && _leftTucked == null && !_tucked && _played >= 2) setState(() => _tucked = true);
     _state = state;
     if (follow) _time = time;
     _duration = (data['duration'] as num?)?.toDouble() ?? _duration;
