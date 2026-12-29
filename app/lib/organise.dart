@@ -274,13 +274,19 @@ enum ReadState {
 
 /// One page of the library: what is at a stage of reading, or a shelf.
 class ShelfPage {
-  const ShelfPage.stage(ReadState this.stage) : shelf = null;
-  const ShelfPage.shelf(Category this.shelf) : stage = null;
+  const ShelfPage.stage(ReadState this.stage, {this.literature = false}) : shelf = null;
+  const ShelfPage.shelf(Category this.shelf)
+      : stage = null,
+        literature = false;
 
   final ReadState? stage;
   final Category? shelf;
 
-  String get id => shelf?.id ?? 'stage-${stage!.name}';
+  /// Of the library's Literature side: a stage has one page there, and
+  /// another on Ideas. A shelf is of neither.
+  final bool literature;
+
+  String get id => shelf?.id ?? '${literature ? 'literature' : 'stage'}-${stage!.name}';
 
   String get name =>
       shelf?.name ??
@@ -300,30 +306,34 @@ class ShelfPage {
     return [
       for (final e in index.entries)
         if (ReadState.of(e) == stage &&
+            e.literature == literature &&
             (secret.isEmpty || !secret.contains(e.categoryIn(index.categories, index.defaultCategory))))
           e,
     ];
   }
 }
 
-/// The library's pages: To read, Started and Finished ([byProgress]), with
-/// the secret shelves after them while they are open; or every shelf.
-List<ShelfPage> shelfPages(LibraryIndex index, {required bool byProgress}) => [
+/// The library's pages: To read, Started and Finished ([byProgress]) of its
+/// one side or, with [literature], the other, with the secret shelves after
+/// them while they are open; or every shelf.
+List<ShelfPage> shelfPages(LibraryIndex index, {required bool byProgress, bool literature = false}) => [
       if (byProgress)
-        for (final s in ReadState.values) ShelfPage.stage(s),
+        for (final s in ReadState.values) ShelfPage.stage(s, literature: literature),
       for (final c in index.categories)
         if (!byProgress || c.secret) ShelfPage.shelf(c),
     ];
 
 /// The page the library opens on: Started, or To read when nothing is
-/// started and something waits; of shelves, the one new books go to.
+/// started and something waits, or nothing is there at all; of shelves, the
+/// one new books go to.
 int firstPage(List<ShelfPage> pages, LibraryIndex index) {
   int stage(ReadState s) => pages.indexWhere((p) => p.stage == s);
   final started = stage(ReadState.reading);
   if (started >= 0) {
     if (pages[started].booksIn(index).isNotEmpty) return started;
     final waiting = stage(ReadState.unread);
-    return pages[waiting].booksIn(index).isNotEmpty ? waiting : started;
+    final empty = pages.every((p) => p.stage == null || p.booksIn(index).isEmpty);
+    return empty || pages[waiting].booksIn(index).isNotEmpty ? waiting : started;
   }
   final home = pages.indexWhere((p) => p.id == index.defaultCategory);
   return home < 0 ? 0 : home;

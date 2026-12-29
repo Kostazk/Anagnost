@@ -27,6 +27,7 @@ import 'import_screen.dart';
 import 'instapaper.dart';
 import 'instapaper_screen.dart';
 import 'library_groups.dart';
+import 'library_sides.dart';
 import 'library_store.dart';
 import 'listen_sheet.dart' show followUsualVoice;
 import 'listening_session.dart';
@@ -145,21 +146,37 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   /// the group's.
   (String page, String group)? _openGroup;
 
+  /// The library's Literature side is on show, not Ideas. Arranged by the
+  /// reader's own shelves, it has no sides; and it is not opened on that one
+  /// while there is nothing there.
+  bool get _inLiterature =>
+      _prefs.byProgress &&
+      _prefs.inLiterature &&
+      (_beenThere || (_index?.entries.any((e) => e.literature) ?? true));
+
+  /// Literature has been on show since the app opened.
+  bool _beenThere = false;
+
+  /// The page each side was left on.
+  final _left = <bool, int>{};
+
   /// What kind [e] is, for its group in To read or Started.
   SaveKind _kindOf(LibraryEntry e) => kindOf(e, papers: _prefs.papersBySite, article: _isArticle(e));
 
   /// The groups [books], what is on [page], are laid out in; none where they
   /// are one list.
   List<SaveGroup> _groupsOf(ShelfPage page, List<LibraryEntry> books) => switch (page.stage) {
-        ReadState.unread || ReadState.reading => groupsByKind(books, _kindOf),
+        ReadState.unread || ReadState.reading => groupsByKind(books, _kindOf, literature: page.literature),
         _ => const [],
       };
 
-  /// How the library was last laid out, to see when that is changed.
-  bool? _laidByProgress;
+  /// How the library was last laid out, and which side of it was on show, to
+  /// see when that is changed.
+  (bool, bool)? _laid;
 
   /// The library's pages: To read, Started and Finished, or the shelves.
-  List<ShelfPage> _pagesOf(LibraryIndex idx) => shelfPages(idx, byProgress: _prefs.byProgress);
+  List<ShelfPage> _pagesOf(LibraryIndex idx) =>
+      shelfPages(idx, byProgress: _prefs.byProgress, literature: _inLiterature);
 
   /// The page [id] is on, or -1.
   int _pageOf(String id, LibraryIndex idx) => _pagesOf(idx).indexWhere((p) => p.booksIn(idx).any((e) => e.id == id));
@@ -236,7 +253,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     if (!mounted) return;
     setState(() {});
     final idx = _index;
-    if (idx == null || _laidByProgress == null || _laidByProgress == _prefs.byProgress) return;
+    if (idx == null || _laid == null || _laid == (_prefs.byProgress, _inLiterature)) return;
     // Other pages now: to the one the library opens on.
     _page = firstPage(_pagesOf(idx), idx);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -500,6 +517,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     // A comic is read aloud in its reader, its pages following the voice.
     if (e.source == SourceKind.comic) return openBook(context, _store, e, autoplay: true);
     if (e.onlyWatched) return watchVideo(context, _store, e);
+    // A recorded reading in Literature is heard as it was read, which begins
+    // from its own page.
+    if (e.literature && (e.video?.words ?? false)) return _showBook(e, fromShelf: false, play: true);
     try {
       await BackgroundReading.startFrom(_store, e, opens: true);
     } on Object catch (err) {
@@ -583,8 +603,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   /// to a book file imported as that book, anything else made a book; then
   /// shown as an opened file is, on its shelf and with its page open.
   /// With [quietly], nothing is opened when it was here already: a book is
-  /// being read over the shelf.
-  Future<void> _readShared(String text, {String? subject, String? html, String? title, Uri? source, bool asTheyAre = false, bool quietly = false, FoundVia? via}) async {
+  /// being read over the shelf. A new one goes to Ideas, or with [literature]
+  /// to that side.
+  Future<void> _readShared(String text, {String? subject, String? html, String? title, Uri? source, bool asTheyAre = false, bool quietly = false, bool literature = false, FoundVia? via}) async {
     final link = sharedLink(tidyShared(text));
     final job = _Importing(shareName(text), note: link == null ? null : 'Fetching the page…');
     setState(() => _importing = job);
@@ -648,9 +669,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     }
     switch (got) {
       case SharedFile(:final file):
-        await _importAll([file], openAfter: true);
+        await _importAll([file], openAfter: true, literature: literature);
       case SharedBook(:final entry, :final existing, :final note):
-        if (!existing) unawaited(ArticleMetadataJobs.instance.summariseNew(_store, entry));
+        if (literature && !existing) await _store.setLiterature({entry.id}, true);
+        if (!mounted) return;
+        if (!existing) {
+          unawaited(ArticleMetadataJobs.instance.summariseNew(_store, entry.copyWith(literature: literature)));
+        }
         if (quietly) {
           _placeSaved();
           if (mounted) showSnack(context, existing ? '“${entry.title}” is in your library already.' : 'Added “${entry.title}”.${note == null ? '' : ' $note'}', long: note != null);
@@ -674,10 +699,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       _index = idx;
     });
     final shown = idx.entries.where((e) => e.id == entry.id).firstOrNull;
-    if (shown != null) {
-      final page = _pageOf(shown.id, idx);
-      if (page >= 0) _goToPage(page);
-    }
+    if (shown != null) _goToBook(shown.id, idx);
     if (!open) {
       showSnack(
         context,
@@ -758,13 +780,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       case 'pictures':
         await _picturesMenu();
       case 'audiobook':
-        await _audiobookFolder();
+        await _addingHere(_audiobookFolder);
       case 'folder':
-        await showBookFolders(context, _store);
+        await _addingHere(() => showBookFolders(context, _store));
       case 'import':
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => ImportScreen(store: _store, onBooks: _pick),
-        ));
+        await _addingHere(() => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => ImportScreen(store: _store, onBooks: _pick),
+            )));
     }
   }
 
@@ -774,7 +796,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   Future<void> _paste() async {
     final got = await askPaste(context);
     if (got == null || !mounted) return;
-    await _readShared(got.text, html: got.html, title: got.title, source: got.source, asTheyAre: true);
+    await _readShared(got.text,
+        html: got.html, title: got.title, source: got.source, asTheyAre: true, literature: _inLiterature);
   }
 
   // ------------------------------------------------------- a link copied
@@ -823,7 +846,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     if (!mounted) return;
     final text = copied?.text ?? '';
     if (sharedLink(tidyShared(text)) == null) return _paste();
-    await _readShared(text);
+    await _readShared(text, literature: _inLiterature);
   }
 
   /// Pictures of pages: ones on the phone, or photos taken now.
@@ -871,7 +894,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     try {
       final files = await _svc.pickPictures();
       if (files.isEmpty) return;
-      await _importAll(files, openAfter: true);
+      await _importAll(files, openAfter: true, literature: _inLiterature);
     } on PlatformException catch (e) {
       _snack(e.message ?? e.code);
     }
@@ -892,7 +915,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       await _svc.dropPhotos();
       return;
     }
-    await _importAll([first], openAfter: true, taken: true);
+    await _importAll([first], openAfter: true, taken: true, literature: _inLiterature);
   }
 
   /// One more photo for the book being made (the pages sheet's Take
@@ -1019,15 +1042,16 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     try {
       final files = await _svc.pickDocuments();
       if (files.isEmpty) return;
-      await _importAll(files, openAfter: files.length == 1);
+      await _importAll(files, openAfter: files.length == 1, literature: _inLiterature);
     } on PlatformException catch (e) {
       _snack(e.message ?? e.code);
     }
   }
 
-  /// [picked] into the library. [taken]: photos taken in the app (see
-  /// [_takePhotos]).
-  Future<void> _importAll(List<PickedFile> picked, {required bool openAfter, bool taken = false}) async {
+  /// [picked] into the library, what is new to Ideas or with [literature] to
+  /// that side. [taken]: photos taken in the app (see [_takePhotos]).
+  Future<void> _importAll(List<PickedFile> picked,
+      {required bool openAfter, bool taken = false, bool literature = false}) async {
     // The books here before, to tell a new one from a file opened again.
     final before = {for (final e in (await _store.index(all: true)).entries) e.id};
     final imported = <LibraryEntry>[];
@@ -1113,6 +1137,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         failures.add('${f.name}: $e');
       }
     }
+    if (literature) {
+      await _store.setLiterature({for (final e in imported) if (!before.contains(e.id)) e.id}, true);
+    }
     final idx = await _store.index();
     if (!mounted) return;
     setState(() {
@@ -1121,10 +1148,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       _index = idx;
     });
     // Show the shelf the new books went to.
-    if (imported.isNotEmpty) {
-      final page = _pageOf(imported.last.id, idx);
-      if (page >= 0) _goToPage(page);
-    }
+    if (imported.isNotEmpty) _goToBook(imported.last.id, idx);
     // A new book that looks like one already here (another file or format
     // of it) is offered, never merged: see duplicates.dart.
     final copies = _copiesAmong([for (final e in imported) if (!before.contains(e.id)) e], idx.entries);
@@ -1225,6 +1249,69 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     return p.page?.round() ?? _page;
   }
 
+  /// The other side of the library, on the page it was left on; or on the
+  /// one it opens on, the first time.
+  void _showSide(bool literature) {
+    final idx = _index;
+    if (idx == null || _inLiterature == literature) return;
+    final was = _pagesOf(idx), shown = _shownPage;
+    if (shown < was.length && was[shown].stage != null) _left[!literature] = shown;
+    setState(() {
+      _prefs.inLiterature = literature;
+      _beenThere |= literature;
+      _openGroup = null;
+      _topic = null;
+      _onlyBooks = _onlyAnthology = false;
+    });
+    _prefs.save();
+    final page = _left[literature] ?? firstPage(_pagesOf(idx), idx);
+    _page = page;
+    // Swapped where they stand, not slid to: it is another library.
+    if (_pager?.positions.length == 1) _pager!.jumpToPage(page);
+  }
+
+  /// To the page [id] is on, on whichever side it is.
+  void _goToBook(String id, LibraryIndex idx) {
+    var page = _pageOf(id, idx);
+    if (page < 0 && _prefs.byProgress && idx.entries.any((e) => e.id == id)) {
+      _showSide(!_inLiterature);
+      page = _pageOf(id, idx);
+    }
+    if (page >= 0) _goToPage(page);
+  }
+
+  /// [books] to the other side of the library.
+  Future<void> _move(List<LibraryEntry> books, {required bool toLiterature}) async {
+    if (!await _attached() || !mounted) return;
+    if (await moveToSide(context, _store, books, toLiterature) && mounted) _clearSelection();
+  }
+
+  /// What may be literature of all that is on Ideas, in the order it is in.
+  Map<LiteraryKind, List<LibraryEntry>> _perhapsLiterature(LibraryIndex idx) => perhapsLiterature([
+        for (final p in shelfPages(idx, byProgress: true))
+          if (p.stage != null) ...p.booksIn(idx),
+      ], _kindOf);
+
+  Future<void> _pickLiterature() async {
+    final idx = _index;
+    if (idx == null) return;
+    final picked = await pickLiterature(context, _perhapsLiterature(idx));
+    if (picked == null || !mounted) return;
+    await _move(picked, toLiterature: true);
+    await _refresh();
+    // To where they are now.
+    if (_index case final now? when mounted) _goToPage(firstPage(_pagesOf(now), now));
+  }
+
+  /// What [add] brings in, on the side it was asked for from.
+  Future<void> _addingHere(Future<void> Function() add) async {
+    if (!_inLiterature) return add();
+    final before = {for (final e in (await _store.index(all: true)).entries) e.id};
+    await add();
+    final came = {for (final e in (await _store.index(all: true)).entries) if (!before.contains(e.id)) e.id};
+    if (came.isNotEmpty) await _store.setLiterature(came, true);
+  }
+
   /// The next shelf slides across; a far one is gone to at once and fades
   /// in, rather than paging past every shelf between (building each one's
   /// books and covers on the way).
@@ -1253,8 +1340,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   }
 
   /// A book's page: details, voice, chapters, Play. Its cover flies from
-  /// the shelf unless [fromShelf] is false.
-  Future<void> _showBook(LibraryEntry entry, {bool fromShelf = true}) async {
+  /// the shelf unless [fromShelf] is false. [play]: see [BookScreen.play].
+  Future<void> _showBook(LibraryEntry entry, {bool fromShelf = true, bool play = false}) async {
     FocusManager.instance.primaryFocus?.unfocus();
     if (!await SecretShelf.mayShow(context, _store, entry.id) || !mounted) return;
     if (!await _attached() || !mounted) return;
@@ -1276,7 +1363,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         builder: (_) => BookTint(
           bookId: entry.id,
           cover: entry.shownCover,
-          child: BookScreen(store: _store, entry: entry),
+          child: BookScreen(store: _store, entry: entry, play: play),
         ),
       ),
     );
@@ -1491,8 +1578,14 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                 SheetAction(
                   icon: Icons.splitscreen_rounded,
                   label: 'Change its group…',
-                  detail: 'In ${_kindOf(e).label}',
+                  detail: 'In ${groupNameOf(e, _kindOf(e))}',
                   onTap: () => Navigator.pop(ctx, 'group'),
+                ),
+              if (_prefs.byProgress)
+                SheetAction(
+                  icon: sideIcon(!e.literature),
+                  label: 'Move to ${sideName(!e.literature)}',
+                  onTap: () => Navigator.pop(ctx, 'side'),
                 ),
               if (_movable)
                 SheetAction(
@@ -1556,6 +1649,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         await _anthology([e], on: !e.anthology);
       case 'group':
         await changeGroup(context, _store, e, now: _kindOf(e));
+      case 'side':
+        await _move([e], toLiterature: !e.literature);
       case 'move':
         await moveBook(context, _store, e);
       case 'organise':
@@ -1650,7 +1745,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     final q = _query.trim().toLowerCase();
     final searching = _searching && q.isNotEmpty;
     final entries = idx?.entries ?? const <LibraryEntry>[];
-    final byProgress = _laidByProgress = _prefs.byProgress;
+    final byProgress = _prefs.byProgress;
+    if (idx != null && _inLiterature) _beenThere = true;
+    _laid = (byProgress, _inLiterature);
     final pages = idx == null ? const <ShelfPage>[] : _pagesOf(idx);
     // The book reading on in the background comes first, finished or not
     // (a web novel near its newest chapter counts as finished): it is the
@@ -1691,7 +1788,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
 
     // A new sort, view or filter fades the books round, rather than
     // swapping them under the finger.
-    final arrangement = (_prefs.sort, _prefs.gridView, filter, topic, onlyBooks, onlyAnthology, byProgress, _openGroup);
+    final arrangement =
+        (_prefs.sort, _prefs.gridView, filter, topic, onlyBooks, onlyAnthology, byProgress, _inLiterature, _openGroup);
     // One whose last book has gone is no longer open.
     final groupOpen = idx != null &&
         !searching &&
@@ -1803,6 +1901,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                   // Where new articles are, and after all of them, what is
                   // next on the reading lists.
                   final fromLists = filter.isEmpty &&
+                          !c.literature &&
                           (c.stage == ReadState.unread || (c.stage == null && c.shelf != null && isArticlesShelf(c.shelf!)))
                       ? FromYourLists(store: _store, has: {for (final e in idx.entries) e.id})
                       : null;
@@ -2235,14 +2334,21 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         ),
         const SizedBox(width: Gap.m),
         Expanded(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: GestureDetector(
-              onLongPress: _secretDoor,
-              child: Text('Library', style: Skin.heading(context, size: 28)),
-            ),
-          ),
+          child: switch (_index) {
+            // Its two sides, once there is something to be on them.
+            LibraryIndex(:final entries) when _prefs.byProgress && entries.isNotEmpty =>
+              LibrarySides(literature: _inLiterature, onPick: _showSide, onHold: _secretDoor),
+            // Not known yet which it is to be.
+            null when _prefs.byProgress => const SizedBox.shrink(),
+            _ => FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: GestureDetector(
+                  onLongPress: _secretDoor,
+                  child: Text('Library', style: Skin.heading(context, size: 28)),
+                ),
+              ),
+          },
         ),
         // No gaps between the round buttons: each sits in a 48 dp target
         // around its 42 dp circle, which already leaves 6 dp between them.
@@ -2355,55 +2461,72 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     ),
   );
 
-  Widget _selectionBar(BuildContext context) => Row(
-    children: [
-      RoundButton(icon: Icons.close_rounded, tooltip: 'Cancel', onTap: _clearSelection),
-      const SizedBox(width: Gap.m),
-      Expanded(
-        child: Text(
-          // With the star, a narrow screen has room for the number alone.
-          _starrable.isNotEmpty && MediaQuery.sizeOf(context).width < 420
-              ? '${_selected.length}'
-              : '${_selected.length} selected',
-          style: Skin.title(context, size: 22),
+  Widget _selectionBar(BuildContext context) {
+    final chosen = [
+      for (final e in _index?.entries ?? const <LibraryEntry>[])
+        if (_prefs.byProgress && _selected.contains(e.id)) e,
+    ];
+    final literature = chosen.any((e) => !e.literature);
+    // With the star or a side to go to, a narrow screen has room for the
+    // number alone, and none to spare between the buttons (each has some of
+    // its own round it).
+    final narrow = (chosen.isNotEmpty || _starrable.isNotEmpty) && MediaQuery.sizeOf(context).width < 480;
+    final gap = SizedBox(width: narrow ? 0 : Gap.s);
+    return Row(
+      children: [
+        RoundButton(icon: Icons.close_rounded, tooltip: 'Cancel', onTap: _clearSelection),
+        const SizedBox(width: Gap.m),
+        Expanded(
+          child: Text(
+            narrow ? '${_selected.length}' : '${_selected.length} selected',
+            style: Skin.title(context, size: 22),
+          ),
         ),
-      ),
-      if (_starrable case final books when books.isNotEmpty) ...[
-        if (books.any((e) => !e.anthology))
+        if (_starrable case final books when books.isNotEmpty) ...[
+          if (books.any((e) => !e.anthology))
+            RoundButton(
+              icon: Icons.star_outline_rounded,
+              tooltip: 'Add to anthology',
+              onTap: () => unawaited(_anthology(books, on: true)),
+            )
+          else
+            RoundButton(
+              icon: Icons.star_rounded,
+              tooltip: 'Remove from anthology',
+              onTap: () => unawaited(_anthology(books, on: false)),
+            ),
+          gap,
+        ],
+        if (chosen.isNotEmpty) ...[
           RoundButton(
-            icon: Icons.star_outline_rounded,
-            tooltip: 'Add to anthology',
-            onTap: () => unawaited(_anthology(books, on: true)),
-          )
-        else
-          RoundButton(
-            icon: Icons.star_rounded,
-            tooltip: 'Remove from anthology',
-            onTap: () => unawaited(_anthology(books, on: false)),
+            icon: sideIcon(literature),
+            tooltip: 'Move to ${sideName(literature)}',
+            onTap: () => unawaited(_move(chosen, toLiterature: literature)),
           ),
-        const SizedBox(width: Gap.s),
+          gap,
+        ],
+        RoundButton(icon: Icons.sell_outlined, tooltip: 'Tag', onTap: _tagSelected),
+        gap,
+        if (_movable)
+          RoundButton(icon: Icons.drive_file_move_outline, tooltip: 'Move to…', onTap: _moveSelected)
+        else if (_markable case final books when books.isNotEmpty)
+          if (books.any((e) => !e.finished))
+            RoundButton(
+              icon: Icons.check_rounded,
+              tooltip: 'Mark as finished',
+              onTap: () => unawaited(_mark(books, to: true)),
+            )
+          else
+            RoundButton(
+              icon: Icons.undo_rounded,
+              tooltip: 'Back to To read',
+              onTap: () => unawaited(_mark(books, to: false)),
+            ),
+        gap,
+        RoundButton(icon: Icons.delete_outline_rounded, tooltip: 'Remove', onTap: _removeSelected),
       ],
-      RoundButton(icon: Icons.sell_outlined, tooltip: 'Tag', onTap: _tagSelected),
-      const SizedBox(width: Gap.s),
-      if (_movable)
-        RoundButton(icon: Icons.drive_file_move_outline, tooltip: 'Move to…', onTap: _moveSelected)
-      else if (_markable case final books when books.isNotEmpty)
-        if (books.any((e) => !e.finished))
-          RoundButton(
-            icon: Icons.check_rounded,
-            tooltip: 'Mark as finished',
-            onTap: () => unawaited(_mark(books, to: true)),
-          )
-        else
-          RoundButton(
-            icon: Icons.undo_rounded,
-            tooltip: 'Back to To read',
-            onTap: () => unawaited(_mark(books, to: false)),
-          ),
-      const SizedBox(width: Gap.s),
-      RoundButton(icon: Icons.delete_outline_rounded, tooltip: 'Remove', onTap: _removeSelected),
-    ],
-  );
+    );
+  }
 
   Widget _emptyLibrary(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -2457,16 +2580,22 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   );
 
   Widget _emptyPage(BuildContext context, ShelfPage page, {bool filtered = false, Widget? after, double bottomPad = 0}) {
+    final idx = _index;
+    // Nothing on that side at all: begun with what is here already.
+    final first = page.literature && !filtered && idx != null && !idx.entries.any((e) => e.literature);
+    final offers = first && _perhapsLiterature(idx).isNotEmpty;
     final words = [
       Text(
           filtered
               ? 'Nothing on ${page.name} to show'
-              : switch (page.stage) {
-                  ReadState.unread => 'Nothing to read',
-                  ReadState.reading => 'Nothing started',
-                  ReadState.finished => 'Nothing finished yet',
-                  null => 'Nothing in ${page.name} yet',
-                },
+              : first
+                  ? 'Nothing in Literature yet'
+                  : switch (page.stage) {
+                      ReadState.unread => 'Nothing to read',
+                      ReadState.reading => 'Nothing started',
+                      ReadState.finished => 'Nothing finished yet',
+                      null => 'Nothing in ${page.name} yet',
+                    },
           textAlign: TextAlign.center, style: Skin.title(context, size: 20)),
       const SizedBox(height: Gap.s),
       if (filtered)
@@ -2478,9 +2607,24 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
             child: const Text('Show all'),
           ),
         )
-      else
+      else if (first) ...[
+        Text(
+          'A place for novels, poems, stories and recorded readings. '
+          '${offers ? 'Pick them from what you have, or tap + to add one.' : 'Hold something in Ideas to move it here, or tap + to add one.'}',
+          textAlign: TextAlign.center,
+          style: Skin.label(context, size: 14, color: Skin.inkFaintOn(context)),
+        ),
+        if (offers)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.l),
+            child: Center(
+              child: FilledButton(onPressed: () => unawaited(_pickLiterature()), child: const Text('Pick from Ideas')),
+            ),
+          ),
+      ] else
         Text(
           switch (page.stage) {
+            ReadState.unread when page.literature => 'Tap + to add a novel, a poem or a story.',
             ReadState.unread => 'Share an article to Anagnost, or tap + to add one.',
             ReadState.reading => 'What you begin moves here, until you finish it.',
             ReadState.finished => 'What you read to the end, or mark as finished, moves here.',

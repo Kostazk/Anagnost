@@ -232,6 +232,12 @@ laid out by where you are (To read, Started, Finished), and the first two by wha
 by an abstract, references and the way they cite, videos as such. Moving one paper to its group teaches the
 app about its site.
 
+It has two sides ([`library_sides.dart`](../app/lib/library_sides.dart)), Ideas and Literature, because a poem
+does not sit well among essays. Each has pages of its own. Which side a thing is on is only ever its reader's
+word: a tag cannot tell a poem from an essay on one, so what looks like literature is offered once, to be
+ticked, and nothing is moved by itself. Literature is not summarised, and a reading that was recorded is heard
+as it was recorded before any of the app's voices reads it.
+
 What you finish is history. What you want to have by you goes in the **anthology**, by hand, because that
 is a judgement.
 

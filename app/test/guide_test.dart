@@ -74,7 +74,8 @@ void main() {
     phone(tester);
     await tester.pumpWidget(const SpikeApp());
     // The shelf, and what is attached behind it.
-    for (var i = 0; i < 400 && (find.text('Library').evaluate().isEmpty || !libraryAttached); i++) {
+    bool named() => [find.text('Library'), find.text('Ideas')].any((f) => f.evaluate().isNotEmpty);
+    for (var i = 0; i < 400 && (!named() || !libraryAttached); i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
     }
@@ -137,7 +138,7 @@ void main() {
       await LibraryStore(_tmp).importFile(PickedFile(path: f.path, name: 'story.txt'));
     });
     await launch(tester);
-    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('Ideas'), findsOneWidget);
     expect(find.byType(GuideScreen), findsNothing);
     await finish(tester);
   });

@@ -699,6 +699,12 @@ class LibraryStore {
         for (final e in entries) ids.contains(e.id) && e.anthology != on ? e.copyWith(anthology: on) : e,
       ]);
 
+  /// Books [ids] to the library's Literature side, or with [on] false to
+  /// Ideas.
+  Future<void> setLiterature(Set<String> ids, bool on) => _change((entries) => [
+        for (final e in entries) ids.contains(e.id) && e.literature != on ? e.copyWith(literature: on) : e,
+      ]);
+
   /// Video [id] begun, its reader having gone to watch it; or with [begun]
   /// false, not.
   Future<void> setWatched(Set<String> ids, {bool begun = true}) => _change((entries) => [
@@ -879,6 +885,7 @@ class LibraryStore {
         chapterCount: novel.chapters.length,
         tags: previous?.tags ?? const [],
         anthology: previous?.anthology ?? false,
+        literature: previous?.literature ?? false,
         series: previous?.series,
         seriesIndex: previous?.seriesIndex,
         // The name the reader gave it stays; the source's is its own.
@@ -4641,6 +4648,7 @@ class LibraryEntry {
     this.site,
     this.siteIcon,
     this.anthology = false,
+    this.literature = false,
     this.paper,
     this.kind,
     this.video,
@@ -4732,6 +4740,10 @@ class LibraryEntry {
   /// Put in the anthology: worth more to its reader than only having been
   /// read. A star on its tile, and first among the topics of what is finished.
   final bool anthology;
+
+  /// On the library's Literature side, where its reader put it; all else is
+  /// on Ideas (ShelfPage in organise.dart).
+  final bool literature;
 
   /// Whether it is an academic text (academic.dart); null while it has not
   /// been looked at for that.
@@ -4826,6 +4838,7 @@ class LibraryEntry {
         site: site ?? previous.site,
         siteIcon: siteIcon ?? previous.siteIcon,
         anthology: previous.anthology,
+        literature: previous.literature,
         // Not a paper before: its text may be another now, and is asked.
         paper: paper ?? (previous.paper == true ? true : null),
         kind: previous.kind,
@@ -4898,6 +4911,7 @@ class LibraryEntry {
     bool clearOcr = false,
     String? title,
     bool? anthology,
+    bool? literature,
     String? ownTitle,
     bool clearOwnTitle = false,
     String? drawnFrom,
@@ -4946,6 +4960,7 @@ class LibraryEntry {
         site: site ?? this.site,
         siteIcon: siteIcon ?? this.siteIcon,
         anthology: anthology ?? this.anthology,
+        literature: literature ?? this.literature,
         paper: paper ?? this.paper,
         kind: clearKind ? null : (kind ?? this.kind),
         video: clearVideo ? null : (video ?? this.video),
@@ -4982,6 +4997,7 @@ class LibraryEntry {
         if (site != null) 'site': site,
         if (siteIcon != null) 'siteIcon': siteIcon,
         if (anthology) 'anthology': true,
+        if (literature) 'literature': true,
         if (paper != null) 'paper': paper,
         if (kind != null) 'kind': kind!.name,
         if (video != null) 'video': video!.toJson(),
@@ -5035,6 +5051,7 @@ class LibraryEntry {
         site: json['site'] is String ? shortSiteName(json['site'] as String) : null,
         siteIcon: json['siteIcon'] as String?,
         anthology: json['anthology'] == true,
+        literature: json['literature'] == true,
         paper: json['paper'] is bool ? json['paper'] as bool : null,
         kind: SaveKind.named(json['kind']),
         video: SavedVideo.fromJson(json['video']),

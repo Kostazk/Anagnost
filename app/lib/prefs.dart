@@ -211,6 +211,7 @@ class ListeningPrefs implements PageType {
     this.novelUpdates = false,
     this.gridView = true,
     this.byProgress = true,
+    this.inLiterature = false,
     this.journalNotebook = false,
     this.journalQuestions,
     this.journalAsk = false,
@@ -754,6 +755,10 @@ class ListeningPrefs implements PageType {
   /// beneath, instead of the reader's own shelves.
   bool byProgress;
 
+  /// Which side of the library was on show last, and it opens on: Literature,
+  /// or Ideas.
+  bool inLiterature;
+
   /// The journal as a notebook, a page a book, or as a list (its first
   /// look; the notebook only once the reader picks it).
   bool journalNotebook;
@@ -1050,6 +1055,7 @@ class ListeningPrefs implements PageType {
         if (novelUpdates) 'novelUpdates': true,
         'gridView': gridView,
         if (!byProgress) 'byProgress': false,
+        if (inLiterature) 'inLiterature': true,
         'journalNotebook': journalNotebook,
         if (journalQuestions != null) 'journalQuestions': journalQuestions,
         'journalAsk': journalAsk,
@@ -1216,6 +1222,7 @@ class ListeningPrefs implements PageType {
             ThemeMode.system,
         gridView: json['gridView'] as bool? ?? true,
         byProgress: json['byProgress'] != false,
+        inLiterature: json['inLiterature'] == true,
         journalNotebook: json['journalNotebook'] as bool? ?? false,
         journalQuestions: json['journalQuestions'] is List ? List<Object?>.from(json['journalQuestions'] as List) : null,
         journalAsk: json['journalAsk'] as bool? ?? false,

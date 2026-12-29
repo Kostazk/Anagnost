@@ -102,6 +102,45 @@ void main() {
       expect(groupsByKind([books.first, books.last], kindOf), isEmpty);
       expect(groupsByKind(const [], kindOf), isEmpty);
     });
+
+    test('Literature has its own: recordings, poems and stories of any length, books', () {
+      final books = [
+        _entry(id: 'novel', site: null, source: SourceKind.epub).copyWith(literature: true),
+        _entry(id: 'poem', words: 100).copyWith(literature: true),
+        _entry(id: 'reading', site: 'YouTube').copyWith(literature: true),
+        _entry(id: 'long story', words: 9000).copyWith(literature: true),
+      ];
+      final groups = groupsByKind(books, kindOf, literature: true);
+      expect([for (final g in groups) g.name], ['Recordings', 'Poems and stories', 'Books']);
+      expect([for (final e in groups[1].books) e.id], ['poem', 'long story']);
+      expect(groupsByKind([books[1], books[3]], kindOf, literature: true), isEmpty);
+      expect(groupNameOf(books[1], SaveKind.short), 'Poems and stories');
+      expect(groupNameOf(_entry(), SaveKind.short), 'Short');
+      for (final k in LiteraryKind.values) {
+        expect(LiteraryKind.of(k.kept), k, reason: 'moved there, it is there');
+      }
+    });
+
+    test('what may be literature: recordings, books, and what is called a poem or a story', () {
+      LibraryEntry called(String title, {List<String> tags = const []}) => _entry(id: title).copyWith(tags: tags);
+      final perhaps = perhapsLiterature([
+        called('Against the tidy desk'),
+        called('Three poems for winter'),
+        called('The river', tags: ['Short stories']),
+        called('Ένα διήγημα για τη θάλασσα'),
+        called('Novelty and its critics'),
+        called('A year in books', tags: ['Non-fiction']),
+        called('A sonnet').copyWith(literature: true),
+        _entry(id: 'talk', site: 'YouTube'),
+        _entry(id: 'book', site: null, source: SourceKind.epub),
+      ], kindOf);
+      expect({for (final MapEntry(:key, :value) in perhaps.entries) key: [for (final e in value) e.id]}, {
+        LiteraryKind.recording: ['talk'],
+        LiteraryKind.piece: ['Three poems for winter', 'The river', 'Ένα διήγημα για τη θάλασσα'],
+        LiteraryKind.book: ['book'],
+      });
+      expect(perhapsLiterature([called('An essay')], kindOf), isEmpty);
+    });
   });
 
   group('a paper is known', () {

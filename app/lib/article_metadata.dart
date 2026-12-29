@@ -259,6 +259,10 @@ const articleSummaryWords = articleChapterWords;
 /// its reader has said (see [summarySteps]).
 int get summariesFrom => ListeningPrefs.loaded?.summariesFrom ?? articleSummaryWords;
 
+/// Whether [e] is one to have a summary by itself: long enough, and not
+/// literature, which is not read for what it comes to.
+bool summarisedByItself(LibraryEntry e) => !e.literature && e.wordCount >= summariesFrom;
+
 /// A limited list chosen before inference. Match whole terms to avoid
 /// incidental substrings; title matches and specific phrases carry weight.
 List<String> articleTagCandidates(
@@ -742,9 +746,9 @@ class ArticleMetadataJobs extends ChangeNotifier {
   void _weigh(LibraryStore store, Iterable<LibraryEntry> entries) {
     for (final e in entries) {
       if (!_waiting.containsKey(e.id)) continue;
-      _words[e.id] = e.wordCount;
+      _words[e.id] = e.literature ? 0 : e.wordCount;
       if (_work.containsKey(e.id)) continue;
-      final whole = _byHand.contains(e.id) || e.wordCount >= summariesFrom;
+      final whole = _byHand.contains(e.id) || summarisedByItself(e);
       _work[e.id] =
           articleWork(e.wordCount, summary: _writes && !forCharger(e.id) && (whole || store.wantsTitle(e)));
     }
@@ -844,7 +848,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// and not its tags alone.
   bool writesFor(LibraryEntry e) =>
       _writes &&
-      (_byHand.contains(e.id) || e.wordCount >= summariesFrom || (e.id == activeId && _long));
+      (_byHand.contains(e.id) || summarisedByItself(e) || (e.id == activeId && _long));
 
   bool get _writes => _stand != null || LocalArticleModel.summaries.ready;
 
@@ -918,7 +922,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
     final entry = (await store.index(all: true)).entries.where((e) => e.id == id).firstOrNull;
     if (entry == null) return;
     if (_pumping && activeId != id && !((await read(store, id))?.tagged ?? false)) _untagged.add(id);
-    if (byItself && entry.wordCount >= summariesFrom) await _tally(store, (words: entry.wordCount, cancelled: true));
+    if (byItself && summarisedByItself(entry)) await _tally(store, (words: entry.wordCount, cancelled: true));
     notifyListeners();
   }
 
@@ -1208,7 +1212,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
         _tagsHad.add(id);
         final entry = entries[id];
         if (entry == null) continue;
-        final more = entry.wordCount >= summariesFrom || store.wantsTitle(entry);
+        final more = summarisedByItself(entry) || store.wantsTitle(entry);
         _gone = null;
         any = true;
         try {
@@ -1373,7 +1377,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       final choices = articleTagChoices(title, text, index.entries.expand((e) => e.tags));
       final summarises = await _has(LocalArticleModel.summaries);
       final pasted = store.wantsTitle(entry);
-      final long = byHand || entry.wordCount >= summariesFrom;
+      final long = byHand || summarisedByItself(entry);
       _long = long && !tagsOnly;
       final of = '${long ? 'long' : 'short'} ${sha256.convert(utf8.encode(text))}';
       final before = tagsOnly ? null : await _progress(store, entry.id, of);
@@ -1641,8 +1645,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       }
       await save(store, entry.id, ArticleDraft('', '', draft.tags, tagged: draft.tagged));
       if (draft.titled && entry.isRenamed && takesTitle(entry, draft)) await store.renameBook(entry.id, entry.ownTitle);
-      // A short one had its summary because its reader asked.
-      if (draft.summary.isNotEmpty && entry.wordCount < summariesFrom) _byHand.add(entry.id);
+      // A short one, or literature, had its summary because its reader asked.
+      if (draft.summary.isNotEmpty && !summarisedByItself(entry)) _byHand.add(entry.id);
       _waiting.putIfAbsent(entry.id, () => 0);
       again = true;
     }

@@ -64,7 +64,10 @@ void main() {
 
   /// The page of a video, as wide as [width], its words with their [times] or
   /// without; [translated], shown in Greek.
-  Future<void> open(WidgetTester tester, {double width = 800, bool times = true, bool translated = false}) async {
+  /// With [literature], it is on that side of the library; [play], opened to
+  /// be heard.
+  Future<void> open(WidgetTester tester,
+      {double width = 800, bool times = true, bool translated = false, bool literature = false, bool play = false}) async {
     tester.view.physicalSize = Size(width, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -87,6 +90,10 @@ void main() {
         ),
       );
       await store.attached;
+      if (literature) {
+        await store.setLiterature({entry.id}, true);
+        entry = (await store.list()).single;
+      }
       if (!translated) return;
       await store.keepTranslation(
         entry.id,
@@ -100,8 +107,11 @@ void main() {
       await readTranslated(store, entry.id, true);
       entry = (await store.list()).single;
     });
-    await tester.pumpWidget(MaterialApp(home: BookScreen(store: store, entry: entry)));
-    for (var i = 0; i < 100 && find.byIcon(Icons.headphones_rounded).evaluate().isEmpty; i++) {
+    await tester.pumpWidget(MaterialApp(home: BookScreen(store: store, entry: entry, play: play)));
+    bool there() => literature
+        ? tester.widgetList<FilledButton>(find.byType(FilledButton)).any((b) => b.onPressed != null)
+        : find.byIcon(Icons.headphones_rounded).evaluate().isNotEmpty;
+    for (var i = 0; i < 100 && !there(); i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -129,6 +139,47 @@ void main() {
     expect(find.byType(YoutubeVoicePage), findsNothing);
     expect(find.byType(ReaderScreen), findsNothing, reason: 'the text it was read over is closed with it');
     expect(find.text(_listen), findsOneWidget);
+    await close(tester);
+  });
+
+  Future<void> voice(WidgetTester tester) async {
+    for (var i = 0; i < 100 && find.byType(YoutubeVoicePage).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  testWidgets('in Literature its own voice is the big button, and Anagnost’s is under it', (tester) async {
+    await open(tester, literature: true);
+    expect(find.text(_listen), findsNothing);
+    expect(find.text('Listen in Anagnost’s voice'), findsOneWidget);
+    expect(find.textContaining('Watch on YouTube'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Listen'));
+    await voice(tester);
+    expect(find.byType(YoutubeVoicePage), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('there, on a narrow screen, the big button is Watch', (tester) async {
+    await open(tester, literature: true, width: 420);
+    expect(find.widgetWithText(FilledButton, 'Watch'), findsOneWidget);
+    expect(find.text(_wider), findsOneWidget);
+    expect(find.text('Listen in Anagnost’s voice'), findsOneWidget);
+    expect(find.textContaining('Watch on YouTube'), findsNothing, reason: 'said once');
+    expect(find.text('Get its words'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('opened to be played, it plays at once; where it cannot, its page says why', (tester) async {
+    await open(tester, literature: true, play: true);
+    await voice(tester);
+    expect(find.byType(YoutubeVoicePage), findsOneWidget);
+    await close(tester);
+    await open(tester, literature: true, play: true, width: 420);
+    expect(find.byType(YoutubeVoicePage), findsNothing);
+    expect(find.text(_wider), findsOneWidget);
     await close(tester);
   });
 

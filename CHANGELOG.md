@@ -7,6 +7,13 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 
 ## Unreleased
 
+- **Ideas and Literature.** The library has two sides, side by side where its name was, each with its own
+  To read, Started and Finished. On a narrow screen the one you are on has an arrow to the other. Literature's
+  groups are Recordings, Poems and stories, and Books. Nothing goes there by itself: "Move to Literature" is in
+  the menu of each thing and over what you hold, and the first time a list of what may belong there is
+  offered, for you to tick. What you add while you are there stays there. Search looks through both. What is in
+  Literature gets its tags, but no summary unless you ask, and for a recorded reading the big button plays
+  the recording: in its own voice here, or where it plays when the screen is too narrow for that.
 - **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title
   and link go to any other app.
 - **A video in its own voice, from its page.** "Listen in the video's voice" is beside "Watch on

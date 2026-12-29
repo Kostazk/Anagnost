@@ -567,6 +567,15 @@ void main() {
       expect(firstPage(pages, idx), 1);
       expect(firstPage(pages, index([waiting, read, hushed])), 0, reason: 'nothing started but on a secret shelf');
       expect(firstPage(pages, index([read])), 1, reason: 'nothing waits either');
+      expect(firstPage(pages, index([hushed])), 0, reason: 'nor is anything finished');
+      // The other side has pages of its own; a secret shelf is of neither.
+      final both = index([waiting, begun, read.copyWith(literature: true), hushed.copyWith(literature: true)]);
+      final literature = shelfPages(both, byProgress: true, literature: true);
+      expect([for (final p in literature) p.name], ['To read', 'Started', 'Finished', 'Hidden']);
+      expect([for (final p in literature) [for (final e in p.booksIn(both)) e.id]], [<String>[], <String>[], ['3'], ['4']]);
+      expect([for (final p in shelfPages(both, byProgress: true)) [for (final e in p.booksIn(both)) e.id]],
+          [['1'], ['2'], <String>[], ['4']]);
+      expect({for (final p in literature) p.id}.intersection({for (final p in pages) p.id}), {'hidden'});
       final shelves = shelfPages(idx, byProgress: false);
       expect([for (final p in shelves) p.name], ['Reading', 'Later', 'Hidden']);
       expect(firstPage(shelves, idx), 1, reason: 'the shelf new books go to');

@@ -241,19 +241,35 @@ Future<bool> changeGroup(BuildContext context, LibraryStore store, LibraryEntry 
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SheetHeader('Its group', subtitle: e.title),
-            for (final k in SaveKind.values)
-              SheetAction(
-                icon: k == from ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                label: k.label,
-                detail: switch (k) {
-                  SaveKind.short => 'Threads, news and posts of under ten minutes',
-                  SaveKind.essay => 'Magazines, zines, newsletters',
-                  SaveKind.paper => 'Journal articles, chapters, theses',
-                  SaveKind.video => 'From YouTube and the like',
-                  SaveKind.book => 'Whole books',
-                },
-                onTap: () => Navigator.pop(ctx, k),
-              ),
+            if (e.literature)
+              for (final k in LiteraryKind.values)
+                SheetAction(
+                  icon: k == LiteraryKind.of(from)
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  label: k.label,
+                  detail: switch (k) {
+                    LiteraryKind.recording => 'Readings and performances, heard as they were',
+                    LiteraryKind.piece => 'What is read in a sitting or two',
+                    LiteraryKind.book => 'Novels and collections',
+                  },
+                  // The one it is in already keeps what was noted of it.
+                  onTap: () => Navigator.pop(ctx, k == LiteraryKind.of(from) ? from : k.kept),
+                )
+            else
+              for (final k in SaveKind.values)
+                SheetAction(
+                  icon: k == from ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  label: k.label,
+                  detail: switch (k) {
+                    SaveKind.short => 'Threads, news and posts of under ten minutes',
+                    SaveKind.essay => 'Magazines, zines, newsletters',
+                    SaveKind.paper => 'Journal articles, chapters, theses',
+                    SaveKind.video => 'From YouTube and the like',
+                    SaveKind.book => 'Whole books',
+                  },
+                  onTap: () => Navigator.pop(ctx, k),
+                ),
             const SizedBox(height: Gap.s),
           ],
         ),
@@ -262,7 +278,7 @@ Future<bool> changeGroup(BuildContext context, LibraryStore store, LibraryEntry 
   );
   if (to == null || to == from || !context.mounted) return false;
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final site = tellsOfSite(e, from, to) ? e.site : null;
+  final site = !e.literature && tellsOfSite(e, from, to) ? e.site : null;
   final said = site == null ? null : prefs.papersBySite[site];
   try {
     await store.setKind(e.id, to);
@@ -277,7 +293,7 @@ Future<bool> changeGroup(BuildContext context, LibraryStore store, LibraryEntry 
   showSnackOn(
     messenger,
     site == null
-        ? 'Moved to ${to.label}.'
+        ? 'Moved to ${groupNameOf(e, to)}.'
         : to == SaveKind.paper
             ? 'Moved to Papers. The rest from $site goes there too.'
             : 'Moved to ${to.label}. The rest from $site is no longer taken for papers.',

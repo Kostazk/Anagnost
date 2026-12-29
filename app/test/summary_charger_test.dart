@@ -135,6 +135,20 @@ void main() {
   Map<String, Object?> queue() =>
       Map<String, Object?>.from(jsonDecode(File('${tmp.path}/article-queue.json').readAsStringSync()) as Map);
 
+  test('literature gets its tags and no summary, unless one is asked for', () async {
+    final jobs = made();
+    charger.value = true;
+    final story = await article('harbour');
+    await store.setLiterature({story.id}, true);
+    await jobs.summariseNew(store, story.copyWith(literature: true));
+    await until(() => jobs.line.isEmpty && jobs.activeId == null);
+    expect(said, ['tags of harbour']);
+    expect((await jobs.read(store, story.id))!.summary, isEmpty);
+    await jobs.summarise(store, story.copyWith(literature: true));
+    await until(() => jobs.line.isEmpty && jobs.activeId == null);
+    expect((await jobs.read(store, story.id))!.summary, 'What it says.');
+  });
+
   test('off the charger an article gets its tags, and on it its summary', () async {
     final jobs = made();
     final rice = await article('rice');

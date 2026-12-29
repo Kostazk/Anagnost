@@ -473,6 +473,7 @@ Future<LibraryEntry> _swapIn(LibraryStore store, LibraryEntry entry, MovePlan pl
       // How the reader organised it goes with it, the name they gave it too.
       tags: entry.tags,
       anthology: entry.anthology,
+      literature: entry.literature,
       series: entry.series,
       seriesIndex: entry.seriesIndex,
     ).namedAs(entry);

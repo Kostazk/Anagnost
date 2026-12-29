@@ -601,7 +601,7 @@ void main() {
       'books': [
         {
           ...book('both'), 'tags': ['fantasy', 'Theirs'], 'series': 'Other Saga', 'seriesIndex': 5, 'print': 'AAAA', //
-          'anthology': true,
+          'anthology': true, 'literature': true,
         },
         {...book('cleared'), 'series': 'Back Again', 'seriesIndex': 1},
         {...book('bare'), 'series': 'Found There', 'seriesIndex': 3, 'tags': ['Lent']},
@@ -616,6 +616,7 @@ void main() {
     expect((byId['both']!['series'], byId['both']!['seriesIndex']), ('Saga', 2));
     expect(byId['both']!['print'], 'AAAA', reason: 'a print of the same text, made there');
     expect(byId['both']!['anthology'], isTrue, reason: 'in the anthology on either phone');
+    expect(byId['both']!['literature'], isTrue, reason: 'and in Literature');
     expect((byId['cleared']!['series'], byId['cleared']!.containsKey('seriesIndex')), ('', false));
     expect((byId['bare']!['series'], byId['bare']!['seriesIndex']), ('Found There', 3));
     expect(byId['bare']!['tags'], ['Lent']);

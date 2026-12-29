@@ -33,6 +33,7 @@ import 'journal_page.dart';
 import 'journal_screen.dart';
 import 'keep_offline.dart';
 import 'library_groups.dart' show groupable;
+import 'library_sides.dart' show moveToSide, sideIcon, sideName;
 import 'library_store.dart';
 import 'novel_move.dart' show chapterNumberOf;
 import 'listening_session.dart' show BackgroundReading;
@@ -71,10 +72,14 @@ import 'rolling_text.dart';
 /// its category and voice, Play to continue where you stopped, and every
 /// chapter, any of which opens the reader right there.
 class BookScreen extends StatefulWidget {
-  const BookScreen({super.key, required this.store, required this.entry});
+  const BookScreen({super.key, required this.store, required this.entry, this.play = false});
 
   final LibraryStore store;
   final LibraryEntry entry;
+
+  /// Opened to hear a recorded reading (see [LibraryEntry.literature]): it
+  /// begins at once where it can here.
+  final bool play;
 
   @override
   State<BookScreen> createState() => _BookScreenState();
@@ -217,6 +222,12 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
         _cursor = cursor;
         _index = idx;
       });
+      if (_plays) {
+        _plays = false;
+        if (_entry.video case final video?) {
+          if (_videoVoice(context, video) case (label: _, :final act?, hears: true)) act();
+        }
+      }
       if (_article) {
         final translated = _store.translationOf(_entry.id)?.shown ?? false;
         if (Uri.tryParse(_address ?? '') case final address?
@@ -318,6 +329,9 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
 
   /// Set while a book is being opened: a second tap does nothing.
   bool _opening = false;
+
+  /// Still to be played, as it was opened for ([BookScreen.play]).
+  late bool _plays = widget.play;
 
   /// With [go], the place moves to what was picked, not only the page.
   Future<void> _read({required bool play, int? chapter, int? unit, bool go = false}) async {
@@ -832,6 +846,8 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                     await moveBook(context, _store, _entry);
                   case 'group':
                     if (await changeGroup(context, _store, _entry)) await _refreshEntry();
+                  case 'side':
+                    if (await moveToSide(context, _store, [_entry], !_entry.literature)) await _refreshEntry();
                   case 'organise':
                     await editTagsAndSeries(context, _store, _entry);
                   case 'anthology':
@@ -944,8 +960,10 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                   ('rename', Icons.edit_outlined, 'Rename…'),
                   ('cover', Icons.image_outlined, 'Change cover'),
                   ('organise', Icons.sell_outlined, 'Tags and series…'),
-                  if ((ListeningPrefs.loaded ?? ListeningPrefs.memory).byProgress && groupable(_entry))
-                    ('group', Icons.splitscreen_rounded, 'Change its group…'),
+                  if ((ListeningPrefs.loaded ?? ListeningPrefs.memory).byProgress) ...[
+                    if (groupable(_entry)) ('group', Icons.splitscreen_rounded, 'Change its group…'),
+                    ('side', sideIcon(!_entry.literature), 'Move to ${sideName(!_entry.literature)}'),
+                  ],
                   ('move', Icons.drive_file_move_outline, 'Move to…'),
                 ])
                   SheetAction(icon: icon, label: label, onTap: () => Navigator.pop(ctx, act)),
@@ -1227,6 +1245,11 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     final words = wordsLeft(e);
     final video = e.video;
     final watched = e.onlyWatched;
+    // A recorded reading in Literature is heard as it was read: here, or
+    // where it plays.
+    final own = _recited ? _videoVoice(context, video!) : null;
+    final hears = _recited && _hears(own);
+    final watches = watched || (_recited && !hears);
     final left = watched
         ? videoLength(video!.seconds)
         : e.wordCount == 0 ? '' : _article ? tileTime(words, speed: speed) : listenLength(words, speed: speed);
@@ -1262,13 +1285,15 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 // A scan's Listen: OCR, which it needs first.
                 onPressed: _layout == null
                     ? null
-                    : watched
-                        ? () => unawaited(watchVideo(context, _store, _entry))
-                        : e.scan
-                            ? () => unawaited(askForOcr(context, _store, _entry))
-                            : () => _read(play: true),
-                icon: Icon(watched ? Icons.smart_display_rounded : Icons.play_arrow_rounded, size: watched ? 22 : 26),
-                label: Text(watched
+                    : hears
+                        ? own?.act
+                        : watches
+                            ? () => unawaited(watchVideo(context, _store, _entry))
+                            : e.scan
+                                ? () => unawaited(askForOcr(context, _store, _entry))
+                                : () => _read(play: true),
+                icon: Icon(watches ? Icons.smart_display_rounded : Icons.play_arrow_rounded, size: watches ? 22 : 26),
+                label: Text(watches
                     ? (e.finished ? 'Watch again' : 'Watch')
                     : started
                         ? 'Continue'
@@ -1297,28 +1322,42 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     );
   }
 
-  /// The words of a YouTube video, heard in its own voice; or what that
-  /// needs first, on the same button.
-  Widget? _videoVoice(BuildContext context, SavedVideo video) {
+  /// Whether this is a recorded reading of literature, whose own voice comes
+  /// before Anagnost's: its words are there to follow it by.
+  bool get _recited => _entry.literature && (_entry.video?.words ?? false);
+
+  /// Whether [own], what became of a video's voice, is that voice. While its
+  /// words are still being opened, that is what a wide screen will have: the
+  /// big button does not change its name as they come.
+  bool _hears(({String label, VoidCallback? act, bool hears})? own) =>
+      _layout == null ? MediaQuery.sizeOf(context).width >= 600 : own?.hears ?? false;
+
+  /// The words of a YouTube video, heard in its own voice; or, where that is
+  /// not to be [hears], what it needs first.
+  ({String label, VoidCallback? act, bool hears})? _videoVoice(BuildContext context, SavedVideo video) {
     final id = youtubeVideoOf(video.url);
     if (!video.words || id == null || _layout == null || defaultTargetPlatform != TargetPlatform.android) return null;
     if (directionOfLanguage(_language) != TextDirection.ltr) return null;
     final said = _said;
     if (said == null && video.wordsAt == null) return null;
-    final (String label, VoidCallback? act) = said == null
-        ? ('Get its words again for the video’s voice', _replacing ? null : () => unawaited(_getAgain(video.url)))
-        : _store.translationOf(_entry.id)?.shown ?? false
-            ? ('Show the original for the video’s voice', () => unawaited(readTranslated(_store, _entry.id, false)))
-            : MediaQuery.sizeOf(context).width < 600
-                ? ('The video’s voice needs a wider screen', null)
-                : ('Listen in the video’s voice', () => unawaited(_listenToVideo(id, said)));
-    return TextButton.icon(
-      onPressed: act,
-      // Said to be read, not greyed out.
-      style: TextButton.styleFrom(disabledForegroundColor: Skin.inkSoftOn(context), disabledIconColor: Skin.inkSoftOn(context)),
-      icon: const Icon(Icons.headphones_rounded, size: 18),
-      label: Text(label),
-    );
+    if (said == null) {
+      return (
+        label: 'Get its words again for the video’s voice',
+        act: _replacing ? null : () => unawaited(_getAgain(video.url)),
+        hears: false,
+      );
+    }
+    if (_store.translationOf(_entry.id)?.shown ?? false) {
+      return (
+        label: 'Show the original for the video’s voice',
+        act: () => unawaited(readTranslated(_store, _entry.id, false)),
+        hears: false,
+      );
+    }
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return (label: 'The video’s voice needs a wider screen', act: null, hears: false);
+    }
+    return (label: 'Listen in the video’s voice', act: () => unawaited(_listenToVideo(id, said)), hears: true);
   }
 
   /// What else can be done with a video: heard in its own voice, or watched
@@ -1328,15 +1367,32 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
   Widget _videoActions(BuildContext context, SavedVideo video) {
     final e = _entry;
     final long = videoLength(video.seconds);
+    final own = _videoVoice(context, video);
+    // The big button has it already.
+    final big = _recited ? (_hears(own) ? 'voice' : 'watch') : null;
     final some = [
-      if (_videoVoice(context, video) case final voice?) voice,
-      if (video.words)
+      if (own != null && big != 'voice')
+        TextButton.icon(
+          onPressed: own.act,
+          // Said to be read, not greyed out.
+          style: TextButton.styleFrom(
+              disabledForegroundColor: Skin.inkSoftOn(context), disabledIconColor: Skin.inkSoftOn(context)),
+          icon: const Icon(Icons.headphones_rounded, size: 18),
+          label: Text(own.label),
+        ),
+      if (big != null)
+        TextButton.icon(
+          onPressed: _layout == null ? null : () => _read(play: true),
+          icon: const Icon(Icons.record_voice_over_outlined, size: 18),
+          label: const Text('Listen in Anagnost’s voice'),
+        ),
+      if (video.words && big != 'watch')
         TextButton.icon(
           onPressed: () => unawaited(watchVideo(context, _store, e)),
           icon: const Icon(Icons.smart_display_outlined, size: 18),
           label: Text(['Watch on ${e.site ?? video.url.host}', if (long.isNotEmpty) long].join(' · ')),
         )
-      else if (video.wordsAt != null)
+      else if (!video.words && video.wordsAt != null)
         TextButton.icon(
           onPressed: _replacing ? null : () => unawaited(_getAgain(video.url)),
           icon: const Icon(Icons.subject_rounded, size: 18),
