@@ -33,3 +33,4 @@ export 'src/plain_text.dart';
 export 'src/reading_layout.dart';
 export 'src/segment.dart';
 export 'src/speech.dart';
+export 'src/subjects.dart';

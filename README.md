@@ -105,7 +105,9 @@ when you ask. To be translated, an article is sent to DeepL.
   <img src="docs/images/finished.jpg" width="230" alt="What has been finished, with a star on what is in the anthology">
 </p>
 
-- **To read, Started, Finished**, with short things, essays, papers and videos told apart.
+- **Two sides, Ideas and Literature**, so that a poem does not get lost among the essays. A novel goes to its side
+  by what its own file says it is, and a poem keeps its lines.
+- **To read, Started, Finished** on each, with short things, essays, papers and videos told apart.
 - **An anthology** of what you want to have by you, and your tags as topics.
 - **Quotes** and notes, as a file for each article in a folder you choose, for Obsidian, Logseq or
   anything that reads text. The whole text of an article can be copied from its menu.

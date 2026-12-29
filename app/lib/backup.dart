@@ -933,7 +933,8 @@ Map<String, Object?>? _organised(Map<String, Object?> mine, Map<String, Object?>
   ]);
   if (tags.length != mineTags.length) out['tags'] = tags;
   if (theirs['anthology'] == true) out['anthology'] = true;
-  if (theirs['literature'] == true) out['literature'] = true;
+  // The side it was put on here stays.
+  if (mine['literature'] is! bool && theirs['literature'] is bool) out['literature'] = theirs['literature'];
   if (!mine.containsKey('series') && theirs['series'] is String) {
     out['series'] = theirs['series'];
     if (theirs['seriesIndex'] is num) out['seriesIndex'] = theirs['seriesIndex'];

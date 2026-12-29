@@ -706,6 +706,10 @@ class LibraryStore {
         for (final e in entries) ids.contains(e.id) && e.literature != on ? e.copyWith(literature: on) : e,
       ]);
 
+  /// Those of [books] whose own file says that they are literature.
+  Future<Set<String>> labelledLiterature(Iterable<LibraryEntry> books) =>
+      _labelled([for (final e in books) if (e.sourcePath.isNotEmpty) (id: e.id, path: e.sourcePath, kind: e.source)]);
+
   /// Video [id] begun, its reader having gone to watch it; or with [begun]
   /// false, not.
   Future<void> setWatched(Set<String> ids, {bool begun = true}) => _change((entries) => [
@@ -886,7 +890,7 @@ class LibraryStore {
         chapterCount: novel.chapters.length,
         tags: previous?.tags ?? const [],
         anthology: previous?.anthology ?? false,
-        literature: previous?.literature ?? false,
+        side: previous?.side,
         series: previous?.series,
         seriesIndex: previous?.seriesIndex,
         // The name the reader gave it stays; the source's is its own.
@@ -3111,6 +3115,19 @@ class LibraryStore {
 // variables (callbacks holding widget state), which cannot be sent.
 Future<_Imported> _runImport(_ImportJob job) => Isolate.run(() => _import(job));
 
+Future<Set<String>> _labelled(List<({String id, String path, SourceKind kind})> books) => Isolate.run(() {
+      const labelled = {SourceKind.epub, SourceKind.mobi, SourceKind.fb2};
+      bool says(String path, SourceKind kind) {
+        try {
+          return labelled.contains(kind) && literatureOf(File(path).readAsBytesSync(), kind) == true;
+        } on FileSystemException {
+          return false;
+        }
+      }
+
+      return {for (final b in books) if (says(b.path, b.kind)) b.id};
+    });
+
 Future<_Imported> _runComicImport(_ComicJob job) => Isolate.run(() => _comicImport(job));
 
 /// Top-level for the same reason: a closure made inside importFile carried
@@ -3815,6 +3832,7 @@ Future<_Imported> _import(_ImportJob job) async {
     seriesIndex: _seriesOf(book)?.index,
     textPrint: _printOf(book),
     drawnFrom: job.drawnFrom?.format,
+    side: literatureOf(bytes, book.source),
   );
   return (
     entry: entry,
@@ -4649,7 +4667,7 @@ class LibraryEntry {
     this.site,
     this.siteIcon,
     this.anthology = false,
-    this.literature = false,
+    this.side,
     this.paper,
     this.kind,
     this.video,
@@ -4742,9 +4760,14 @@ class LibraryEntry {
   /// read. A star on its tile, and first among the topics of what is finished.
   final bool anthology;
 
-  /// On the library's Literature side, where its reader put it; all else is
-  /// on Ideas (ShelfPage in organise.dart).
-  final bool literature;
+  /// The side of the library it was put on, by its reader or, when it came, by
+  /// the label in its own file: true for Literature, false for Ideas. Null
+  /// until then.
+  final bool? side;
+
+  /// On the library's Literature side; all else is on Ideas (ShelfPage in
+  /// organise.dart). A web novel is there unless it was moved.
+  bool get literature => side ?? isWeb;
 
   /// Whether it is an academic text (academic.dart); null while it has not
   /// been looked at for that.
@@ -4839,7 +4862,8 @@ class LibraryEntry {
         site: site ?? previous.site,
         siteIcon: siteIcon ?? previous.siteIcon,
         anthology: previous.anthology,
-        literature: previous.literature,
+        literature: previous.side,
+        clearSide: previous.side == null,
         // Not a paper before: its text may be another now, and is asked.
         paper: paper ?? (previous.paper == true ? true : null),
         kind: previous.kind,
@@ -4913,6 +4937,7 @@ class LibraryEntry {
     String? title,
     bool? anthology,
     bool? literature,
+    bool clearSide = false,
     String? ownTitle,
     bool clearOwnTitle = false,
     String? drawnFrom,
@@ -4961,7 +4986,7 @@ class LibraryEntry {
         site: site ?? this.site,
         siteIcon: siteIcon ?? this.siteIcon,
         anthology: anthology ?? this.anthology,
-        literature: literature ?? this.literature,
+        side: clearSide ? null : (literature ?? side),
         paper: paper ?? this.paper,
         kind: clearKind ? null : (kind ?? this.kind),
         video: clearVideo ? null : (video ?? this.video),
@@ -4998,7 +5023,7 @@ class LibraryEntry {
         if (site != null) 'site': site,
         if (siteIcon != null) 'siteIcon': siteIcon,
         if (anthology) 'anthology': true,
-        if (literature) 'literature': true,
+        if (side != null) 'literature': side,
         if (paper != null) 'paper': paper,
         if (kind != null) 'kind': kind!.name,
         if (video != null) 'video': video!.toJson(),
@@ -5052,7 +5077,7 @@ class LibraryEntry {
         site: json['site'] is String ? shortSiteName(json['site'] as String) : null,
         siteIcon: json['siteIcon'] as String?,
         anthology: json['anthology'] == true,
-        literature: json['literature'] == true,
+        side: json['literature'] is bool ? json['literature'] as bool : null,
         paper: json['paper'] is bool ? json['paper'] as bool : null,
         kind: SaveKind.named(json['kind']),
         video: SavedVideo.fromJson(json['video']),

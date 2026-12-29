@@ -154,6 +154,25 @@ Book parseFb2(Uint8List bytes, {required String id, String? filename, LegacyDeco
   );
 }
 
+/// The genres the FB2 [bytes] gives itself, codes such as "prose_classic" and
+/// "sci_history", each with what it stands for: Fiction, or Nonfiction.
+List<String> fb2Subjects(Uint8List bytes) {
+  if (bytes.length > 4 && bytes[0] == 0x50 && bytes[1] == 0x4B) {
+    final files = ZipDecoder().decodeBytes(bytes, verify: false).files;
+    bytes = files.firstWhere((f) => f.isFile && f.name.toLowerCase().endsWith('.fb2')).readBytes()!;
+  }
+  // They are in plain letters near its start, whatever the rest is in.
+  final head = String.fromCharCodes(bytes.take(1 << 16));
+  return [
+    for (final m in RegExp(r'<genre\b[^>]*>\s*([\w-]+)\s*</genre>').allMatches(head.split('</title-info>').first)) ...[
+      if (_storied.hasMatch(m[1]!)) 'Fiction' else if (_learned.hasMatch(m[1]!)) 'Nonfiction' else m[1]!,
+    ],
+  ];
+}
+
+final _storied = RegExp(r'^(sf|det|prose|love|adv|poetry|dramaturgy|thriller|child_(tale|verse|prose|sf|det|adv)|humor_(prose|verse))');
+final _learned = RegExp(r'^(sci|nonf|ref|comp|religion|home|design|economics|child_education)');
+
 void _add(List<Block> blocks, XmlElement e, BlockRole role) {
   final t = collapseWhitespace(_text(e));
   if (t.isNotEmpty) blocks.add(makeBlock(role: role, text: t));

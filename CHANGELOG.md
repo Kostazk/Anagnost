@@ -5,21 +5,25 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## Unreleased
+## 1.4.0 (2026-12-29)
 
 - **Ideas and Literature.** The library has two sides, side by side where its name was, each with its own
   To read, Started and Finished. On a narrow screen the one you are on has an arrow to the other. Literature's
-  groups are Recordings, Poems and stories, and Books. Nothing goes there by itself: "Move to Literature" is in
-  the menu of each thing and over what you hold, and the first time a list of what may belong there is
-  offered, for you to tick. What you add while you are there stays there. Search looks through both. What is in
-  Literature gets its tags, but no summary unless you ask, and for a recorded reading the big button plays
-  the recording: in its own voice here, or where it plays when the screen is too narrow for that.
+  groups are Recordings, Poems and stories, and Books. Web novels are there already, and a new book goes to the
+  side its own file names ("Fiction", "Philosophy"). Of what you have, a list is offered once, with the books
+  that call themselves literature ticked; nothing in it moves before you say so. "Move to Literature" is in
+  the menu of each thing and over what you hold, and what you have moved stays where you put it. What you add
+  while you are there stays there, unless it is a book that says it is something else. Search looks through
+  both. What is in Literature gets its tags, but no summary unless you ask, and for a recorded reading the big
+  button plays the recording: in its own voice here, or where it plays when the screen is too narrow for that.
 - **Poems keep their lines.** A poem from a web page, a book or a paste was run together, a stanza to a
   paragraph. Its lines now end where the poet ended them, on the page, in what you copy or share, in an EPUB
   made of it, and in a translation; they are neither justified nor hyphenated. So do an address, a list of dates
   and the lines of a song. The voice reads on over the end of a line, as the sentence does. What you have saved
-  already has its lines the next time you open it. An e-mail or an old text file broken at a fixed width is still
-  joined into paragraphs.
+  already has its lines the next time you open it, unless its page made each line a block of its own: that has
+  to be saved again. An e-mail or an old text file broken at a fixed width is still joined into paragraphs.
+- **Short lines are not lost.** A line of a word or two, on a page that makes each line or paragraph a plain
+  box, was taken for a leftover of the page and dropped.
 - **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title
   and link go to any other app.
 - **A video in its own voice, from its page.** "Listen in the video's voice" is beside "Watch on

@@ -883,7 +883,7 @@ bool _isTypedInLines(XmlElement e) {
 }
 
 final _programClass = RegExp(r'code|highlight|lang(uage)?-|syntax|prettyprint|terminal|console', caseSensitive: false);
-final _programLine = RegExp(r'[{}<>=|\\$#_`~]|\(\)|^\s*(//|/\*)');
+final _programLine = RegExp(r'[{}<>=|\\$#_`~]|\(\)|^\s*(//|/\*)|[a-zA-Z]\w+\([^()]*\)\s*[;:]?\s*$');
 
 /// Whether a `<pre>` holds a program or its output: it says so, or one line in
 /// ten looks it.

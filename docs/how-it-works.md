@@ -241,10 +241,13 @@ by an abstract, references and the way they cite, videos as such. Moving one pap
 app about its site.
 
 It has two sides ([`library_sides.dart`](../app/lib/library_sides.dart)), Ideas and Literature, because a poem
-does not sit well among essays. Each has pages of its own. Which side a thing is on is only ever its reader's
-word: a tag cannot tell a poem from an essay on one, so what looks like literature is offered once, to be
-ticked, and nothing is moved by itself. Literature is not summarised, and a reading that was recorded is heard
-as it was recorded before any of the app's voices reads it.
+does not sit well among essays. Each has pages of its own. A web novel is literature, and a new book goes by the
+subjects in its own file ([`subjects.dart`](../packages/tomevoice_document/lib/src/subjects.dart)): "Whales --
+Fiction" is a novel's, "Fiction -- History and criticism" is not, and one that says nothing, or both, goes to
+Ideas. For the rest it is its reader's word: a tag cannot tell a poem from an essay on one, so what may be
+literature is offered once, the books that say so ticked. What a reader has moved is never moved back.
+Literature is not summarised, and a reading that was recorded is heard as it was recorded before any of the
+app's voices reads it.
 
 What you finish is history. What you want to have by you goes in the **anthology**, by hand, because that
 is a judgement.

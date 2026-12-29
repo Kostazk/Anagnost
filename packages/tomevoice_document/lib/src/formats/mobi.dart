@@ -23,6 +23,35 @@ Book parseMobi(Uint8List bytes, {required String id, String? filename}) {
   }
 }
 
+/// The subjects the Kindle book [bytes] gives itself.
+List<String> mobiSubjects(Uint8List bytes) {
+  final bd = ByteData.sublistView(bytes);
+  final from = bd.getUint32(78), to = bd.getUint16(76) > 1 ? bd.getUint32(86) : bytes.length;
+  final r0 = Uint8List.sublistView(bytes, from, to);
+  if (String.fromCharCodes(r0.sublist(16, 20)) != 'MOBI') return const [];
+  final utf = ByteData.sublistView(r0).getUint32(28) == 65001;
+  return [
+    for (final (type: t, :data) in _exth(r0))
+      if (t == 105) _str(data, utf),
+  ];
+}
+
+/// The records of what is said about the book, in its header [r0].
+Iterable<({int type, Uint8List data})> _exth(Uint8List r0) sync* {
+  final h = ByteData.sublistView(r0);
+  final at = 16 + h.getUint32(20);
+  if (h.getUint32(128) & 0x40 == 0 || at + 12 > r0.length) return;
+  if (String.fromCharCodes(r0.sublist(at, at + 4)) != 'EXTH') return;
+  final n = h.getUint32(at + 8);
+  var p = at + 12;
+  for (var i = 0; i < n && p + 8 <= r0.length; i++) {
+    final len = h.getUint32(p + 4);
+    if (len < 8 || p + len > r0.length) break;
+    yield (type: h.getUint32(p), data: r0.sublist(p + 8, p + len));
+    p += len;
+  }
+}
+
 const _cutShort = ParseException(
   'This Kindle book is incomplete or damaged: the file ends too soon.',
 );
@@ -82,24 +111,13 @@ Book _parseMobi(Uint8List bytes, {required String id, String? filename}) {
     if (nameOff + nameLen <= r0.length) {
       fullName = _str(r0.sublist(nameOff, nameOff + nameLen), utf);
     }
-    final hasExth = (h.getUint32(128) & 0x40) != 0;
-    final exthAt = 16 + headerLen;
-    if (hasExth && exthAt + 12 <= r0.length &&
-        String.fromCharCodes(r0.sublist(exthAt, exthAt + 4)) == 'EXTH') {
-      final n = h.getUint32(exthAt + 8);
-      var p = exthAt + 12;
-      for (var i = 0; i < n && p + 8 <= r0.length; i++) {
-        final t = h.getUint32(p);
-        final len = h.getUint32(p + 4);
-        if (len < 8 || p + len > r0.length) break;
-        final v = _str(r0.sublist(p + 8, p + len), utf);
-        if (t == 100) author ??= v;
-        if (t == 503) fullName = v;
-        if (t == 524) language ??= v;
-        // The record that holds the KF8 header, in a joint MOBI 6 + KF8 file.
-        if (t == 121 && len >= 12) kf8Header = h.getUint32(p + 8);
-        p += len;
-      }
+    for (final (type: t, :data) in _exth(r0)) {
+      final v = _str(data, utf);
+      if (t == 100) author ??= v;
+      if (t == 503) fullName = v;
+      if (t == 524) language ??= v;
+      // The record that holds the KF8 header, in a joint MOBI 6 + KF8 file.
+      if (t == 121 && data.length >= 4) kf8Header = ByteData.sublistView(data).getUint32(0);
     }
   }
 

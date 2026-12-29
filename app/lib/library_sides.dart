@@ -136,28 +136,30 @@ Future<bool> moveToSide(BuildContext context, LibraryStore store, List<LibraryEn
   return true;
 }
 
-/// Which of [perhaps] are literature, ticked by their reader; null when the
-/// list is closed. None is ticked for them.
-Future<List<LibraryEntry>?> pickLiterature(BuildContext context, Map<LiteraryKind, List<LibraryEntry>> perhaps) =>
+/// Which of [perhaps] are literature, by their reader's word, with [likely]
+/// ticked to begin with; empty when none is, null when the list is closed.
+Future<List<LibraryEntry>?> pickLiterature(BuildContext context, Map<LiteraryKind, List<LibraryEntry>> perhaps,
+        {Set<String> likely = const {}}) =>
     showModalBottomSheet<List<LibraryEntry>>(
       context: context,
       sheetAnimationStyle: sheetMotion(context),
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _PickLiterature(perhaps),
+      builder: (_) => _PickLiterature(perhaps, likely),
     );
 
 class _PickLiterature extends StatefulWidget {
-  const _PickLiterature(this.perhaps);
+  const _PickLiterature(this.perhaps, this.likely);
 
   final Map<LiteraryKind, List<LibraryEntry>> perhaps;
+  final Set<String> likely;
 
   @override
   State<_PickLiterature> createState() => _PickLiteratureState();
 }
 
 class _PickLiteratureState extends State<_PickLiterature> {
-  final _ticked = <String>{};
+  late final _ticked = {...widget.likely};
 
   @override
   Widget build(BuildContext context) {
@@ -168,7 +170,10 @@ class _PickLiteratureState extends State<_PickLiterature> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SheetHeader('What is literature?', note: 'Tick what goes there. The rest stays in Ideas.'),
+          SheetHeader('What is literature?',
+              note: widget.likely.isEmpty
+                  ? 'Tick what goes there. The rest stays in Ideas.'
+                  : 'The books that say so are ticked. Tick what else goes there; the rest stays in Ideas.'),
           Flexible(
             child: ListView(
               shrinkWrap: true,
@@ -201,14 +206,12 @@ class _PickLiteratureState extends State<_PickLiterature> {
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.xl, Gap.m),
             child: FilledButton(
-              onPressed: n == 0
-                  ? null
-                  : () => Navigator.pop(context, [
-                        for (final books in widget.perhaps.values)
-                          for (final e in books)
-                            if (_ticked.contains(e.id)) e,
-                      ]),
-              child: Text(n == 0 ? 'Move to Literature' : 'Move $n to Literature'),
+              onPressed: () => Navigator.pop(context, [
+                for (final books in widget.perhaps.values)
+                  for (final e in books)
+                    if (_ticked.contains(e.id)) e,
+              ]),
+              child: Text(n == 0 ? 'None of these' : 'Move $n to Literature'),
             ),
           ),
         ],

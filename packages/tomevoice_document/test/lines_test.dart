@@ -110,6 +110,10 @@ void main() {
       expect(_set(got), ['He read it out.', _stanzas.first, 'Nobody spoke.']);
     });
 
+    test('two lines of a program are one', () {
+      expect(_html('<pre><span>for page in book:\n    read(page)</span></pre>').single.role, BlockRole.code);
+    });
+
     test('a page number in a stanza is no line of it', () {
       final got = _html('<div class="poem">${[for (final l in _first) '<p>$l</p>'].join('<div class="pagenum">[127]</div>')}</div>');
       expect(_set(got), [_stanzas.first]);

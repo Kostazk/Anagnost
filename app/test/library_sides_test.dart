@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,8 +63,9 @@ void main() {
     String source = 'html',
     int words = 4000,
     String? site = 'Aeon',
-    bool literature = false,
+    bool? literature,
     bool video = false,
+    String path = '',
     List<String> tags = const [],
   }) =>
       {
@@ -73,7 +75,7 @@ void main() {
         'source': source,
         'wordCount': words,
         if (site != null) 'site': site,
-        'sourcePath': '',
+        'sourcePath': path,
         'addedAt': DateTime(2026, 1, 1, 0, n).toIso8601String(),
         if (progress > 0) 'openedAt': DateTime(2026, 2, 1, 0, n).toIso8601String(),
         'cursor': {'sectionIndex': 0, 'blockIndex': 0, 'sentenceIndex': 0},
@@ -81,7 +83,8 @@ void main() {
         'language': 'en',
         'category': 'reading',
         'series': '',
-        if (literature) 'literature': true,
+        if (literature != null) 'literature': literature,
+        if (source == 'web') ...{'plugin': 'harbour', 'novelPath': '/n$n', 'chapterCount': 3},
         if (video) 'video': {'url': 'https://www.youtube.com/watch?v=abcdefghijk', 'seconds': 60, 'words': true},
         if (tags.isNotEmpty) 'tags': tags,
       };
@@ -110,6 +113,45 @@ void main() {
     }));
     await tester.pumpWidget(const SpikeApp());
     await io(tester, () => find.byType(BookRow).evaluate().isNotEmpty);
+  }
+
+  /// The file of a book called [title] that says of itself that it is
+  /// [subject].
+  String epub(String title, [String? subject]) => (File('${tmp.path}/files/$title.epub')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(ZipEncoder().encodeBytes(Archive()
+          ..add(ArchiveFile.string(
+              'META-INF/container.xml',
+              '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                  '<rootfile full-path="b.opf"/></rootfiles></container>'))
+          ..add(ArchiveFile.string(
+              'b.opf',
+              '<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                  '<dc:title>$title</dc:title>${subject == null ? '' : '<dc:subject>$subject</dc:subject>'}</metadata>'
+                  '<manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                  '<spine><itemref idref="a"/></spine></package>'))
+          ..add(ArchiveFile.string(
+              'a.xhtml',
+              '<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>One</h1>'
+                  '<p>What $title says is said in a sentence or two. This is the other one.</p></body></html>')))))
+      .path;
+
+  /// [files] added by the + of the library.
+  Future<void> add(WidgetTester tester, List<String> files) async {
+    picked = [];
+    for (final f in files) {
+      final name = f.split(RegExp(r'[/\\]')).last;
+      final copy = File('${tmp.path}/incoming/$name')..createSync(recursive: true);
+      File(f).copySync(copy.path);
+      picked.add({'path': copy.path, 'name': name});
+    }
+    await tester.tap(find.byTooltip('Add books'));
+    await io(tester, () => find.text('Books on this phone').evaluate().isNotEmpty);
+    await tester.tap(find.text('Books on this phone'));
+    if (files.length > 1) return io(tester, () => find.textContaining('Added ').evaluate().isNotEmpty);
+    await io(tester, () => find.byTooltip('Add books').hitTestable().evaluate().isEmpty && find.text('Read').evaluate().isNotEmpty);
+    await tester.binding.handlePopRoute();
+    await io(tester, () => find.byTooltip('Add books').hitTestable().evaluate().isNotEmpty);
   }
 
   Future<void> finish(WidgetTester tester) async {
@@ -254,7 +296,8 @@ void main() {
     ]);
     await tap(tester, find.text('Literature'));
     expect(find.text('Nothing in Literature yet'), findsOneWidget);
-    await tap(tester, find.text('Pick from Ideas'));
+    await tester.tap(find.text('Pick from Ideas'));
+    await io(tester, () => find.byType(CheckboxListTile).evaluate().isNotEmpty);
     expect([
       for (final t in tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile))) ((t.title! as Text).data, t.value),
     ], [
@@ -298,6 +341,105 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a book goes to the side its own file names, from either', (tester) async {
+    await pumpLibrary(tester, library());
+    await add(tester, [epub('Low Water', 'Sea stories')]);
+    expect(shelf(tester), contains('Low Water'), reason: 'shown where it went');
+    expect(find.text('Recordings'), findsOneWidget, reason: 'which is Literature');
+    await add(tester, [epub('On Harbours', 'Philosophy')]);
+    expect(shelf(tester), contains('On Harbours'));
+    expect(find.text('Essays'), findsOneWidget);
+    await add(tester, [epub('A Tide Table'), epub('Lamps', 'Poetry'), epub('Ropes', 'Fiction -- History and criticism')]);
+    expect(find.text('Added 3 books, 1 of them to Literature.'), findsOneWidget);
+    final now = {for (final e in await kept(tester)) e.title: (e.side, e.literature)};
+    expect(now['Low Water'], (true, true));
+    expect(now['On Harbours'], (false, false));
+    expect(now['A Tide Table'], (null, false), reason: 'it says nothing, and stays in Ideas');
+    expect(now['Lamps'], (true, true));
+    expect(now['Ropes'], (false, false));
+
+    // From Literature, one that says nothing stays where it was added.
+    await tap(tester, find.text('Literature'));
+    await add(tester, [epub('Gulls')]);
+    await add(tester, [epub('Nets', 'Economics')]);
+    final then = {for (final e in await kept(tester)) e.title: e.literature};
+    expect((then['Gulls'], then['Nets']), (true, false));
+    await finish(tester);
+  });
+
+  testWidgets('what its reader moved is never moved back, by its file or as a web novel', (tester) async {
+    final file = epub('Low Water', 'Fiction');
+    await pumpLibrary(tester, [book('An Essay'), book('A Web Novel', source: 'web', site: null, words: 0)]);
+    expect(shelf(tester), ['An Essay']);
+    await tap(tester, find.text('Literature'));
+    expect(shelf(tester), ['A Web Novel'], reason: 'there without being asked about');
+    await add(tester, [file]);
+    final store = LibraryStore(tmp);
+    await tester.runAsync(() async {
+      final all = await store.list(all: true);
+      await store.setLiterature({for (final e in all) if (e.literature) e.id}, false);
+    });
+    await add(tester, [file]);
+    expect({for (final e in await kept(tester)) if (e.literature) e.title}, isEmpty);
+    expect(await tester.runAsync(() => store.list(all: true).then((all) => all.length)), 3);
+    await finish(tester);
+  });
+
+  testWidgets('what was there before is asked about once, the books that say so ticked', (tester) async {
+    await pumpLibrary(tester, [
+      book('An Essay'),
+      book('A Web Novel', source: 'web', site: null, words: 0),
+      book('Low Water', source: 'epub', site: null, words: 90000, path: epub('Low Water', 'FICTION / Sea Stories')),
+      book('On Harbours', source: 'epub', site: null, words: 90000, path: epub('On Harbours', 'Philosophy')),
+      book('Put in Ideas', source: 'epub', site: null, words: 90000, literature: false),
+    ]);
+    await tap(tester, find.text('To read'));
+    expect(shelf(tester), containsAll(['Low Water', 'On Harbours']), reason: 'none is moved before');
+    await tap(tester, find.text('Literature'));
+    expect(shelf(tester), ['A Web Novel']);
+    await tester.tap(find.text('Pick from Ideas'));
+    await io(tester, () => find.byType(CheckboxListTile).evaluate().isNotEmpty);
+    expect([
+      for (final t in tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile))) ((t.title! as Text).data, t.value),
+    ], [('On Harbours', false), ('Low Water', true)]);
+    await tester.tap(find.text('Move 1 to Literature'));
+    await io(tester, () => shelf(tester).contains('Low Water'));
+    expect(find.text('Pick from Ideas'), findsNothing, reason: 'it is not asked again');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
+    await finish(tester);
+    expect(ListeningPrefs.loaded!.pickedLiterature, isTrue);
+  });
+
+  testWidgets('“None of these” is an answer too; closing the list is not', (tester) async {
+    await pumpLibrary(tester, [book('A Web Novel', source: 'web', site: null, words: 0), book('A Talk', site: 'YouTube', video: true)],
+        prefs: ', "inLiterature": true', size: _cover);
+    Future<void> open() async {
+      await tester.tap(find.text('Pick from Ideas'));
+      await io(tester, () => find.byType(CheckboxListTile).evaluate().isNotEmpty);
+    }
+
+    await open();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await open();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('None of these'));
+    await io(tester, () => find.text('Pick from Ideas').evaluate().isEmpty);
+    expect(shelf(tester), ['A Web Novel']);
+    await finish(tester);
+  });
+
+  testWidgets('it opens on Literature while that is all there is, and what is added then is no literature', (tester) async {
+    await pumpLibrary(tester, [book('A Web Novel', source: 'web', site: null, words: 0)]);
+    expect(shelf(tester), ['A Web Novel']);
+    await add(tester, [epub('A Tide Table')]);
+    expect(shelf(tester), ['A Tide Table']);
+    expect((await kept(tester)).singleWhere((e) => e.title == 'A Tide Table').literature, isFalse);
+    await tap(tester, find.text('Literature'));
+    expect(shelf(tester), ['A Web Novel']);
+    await finish(tester);
+  });
+
   testWidgets('a search looks through both', (tester) async {
     await pumpLibrary(tester, library());
     await tap(tester, find.byTooltip('Search'));
@@ -316,6 +458,12 @@ void main() {
     expect(find.text('Literature'), findsNothing);
     expect(find.text('Reading'), findsOneWidget);
     expect(shelf(tester), ['A Story', 'An Essay']);
+    // Arranged by progress after all, it is on the side it was left on.
+    ListeningPrefs.loaded!.byProgress = true;
+    await tap(tester, find.byTooltip('Search'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(shelf(tester), ['A Story']);
     await finish(tester);
   });
 }

@@ -2695,7 +2695,7 @@ bool _drop(HtmlNode e, _Stats stats, String? byline) {
   // Preserve the short wrappers that hold an illustration, or a table.
   if (e.tag == 'img' || e.tag == _tableTag) return false;
   if (len < 25 && e.elements.any((n) => n.tag == 'img' || n.tag == _tableTag)) return false;
-  if (len == 0) return e.tag != 'br' && e.tag != 'hr';
+  if (len == 0) return e.tag != 'br' && e.tag != 'hr' && !_partsStanzas(e);
   // A link of the site's own asking, loose between the paragraphs. In a box
   // that asks as a whole, the box goes, with what explains the link.
   final box = e.parent;
@@ -2709,7 +2709,9 @@ bool _drop(HtmlNode e, _Stats stats, String? byline) {
     final raw = _clean(e.textContent);
     if (_boilerplate.hasMatch(raw)) return true;
     // A count or a symbol on its own ("1.2K", "·"): no word in it.
-    if (len < 25 && (e.tag == 'p' || _wrappers.contains(e.tag)) && !_word.hasMatch(raw)) return true;
+    if (len < 25 && (e.tag == 'p' || _wrappers.contains(e.tag)) && !_word.hasMatch(raw)) {
+      return !(_isLineAmongLines(e) && _letter.hasMatch(raw));
+    }
     if (len < 120 && (_isByline(raw) || (byline != null && _norm(raw) == byline))) return true;
     if (len < 120 && (_nameWords(e).any(_creditWords.contains) || _isCalledByline(e)) && !_holdsProse(e)) return true;
   }
@@ -2719,8 +2721,44 @@ bool _drop(HtmlNode e, _Stats stats, String? byline) {
   // A table of data that is not shown as one ([_markTables]: an infobox, one
   // too wide) goes; one laid out to hold the page's text is read for it.
   if (e.tag == 'table' && !_holdsText(e)) return true;
-  return len < 25 && _wrappers.contains(e.tag) && !e.elements.any((d) => _textBlocks.contains(d.tag));
+  return len < 25 &&
+      _wrappers.contains(e.tag) &&
+      !e.elements.any((d) => _textBlocks.contains(d.tag)) &&
+      !_isLineAmongLines(e);
 }
+
+/// Whether [e] is in what the page calls a poem.
+bool _inVerse(HtmlNode e) {
+  for (HtmlNode? n = e; n != null && n.tag != 'body' && n.tag != 'html'; n = n.parent) {
+    if (isVerseClass(n.attr('class'))) return true;
+  }
+  return false;
+}
+
+/// Whether [e] holds no other block.
+bool _isLeafBlock(HtmlNode e) => !e.elements.any((d) => !identical(d, e) && _blockTags.contains(d.tag));
+
+/// The other blocks beside [e] that are made as it is.
+Iterable<HtmlNode> _likeIt(HtmlNode e) =>
+    (e.parent?.children ?? const <HtmlNode>[]).where((s) => !identical(s, e) && s.isElement && s.tag == e.tag && _isLeafBlock(s));
+
+/// Whether [e], too short to be told for text by itself, is one of several
+/// blocks made alike with words in them: a line of a poem, or a short sentence
+/// on a page whose paragraphs are all `<div>`s.
+bool _isLineAmongLines(HtmlNode e) {
+  if (!_isLeafBlock(e)) return false;
+  if (_inVerse(e)) return _likeIt(e).any((s) => _word.hasMatch(s.textContent));
+  final name = e.attr('class') ?? '';
+  return _likeIt(e).where((s) => (s.attr('class') ?? '') == name && _visible(s.textContent) >= 25).length > 1;
+}
+
+/// Whether [e], with nothing in it, stands between two stanzas whose lines are
+/// each a block.
+bool _partsStanzas(HtmlNode e) =>
+    (e.tag == 'p' || e.tag == 'div') &&
+    e.elements.every((d) => identical(d, e) || d.tag == 'br') &&
+    _inVerse(e) &&
+    _likeIt(e).any((s) => _word.hasMatch(s.textContent));
 
 /// Whether [e] is a site's byline by what its makers call it for themselves,
 /// where its class is a string of letters.
@@ -2749,6 +2787,7 @@ bool _saysMore(HtmlNode e) {
 }
 
 final _word = RegExp(r'\p{L}{2,}', unicode: true);
+final _letter = RegExp(r'\p{L}', unicode: true);
 
 /// Blocks that are taken out when they are mostly links.
 const _linkBlocks = {'ul', 'ol', 'dl', 'li', 'div', 'section', 'p', 'table', 'figure', 'nav'};

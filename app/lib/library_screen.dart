@@ -147,15 +147,22 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   (String page, String group)? _openGroup;
 
   /// The library's Literature side is on show, not Ideas. Arranged by the
-  /// reader's own shelves, it has no sides; and it is not opened on that one
-  /// while there is nothing there.
-  bool get _inLiterature =>
-      _prefs.byProgress &&
-      _prefs.inLiterature &&
-      (_beenThere || (_index?.entries.any((e) => e.literature) ?? true));
+  /// reader's own shelves, it has no sides; and it is not opened on the one it
+  /// was left on while all there is is on the other.
+  bool get _inLiterature {
+    if (!_prefs.byProgress) return false;
+    if (_side case final side?) return side;
+    final books = _index?.entries, left = _prefs.inLiterature;
+    if (books == null) return left;
+    return books.isNotEmpty && (books.any((e) => e.literature == left) ? left : !left);
+  }
 
-  /// Literature has been on show since the app opened.
-  bool _beenThere = false;
+  /// The side on show, once there has been something to show.
+  bool? _side;
+
+  /// What is added now goes to Literature: it is on show because it was gone
+  /// to, not for want of anything in Ideas.
+  bool get _addsToLiterature => _inLiterature && _prefs.inLiterature;
 
   /// The page each side was left on.
   final _left = <bool, int>{};
@@ -797,7 +804,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     final got = await askPaste(context);
     if (got == null || !mounted) return;
     await _readShared(got.text,
-        html: got.html, title: got.title, source: got.source, asTheyAre: true, literature: _inLiterature);
+        html: got.html, title: got.title, source: got.source, asTheyAre: true, literature: _addsToLiterature);
   }
 
   // ------------------------------------------------------- a link copied
@@ -846,7 +853,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     if (!mounted) return;
     final text = copied?.text ?? '';
     if (sharedLink(tidyShared(text)) == null) return _paste();
-    await _readShared(text, literature: _inLiterature);
+    await _readShared(text, literature: _addsToLiterature);
   }
 
   /// Pictures of pages: ones on the phone, or photos taken now.
@@ -894,7 +901,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     try {
       final files = await _svc.pickPictures();
       if (files.isEmpty) return;
-      await _importAll(files, openAfter: true, literature: _inLiterature);
+      await _importAll(files, openAfter: true, literature: _addsToLiterature);
     } on PlatformException catch (e) {
       _snack(e.message ?? e.code);
     }
@@ -915,7 +922,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       await _svc.dropPhotos();
       return;
     }
-    await _importAll([first], openAfter: true, taken: true, literature: _inLiterature);
+    await _importAll([first], openAfter: true, taken: true, literature: _addsToLiterature);
   }
 
   /// One more photo for the book being made (the pages sheet's Take
@@ -1042,14 +1049,15 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     try {
       final files = await _svc.pickDocuments();
       if (files.isEmpty) return;
-      await _importAll(files, openAfter: files.length == 1, literature: _inLiterature);
+      await _importAll(files, openAfter: files.length == 1, literature: _addsToLiterature);
     } on PlatformException catch (e) {
       _snack(e.message ?? e.code);
     }
   }
 
-  /// [picked] into the library, what is new to Ideas or with [literature] to
-  /// that side. [taken]: photos taken in the app (see [_takePhotos]).
+  /// [picked] into the library, what is new to the side its own file names;
+  /// failing that to Ideas, or with [literature] to that side. [taken]: photos
+  /// taken in the app (see [_takePhotos]).
   Future<void> _importAll(List<PickedFile> picked,
       {required bool openAfter, bool taken = false, bool literature = false}) async {
     // The books here before, to tell a new one from a file opened again.
@@ -1138,7 +1146,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       }
     }
     if (literature) {
-      await _store.setLiterature({for (final e in imported) if (!before.contains(e.id)) e.id}, true);
+      await _store.setLiterature({for (final e in imported) if (!before.contains(e.id) && e.side == null) e.id}, true);
     }
     final idx = await _store.index();
     if (!mounted) return;
@@ -1170,7 +1178,11 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
             queue: queue,
           );
     } else if (note == null && imported.length > 1) {
-      tell = ({bool queue = false}) => _snack('Added ${imported.length} books.', queue: queue);
+      final ids = {for (final e in imported) e.id};
+      final there = idx.entries.where((e) => e.literature && ids.contains(e.id)).length;
+      final sorted = _prefs.byProgress && there > 0 && there < ids.length;
+      tell = ({bool queue = false}) =>
+          _snack('Added ${imported.length} books${sorted ? ', $there of them to Literature' : ''}.', queue: queue);
     }
     // The pictures' book: OCR is what it was made for, so it is asked now.
     final ofPictures = [for (final s in scans) if (s.imported && s.name == boundName) s];
@@ -1257,8 +1269,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     final was = _pagesOf(idx), shown = _shownPage;
     if (shown < was.length && was[shown].stage != null) _left[!literature] = shown;
     setState(() {
-      _prefs.inLiterature = literature;
-      _beenThere |= literature;
+      _side = _prefs.inLiterature = literature;
       _openGroup = null;
       _topic = null;
       _onlyBooks = _onlyAnthology = false;
@@ -1286,29 +1297,69 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     if (await moveToSide(context, _store, books, toLiterature) && mounted) _clearSelection();
   }
 
-  /// What may be literature of all that is on Ideas, in the order it is in.
-  Map<LiteraryKind, List<LibraryEntry>> _perhapsLiterature(LibraryIndex idx) => perhapsLiterature([
-        for (final p in shelfPages(idx, byProgress: true))
-          if (p.stage != null) ...p.booksIn(idx),
-      ], _kindOf);
+  /// What may be literature of all that is on Ideas, in the order it is in;
+  /// nothing once its reader has been asked.
+  Map<LiteraryKind, List<LibraryEntry>> _perhapsLiterature(LibraryIndex idx) {
+    if (_prefs.pickedLiterature) return const {};
+    if (_perhaps case (final of, final found) when identical(of, idx)) return found;
+    final found = perhapsLiterature([
+      for (final p in shelfPages(idx, byProgress: true))
+        if (p.stage != null) ...p.booksIn(idx),
+    ], _kindOf);
+    _perhaps = (idx, found);
+    return found;
+  }
+
+  (LibraryIndex, Map<LiteraryKind, List<LibraryEntry>>)? _perhaps;
+
+  /// The list of them is on its way.
+  bool _picking = false;
 
   Future<void> _pickLiterature() async {
     final idx = _index;
-    if (idx == null) return;
-    final picked = await pickLiterature(context, _perhapsLiterature(idx));
-    if (picked == null || !mounted) return;
-    await _move(picked, toLiterature: true);
-    await _refresh();
-    // To where they are now.
-    if (_index case final now? when mounted) _goToPage(firstPage(_pagesOf(now), now));
+    if (idx == null || _picking) return;
+    _picking = true;
+    try {
+      final perhaps = _perhapsLiterature(idx);
+      final likely = await _store.labelledLiterature(perhaps.values.expand((b) => b));
+      if (!mounted) return;
+      final picked = await pickLiterature(context, perhaps, likely: likely);
+      if (picked == null || !mounted) return;
+      if (picked.isNotEmpty) await _move(picked, toLiterature: true);
+      if (!mounted) return;
+      setState(() => _prefs.pickedLiterature = true);
+      _prefs.save();
+      await _refresh();
+      // To where they are now.
+      if (_index case final now? when mounted && picked.isNotEmpty) _goToPage(firstPage(_pagesOf(now), now));
+    } finally {
+      _picking = false;
+    }
   }
 
-  /// What [add] brings in, on the side it was asked for from.
+  /// Over what is in Literature already, until its reader has said what else
+  /// of the library is.
+  Widget _pickLine(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: Gap.s),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text('Some of what is in Ideas may belong here.',
+                  style: Skin.label(context, size: 14, color: Skin.inkSoftOn(context))),
+            ),
+            const SizedBox(width: Gap.m),
+            TextButton(onPressed: () => unawaited(_pickLiterature()), child: const Text('Pick from Ideas')),
+          ],
+        ),
+      );
+
+  /// What [add] brings in, on the side its own file names; failing that, on
+  /// the one it was asked for from.
   Future<void> _addingHere(Future<void> Function() add) async {
-    if (!_inLiterature) return add();
+    if (!_addsToLiterature) return add();
     final before = {for (final e in (await _store.index(all: true)).entries) e.id};
     await add();
-    final came = {for (final e in (await _store.index(all: true)).entries) if (!before.contains(e.id)) e.id};
+    final came = {for (final e in (await _store.index(all: true)).entries) if (!before.contains(e.id) && e.side == null) e.id};
     if (came.isNotEmpty) await _store.setLiterature(came, true);
   }
 
@@ -1746,7 +1797,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     final searching = _searching && q.isNotEmpty;
     final entries = idx?.entries ?? const <LibraryEntry>[];
     final byProgress = _prefs.byProgress;
-    if (idx != null && _inLiterature) _beenThere = true;
+    if (byProgress && idx != null && idx.entries.isNotEmpty) _side ??= _inLiterature;
     _laid = (byProgress, _inLiterature);
     final pages = idx == null ? const <ShelfPage>[] : _pagesOf(idx);
     // The book reading on in the background comes first, finished or not
@@ -1915,7 +1966,9 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                   final page = _books(context, open?.books ?? books,
                       shelf: open == null ? c.id : '${c.id}-${open.id}',
                       header: open == null
-                          ? null
+                          ? c.literature && c.stage == ReadState.unread && filter.isEmpty && _perhapsLiterature(idx).isNotEmpty
+                              ? _pickLine(context)
+                              : null
                           : GroupTitle(open.name,
                               count: open.books.length, onBack: () => setState(() => _openGroup = null)),
                       groups: open == null ? groups : const [],
@@ -2261,6 +2314,11 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         return CustomScrollView(
           key: PageStorageKey('shelf-$shelf-${_prefs.gridView}'),
           slivers: [
+            if (header != null)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+                sliver: SliverToBoxAdapter(child: header),
+              ),
             for (final (i, g) in groups.indexed) ...[
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: Gap.page),
@@ -2583,7 +2641,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     final idx = _index;
     // Nothing on that side at all: begun with what is here already.
     final first = page.literature && !filtered && idx != null && !idx.entries.any((e) => e.literature);
-    final offers = first && _perhapsLiterature(idx).isNotEmpty;
+    final offers = (first || (page.literature && page.stage == ReadState.unread && !filtered && idx != null)) &&
+        _perhapsLiterature(idx).isNotEmpty;
     final words = [
       Text(
           filtered
@@ -2614,13 +2673,6 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
           textAlign: TextAlign.center,
           style: Skin.label(context, size: 14, color: Skin.inkFaintOn(context)),
         ),
-        if (offers)
-          Padding(
-            padding: const EdgeInsets.only(top: Gap.l),
-            child: Center(
-              child: FilledButton(onPressed: () => unawaited(_pickLiterature()), child: const Text('Pick from Ideas')),
-            ),
-          ),
       ] else
         Text(
           switch (page.stage) {
@@ -2632,6 +2684,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
           },
           textAlign: TextAlign.center,
           style: Skin.label(context, size: 14, color: Skin.inkFaintOn(context)),
+        ),
+      if (offers)
+        Padding(
+          padding: const EdgeInsets.only(top: Gap.l),
+          child: Center(
+            child: FilledButton(onPressed: () => unawaited(_pickLiterature()), child: const Text('Pick from Ideas')),
+          ),
         ),
     ];
     return ListView(

@@ -317,6 +317,16 @@ String zipJoin(String dir, String href) {
   return out.join('/');
 }
 
+/// The subjects the EPUB [bytes] gives itself (`dc:subject`).
+List<String> epubSubjects(Uint8List bytes) {
+  final archive = ZipDecoder().decodeBytes(bytes, verify: false);
+  final opf = XmlDocument.parse(_read(archive, _opfPath(_read(archive, 'META-INF/container.xml')!))!);
+  return [
+    for (final el in opf.descendants.whereType<XmlElement>())
+      if (el.localName.toLowerCase() == 'subject') collapseWhitespace(el.innerText),
+  ];
+}
+
 BookMetadata _metadata(XmlDocument opf, String? filename) {
   String? first(String local) {
     for (final el in opf.descendants.whereType<XmlElement>()) {

@@ -593,7 +593,7 @@ void main() {
       'books': [
         {...book('both'), 'tags': ['Fantasy', 'Mine'], 'series': 'Saga', 'seriesIndex': 2},
         // Taken out of its series here: it stays out.
-        {...book('cleared'), 'series': ''},
+        {...book('cleared'), 'series': '', 'literature': false},
         book('bare'),
       ],
     });
@@ -603,7 +603,7 @@ void main() {
           ...book('both'), 'tags': ['fantasy', 'Theirs'], 'series': 'Other Saga', 'seriesIndex': 5, 'print': 'AAAA', //
           'anthology': true, 'literature': true,
         },
-        {...book('cleared'), 'series': 'Back Again', 'seriesIndex': 1},
+        {...book('cleared'), 'series': 'Back Again', 'seriesIndex': 1, 'literature': true},
         {...book('bare'), 'series': 'Found There', 'seriesIndex': 3, 'tags': ['Lent']},
         {...book('new'), 'tags': ['Brought'], 'series': 'New Saga', 'seriesIndex': 1},
       ],
@@ -617,6 +617,7 @@ void main() {
     expect(byId['both']!['print'], 'AAAA', reason: 'a print of the same text, made there');
     expect(byId['both']!['anthology'], isTrue, reason: 'in the anthology on either phone');
     expect(byId['both']!['literature'], isTrue, reason: 'and in Literature');
+    expect(byId['cleared']!['literature'], isFalse, reason: 'but what was moved to Ideas here stays there');
     expect((byId['cleared']!['series'], byId['cleared']!.containsKey('seriesIndex')), ('', false));
     expect((byId['bare']!['series'], byId['bare']!['seriesIndex']), ('Found There', 3));
     expect(byId['bare']!['tags'], ['Lent']);

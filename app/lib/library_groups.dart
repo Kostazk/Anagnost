@@ -120,13 +120,14 @@ List<SaveGroup> groupsByKind(List<LibraryEntry> books, SaveKind Function(Library
 
 /// What of [books] may be literature, by [LiteraryKind], for their reader to
 /// pick from: recordings, books, and what is called a poem or a story by its
-/// title or its tags. Only the reader can tell which of them are.
+/// title or its tags. Only the reader can tell which of them are; nothing
+/// that was put on a side already is asked about again.
 Map<LiteraryKind, List<LibraryEntry>> perhapsLiterature(
     Iterable<LibraryEntry> books, SaveKind Function(LibraryEntry) kind) {
   final of = {for (final k in LiteraryKind.values) k: <LibraryEntry>[]};
   for (final e in books) {
     final k = LiteraryKind.of(kind(e));
-    if (e.literature || (k == LiteraryKind.piece && !_literary(e))) continue;
+    if (e.side != null || e.literature || (k == LiteraryKind.piece && !_literary(e))) continue;
     of[k]!.add(e);
   }
   return {

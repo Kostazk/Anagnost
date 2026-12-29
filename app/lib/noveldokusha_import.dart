@@ -202,6 +202,9 @@ Future<int> _importLocalBook(LibraryStore store, _NdBook b, Map<int, String> tex
   file.writeAsBytesSync(_epub(title, [for (final c in withText) (title: c.title, html: _bodyToHtml(c.body))]));
   final entry = await store.importFile(PickedFile(path: file.path, name: '$title.epub', mime: 'application/epub+zip'));
 
+  // A web novel still, though a book now.
+  if (entry.side == null) await store.setLiterature({entry.id}, true);
+
   // The place: NovelDokusha's last chapter, among those with text.
   final at = b.lastRead == null ? -1 : withText.indexWhere((c) => c.url == b.lastRead);
   if (at > 0) {

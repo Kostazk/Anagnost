@@ -75,6 +75,17 @@ void main() {
           [_one.join('\n'), _two.join('\n')]);
     });
 
+    test('not one of its short lines is lost, nor a short paragraph on a page of blocks', () {
+      expect(read('<div class="poem">${[for (final l in ['The harbour,', 'so,', 'O', '&nbsp;', 'low tide.', 'Home.']) '<div>$l</div>'].join()}</div>'),
+          ['The harbour,\nso,\nO', 'low tide.\nHome.']);
+      final page = extractArticle(
+          '<html><head><title>Low Water</title></head><body><article><h1>Low Water</h1>'
+          '${[_about, 'So what?', _about.replaceAll('drawer', 'box'), 'Share'].map((p) => '<div class="t">$p</div>').join()}'
+          '<div class="tools">Print</div></article></body></html>',
+          url: Uri.parse('https://harbour.example/low-water'));
+      expect([for (final b in blocksFromHtml(page.html)) b.text].skip(2), [_about, 'So what?', _about.replaceAll('drawer', 'box')]);
+    });
+
     test('typed in its lines', () {
       expect(read('<pre class="wp-block-verse">${_one.join('\n')}\n\n${_two.join('\n')}</pre>'),
           [_one.join('\n'), _two.join('\n')]);
