@@ -4,6 +4,7 @@
 // Comfortable, in place of the settings it has no use for.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
@@ -196,6 +197,66 @@ void main() {
       }
       expect(right.last.$2.right, 717, reason: 'and under it to the margin');
     });
+  });
+
+  testWidgets('their paper is one sheet with the ground round it: no edge down the middle, nor at the top', (tester) async {
+    unfolded(tester);
+    const paper = BoxDecoration(
+      gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFFFFF), Color(0xFF000000)]),
+    );
+    const around = EdgeInsets.only(top: 60, bottom: 30);
+    final sheet = GlobalKey();
+    Future<List<Color>> at(List<Offset> places, {required bool one}) async {
+      await tester.pumpWidget(MaterialApp(
+        home: RepaintBoundary(
+          key: sheet,
+          child: DecoratedBox(
+            decoration: paper,
+            child: Padding(
+              padding: around,
+              child: PagedBook(
+                layout: book(chapters: 1),
+                look: look(tight: true),
+                controller: PagedController(),
+                startUnit: 0,
+                marked: ValueNotifier(-1),
+                word: ValueNotifier(WordMark.none),
+                chapterName: (c) => 'Part ${c + 1}',
+                onPage: (unit, {required byHand}) {},
+                onTapMiddle: () {},
+                onHold: (item, offset) {},
+                pictureOf: (block, size) => SizedBox.fromSize(size: size),
+                spread: true,
+                paper: paper,
+                oneSheet: one ? around : null,
+                bottomInset: tightFoot,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return (await tester.runAsync(() async {
+        final image = await (sheet.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        return [
+          for (final p in places)
+            Color(0xFF000000 | bytes.getUint32((p.dy.toInt() * 723 + p.dx.toInt()) * 4) >> 8),
+        ];
+      }))!;
+    }
+
+    // Either side of the fold, between the columns; and over the first line and
+    // outside the book.
+    const places = [Offset(360, 400), Offset(363, 400), Offset(300, 58), Offset(300, 61)];
+    int apart(Color a, Color b) => ((a.r - b.r).abs() * 255).round();
+    final one = await at(places, one: true);
+    expect(apart(one[0], one[1]), lessThan(3));
+    expect(apart(one[2], one[3]), lessThan(3));
+    final each = await at(places, one: false);
+    expect(apart(each[0], each[1]), greaterThan(40), reason: 'as it is seen here with a sheet to each');
   });
 
   group('in the reader', () {

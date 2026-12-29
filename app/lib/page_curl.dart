@@ -39,6 +39,7 @@ class PageCurl extends StatefulWidget {
     required this.paper,
     this.scene,
     this.sceneWash,
+    this.oneSheet,
     required this.onSettled,
     this.spread = false,
     this.crease,
@@ -66,6 +67,12 @@ class PageCurl extends StatefulWidget {
   /// Painted, it hides the leaf beneath as the paper does.
   final Decoration? scene;
   final Color? sceneWash;
+
+  /// The paper laid as one sheet over two pages, each its own part of it, and
+  /// this far past them, as it is on the screen behind: with no shade of a
+  /// binding between them (see [crease]), an edge showed where the paper of one
+  /// met the other's. Null for a sheet to each.
+  final EdgeInsets? oneSheet;
 
   /// An item came to rest; [byHand] when the reader turned to it.
   final void Function(int index, {required bool byHand}) onSettled;
@@ -349,7 +356,7 @@ class _PageCurlState extends State<PageCurl> with SingleTickerProviderStateMixin
       );
 
   Widget _paperLeaf(BuildContext context, int index, int side) {
-    final scene = widget.scene;
+    final scene = widget.scene ?? (widget.oneSheet == null ? null : widget.paper);
     Widget make() => RepaintBoundary(
           child: scene == null
               ? DecoratedBox(
@@ -361,6 +368,7 @@ class _PageCurlState extends State<PageCurl> with SingleTickerProviderStateMixin
                     scene,
                     widget.sceneWash ?? const Color(0x00000000),
                     whole: _size,
+                    around: widget.oneSheet ?? EdgeInsets.zero,
                     side: side,
                     dpr: MediaQuery.devicePixelRatioOf(context),
                   ),
@@ -584,29 +592,37 @@ class Crease extends CustomPainter {
 }
 
 /// A leaf's part of the scene's ground laid over the whole curl ([whole]:
-/// the right leaf of two is its right half), with the wash over it.
+/// the right leaf of two is its right half) and [around] it, with the wash
+/// over it.
 class _SceneLeaf extends CustomPainter {
   // A scene's painting coming in later is drawn when it comes.
-  _SceneLeaf(this.scene, this.wash, {required this.whole, required this.side, required this.dpr})
+  _SceneLeaf(this.scene, this.wash,
+      {required this.whole, required this.around, required this.side, required this.dpr})
       : super(repaint: sceneArtReady);
 
   final Decoration scene;
   final Color wash;
   final Size whole;
+  final EdgeInsets around;
   final int side;
   final double dpr;
 
   @override
   void paint(Canvas canvas, Size size) {
     final leaf = Offset.zero & size;
-    final full = whole.isEmpty ? leaf : Offset(-side * size.width, 0) & whole;
+    final full = around.inflateRect(whole.isEmpty ? leaf : Offset(-side * size.width, 0) & whole);
     paintGround(canvas, full, scene, dpr, only: leaf);
     canvas.drawRect(leaf, Paint()..color = wash);
   }
 
   @override
   bool shouldRepaint(_SceneLeaf old) =>
-      old.scene != scene || old.wash != wash || old.whole != whole || old.side != side || old.dpr != dpr;
+      old.scene != scene ||
+      old.wash != wash ||
+      old.whole != whole ||
+      old.around != around ||
+      old.side != side ||
+      old.dpr != dpr;
 }
 
 /// The paper's colour: its own, or the first of its gradient's.

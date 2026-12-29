@@ -430,6 +430,7 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
           paper: style.paper,
           scene: style.scene,
           sceneWash: style.sceneWash,
+          oneSheet: tight ? MediaQuery.paddingOf(context) : null,
           crease: tight ? null : style.crease,
           spiral: tight ? null : style.spiral,
           tapToTurn: prefs.tapToTurn,

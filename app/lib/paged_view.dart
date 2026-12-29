@@ -376,6 +376,7 @@ class PagedBook extends StatefulWidget {
     this.paper = const BoxDecoration(),
     this.scene,
     this.sceneWash,
+    this.oneSheet,
     this.crease,
     this.spiral,
     this.tapToTurn = true,
@@ -435,6 +436,10 @@ class PagedBook extends StatefulWidget {
   /// [sceneWash] over it ("Scene behind the page"; see PageCurl.scene).
   final Decoration? scene;
   final Color? sceneWash;
+
+  /// As [PageCurl.oneSheet]: what of the screen is outside the book, when its
+  /// paper lies over two pages as one.
+  final EdgeInsets? oneSheet;
 
   /// The shade of the binding between two open pages.
   final Color? crease;
@@ -1337,6 +1342,7 @@ class _PagedBookState extends State<PagedBook> {
               paper: widget.paper,
               scene: widget.scene,
               sceneWash: widget.sceneWash,
+              oneSheet: widget.spread ? widget.oneSheet : null,
               spread: widget.spread,
               crease: widget.crease,
               spiral: widget.spiral,

@@ -3767,6 +3767,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             paper: style.paper,
             scene: style.scene,
             sceneWash: style.sceneWash,
+            oneSheet: tight ? insets : null,
             crease: tight ? null : style.crease,
             spiral: tight ? null : style.spiral,
             tapToTurn: _prefs.tapToTurn,
