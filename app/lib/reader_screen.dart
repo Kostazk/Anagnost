@@ -725,22 +725,25 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   late final String? _hyphenKey =
       _direction == TextDirection.ltr ? HyphenationPatterns.keyFor(_book.metadata.language) : null;
 
-  /// Words broken at lines' ends, as in a printed book: with justified text,
-  /// once the book's language's patterns are loaded. No setting of its own.
+  /// Words broken at lines' ends, as in a printed book: with justified text
+  /// and on tight pages, once the book's language's patterns are loaded. No
+  /// setting of its own.
   Hyphenator? get _hyphenator {
     final key = _hyphenKey;
-    if (!_type.justify || key == null) return null;
+    if (!(_type.justify || _style.look.tight) || key == null) return null;
     return HyphenationPatterns.ready(key);
   }
 
-  /// Loads the patterns when text is justified; the page is set again, in
+  /// Loads the patterns when words are broken; the page is set again, in
   /// its place, once they are in (most often before the first frame of text
   /// is drawn, as the book opens).
   void _loadHyphenation() {
     final key = _hyphenKey;
-    if (!_type.justify || key == null || HyphenationPatterns.ready(key) != null) return;
+    // (Asked before the page's look is known, so by the setting.)
+    bool breaks() => _type.justify || _prefs.tightPages;
+    if (!breaks() || key == null || HyphenationPatterns.ready(key) != null) return;
     unawaited(HyphenationPatterns.load(key).then((h) {
-      if (h == null || !mounted || !_type.justify) return;
+      if (h == null || !mounted || !breaks()) return;
       if (!_inPages) _keepAnchor();
       setState(() {});
     }));
@@ -1515,9 +1518,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if (cutouts.isEmpty || cutouts.every((r) => r.bottom < safe.top - 1)) return safe;
     final width = MediaQuery.sizeOf(context).width - safe.horizontal;
     final spread = _inPages && _prefs.pageLayout != PageLayout.one && width >= 600;
-    final side = _style.look.sideInset(spread ? width / 2 : width);
-    final left = safe.left + side;
-    final right = safe.left + width - side;
+    final leaf = spread ? width / 2 : width;
+    final left = safe.left + _style.look.leafSides(leaf, side: spread ? 0 : null).start;
+    final right = safe.left + width - _style.look.leafSides(leaf, side: spread ? 1 : null).end;
     final over = cutouts.any((r) => r.right > left && r.left < right);
     if (over && _inPages) return safe;
     _underCamera = over;
@@ -2783,6 +2786,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           : () => unawaited(showVoiceSheet(context, _listen, settings: () => unawaited(showListenSheet(context, _listen)))),
       onExpand: voice != null ? () => _reader.follow() : _openNowPlaying,
       dock: rail,
+      capsule: _inPages && _style.look.tight,
       expanded: _playerExpanded,
       onToggle: () {
         (_inPages ? _chrome : _scrollBars).value = true;
@@ -3727,6 +3731,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     // and lets pages lie open on a wide window in either orientation.
     final width = size.width - insets.horizontal;
     final spread = _prefs.pageLayout != PageLayout.one && width >= 600;
+    // Its columns end beside the fold, which tells the two apart by itself:
+    // the binding's shade would lie on their letters.
+    final tight = spread && style.look.tight;
     return Stack(
       // The glow reaches past the safe area, as on the scrolling page.
       clipBehavior: Clip.none,
@@ -3754,14 +3761,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             pictureOf: (b, size) => _pictureImage(context, b, size.width, size.height),
             turn: _prefs.pages ? PageTurn.byName(_prefs.pageTurn) : PageTurn.slide,
             vertical: !_prefs.pages,
-            bottomInset: 92,
+            bottomInset: tight ? tightFoot : 92,
             gutter: spread ? foldGutter(context, insets) : 0,
             spread: spread,
             paper: style.paper,
             scene: style.scene,
             sceneWash: style.sceneWash,
-            crease: style.crease,
-            spiral: style.spiral,
+            crease: tight ? null : style.crease,
+            spiral: tight ? null : style.spiral,
             tapToTurn: _prefs.tapToTurn,
             endButton: widget.onReachedEnd != null ? _more(context) : (_canFinish ? _finishButton(context) : null),
             marks: _markedUnits,

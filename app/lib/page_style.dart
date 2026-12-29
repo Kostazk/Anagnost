@@ -3,7 +3,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'contrast.dart' show readAloudInks;
 import 'page_tone.dart';
-import 'paged_view.dart' show PageLook;
+import 'paged_view.dart' show PageLook, tightLineHeight;
 import 'prefs.dart';
 import 'premium.dart' show openTone;
 import 'theme.dart';
@@ -39,6 +39,7 @@ class PageStyle {
     final ink = tone.inkOf(context);
     final accent = tone.accentOf(context);
     final dark = tone.dark || (tone.isApp && Skin.isDark(context));
+    final tight = isTight(context, prefs);
     // Dusk's word was washed at half strength, where only a near-white ink
     // read on it: there, as on the light papers, at a little over a third.
     final sentenceWash = tone.isApp ? Skin.sentenceWash(context) : accent.withValues(alpha: tone.dark ? 0.22 : 0.16);
@@ -58,7 +59,7 @@ class PageStyle {
       size: type.textSize,
       font: type.bookFont,
       language: language,
-      height: type.lineHeight,
+      height: tight ? tightLineHeight : type.lineHeight,
       spacing: type.letterSpacing,
       weight: type.textWeight,
     ).copyWith(color: ink);
@@ -85,8 +86,9 @@ class PageStyle {
         textScaler: scaler,
         lineWidth: _measure(body, scaler, type.lineWidth),
         justify: type.justify,
-        indent: type.indent,
+        indent: tight || type.indent,
         margin: type.margin,
+        tight: tight,
       ),
       ink: ink,
       ornamentInk: tone.inkSoft ?? Skin.inkSoftOn(context),
@@ -100,12 +102,21 @@ class PageStyle {
     );
   }
 
+  /// Whether pages lie side by side in twos, on this screen.
+  static bool twoPages(BuildContext context, ListeningPrefs prefs) =>
+      (prefs.pages || prefs.pageLayout == PageLayout.two) &&
+      prefs.pageLayout != PageLayout.one &&
+      MediaQuery.sizeOf(context).width >= 600;
+
+  /// Whether those are set tight, with line spacing, margins and paragraphs of
+  /// their own in place of the reader's (see [PageLook.tight]).
+  static bool isTight(BuildContext context, ListeningPrefs prefs) => prefs.tightPages && twoPages(context, prefs);
+
   /// How wide a page of text is on this screen: half of it where two lie
   /// side by side (see the reader's pages).
   static double pageWidth(BuildContext context, ListeningPrefs prefs) {
     final screen = MediaQuery.sizeOf(context).width;
-    final pages = prefs.pages || prefs.pageLayout == PageLayout.two;
-    return pages && prefs.pageLayout != PageLayout.one && screen >= 600 ? screen / 2 : screen;
+    return twoPages(context, prefs) ? screen / 2 : screen;
   }
 
   /// Whether [LineWidth] changes anything in a page [width] wide: on a phone

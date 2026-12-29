@@ -22,6 +22,14 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   and the lines of a song. The voice reads on over the end of a line, as the sentence does. What you have saved
   already has its lines the next time you open it, unless its page made each line a block of its own: that has
   to be saved again. An e-mail or an old text file broken at a fixed width is still joined into paragraphs.
+- **Two columns, set tight.** Where two pages lie side by side, Page layout has a choice under it: Comfortable, the
+  page as you set it, or Tight. Tight holds about a third more: closer lines, narrow margins, paragraphs told by
+  their indent alone, and long words broken at the end of a line where the book's language allows it, never on
+  two lines running. The title stands once, at the top left, and the pages' numbers in the bottom corners. The
+  player is a small capsule between them, in a line of its own, so it covers none of the text: it plays and
+  pauses, says how long is left, and its arrow, or a tap on the page, brings the rest. Your text size and font
+  stay as they are, and so do your line spacing, margins and paragraphs, for when you go back. A video read in
+  its own voice has its page set the same way, its buttons in the one line at the foot.
 - **Short lines are not lost.** A line of a word or two, on a page that makes each line or paragraph a plain
   box, was taken for a leftover of the page and dropped.
 - **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title

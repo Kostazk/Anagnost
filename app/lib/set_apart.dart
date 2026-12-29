@@ -150,7 +150,7 @@ Apart? apartOf(ReadingLayout l, int i, PageLook look, double width) {
   var over = 0.0;
   if (begins && before != null) {
     final had = before.block == null || before.block!.role == BlockRole.heading
-        ? 18.0
+        ? headingBelow(look)
         : _placesIn(l)[i - 1] == null
             ? plain
             : math.max(plain, em * 0.6);
@@ -166,7 +166,7 @@ Apart? apartOf(ReadingLayout l, int i, PageLook look, double width) {
               : p.listOn
                   ? math.max(em * 0.25, plain * 0.55)
                   : head
-                      ? 18.0
+                      ? headingBelow(look)
                       : ends
                           ? math.max(plain, em * 0.6)
                           : plain;

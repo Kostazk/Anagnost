@@ -246,6 +246,8 @@ class _LookRowsState extends State<LookRows> {
       _wide = PageStyle.widthCounts(context, type, page, language: widget.language);
       _margins = !_wide || PageStyle.marginCounts(context, type, page, language: widget.language);
     }
+    // Tight pages have their own lines and margins.
+    final tight = PageStyle.isTight(context, _prefs);
     final margins = _row(
       context,
       'Margins',
@@ -287,26 +289,27 @@ class _LookRowsState extends State<LookRows> {
           sign: (color) => Icon(Icons.add_rounded, size: 20, color: color),
         ),
       ]),
-      _row(
-        context,
-        'Line spacing',
-        _choices<double>(
+      if (!tight)
+        _row(
+          context,
           'Line spacing',
-          const [(1.45, 'Compact'), (1.6, 'Normal'), (1.8, 'Relaxed')],
-          value: type.lineHeight,
-          set: (v) => type.lineHeight = v,
-          sign: (v, color) => Icon(
-            v < 1.5
-                ? Icons.density_small_rounded
-                : v < 1.7
-                    ? Icons.density_medium_rounded
-                    : Icons.density_large_rounded,
-            size: 19,
-            color: color,
+          _choices<double>(
+            'Line spacing',
+            const [(1.45, 'Compact'), (1.6, 'Normal'), (1.8, 'Relaxed')],
+            value: type.lineHeight,
+            set: (v) => type.lineHeight = v,
+            sign: (v, color) => Icon(
+              v < 1.5
+                  ? Icons.density_small_rounded
+                  : v < 1.7
+                      ? Icons.density_medium_rounded
+                      : Icons.density_large_rounded,
+              size: 19,
+              color: color,
+            ),
           ),
         ),
-      ),
-      if (_wide)
+      if (!tight && _wide)
         _row(
           context,
           'Line width',
@@ -330,7 +333,7 @@ class _LookRowsState extends State<LookRows> {
             ),
           ),
         )
-      else
+      else if (!tight)
         margins,
       _row(
         context,
@@ -358,7 +361,7 @@ class _LookRowsState extends State<LookRows> {
           sign: (w, color) => _letters(color, weight: w),
         ),
       ),
-      if (_wide && _margins) margins,
+      if (!tight && _wide && _margins) margins,
     ];
     return LayoutBuilder(
       builder: (context, box) {

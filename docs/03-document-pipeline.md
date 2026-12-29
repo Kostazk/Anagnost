@@ -804,7 +804,7 @@ How it is kept, and why backups name it but leave its audio out, is in
 
 ## 3.13 Hyphenation, where text is laid out only (2.15.0)
 
-With Justify text on, a body paragraph in a book whose language has patterns is set with
+With Justify text on, or on tight pages, a body paragraph in a book whose language has patterns is set with
 soft hyphens (U+00AD) where its words may break; the book's text, its units and offsets,
 and what the voice is given never change ([ADR-036](10-decisions-adr.md#adr-036)).
 
@@ -816,6 +816,11 @@ and what the voice is given never change ([ADR-036](10-decisions-adr.md#adr-036)
   only letters the patterns know; left-to-right books only. In pages, no more than two
   hyphenated lines in a row: the third's soft hyphen is taken out and the paragraph set
   again (at most four rounds).
+- **Tight pages** (two side by side, `PageLook.tight`) are hyphenated with a ragged edge too, more
+  sparingly (`setHyphenated`, `hyphenLongWord`): words of eight letters or more, three of them on
+  either side of the hyphen; never two lines in a row; and the lines take the column's whole width,
+  so a break whose hyphen would not fit in it is taken out. Past sixteen rounds the rest of the
+  paragraph has none. A language without patterns (Greek) is set tight without them.
 - **Offsets.** `Hyphenated` maps between the book's offsets and the set text's by binary
   search. In pages, `_Laid.toPainter` and `toText` carry the sentence and word washes,
   saved quotes (washed and underlined), page starts, long-press places and TalkBack's text

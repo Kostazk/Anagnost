@@ -7,6 +7,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'greek_text.dart';
 import 'listen_sheet.dart' show trimSpeed;
 import 'now_playing.dart' show PlayerCoverHero;
+import 'paged_view.dart' show tightFoot;
 import 'player_controls.dart';
 import 'rolling_text.dart';
 import 'scheduler.dart';
@@ -38,6 +39,7 @@ class ReaderPlayerBar extends StatelessWidget {
     required this.onVoice,
     required this.onExpand,
     this.dock = false,
+    this.capsule = false,
     this.expanded,
     this.onToggle,
     this.title = '',
@@ -99,6 +101,10 @@ class ReaderPlayerBar extends StatelessWidget {
 
   /// A phone on its side: one floating row over the text (see [_dock]).
   final bool dock;
+
+  /// Put away, it stands in the line at the foot of tight pages, between
+  /// their numbers, and takes none of the text's (see [_capsule]).
+  final bool capsule;
   final ValueListenable<bool>? expanded;
   final VoidCallback? onToggle;
 
@@ -118,7 +124,11 @@ class ReaderPlayerBar extends StatelessWidget {
         duration: Motion.of(context, Motion.standard),
         curve: Motion.out,
         alignment: Alignment.bottomCenter,
-        child: open ? _expanded(context) : _compact(context),
+        child: open
+            ? _expanded(context)
+            : capsule
+                ? _capsule(context)
+                : _compact(context),
       ),
     );
   }
@@ -176,6 +186,100 @@ class ReaderPlayerBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The player in a line of its own: play, what is left, and the way to the
+  /// rest of it. Drawn 40 high, and the whole line's height to touch.
+  Widget _capsule(BuildContext context) {
+    final onDark = Skin.onDark(context);
+    const drawn = 40.0;
+    const round = (tightFoot - drawn) / 2;
+    return Center(
+      heightFactor: 1,
+      child: SizedBox(
+        key: const ValueKey('player-capsule'),
+        height: tightFoot,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              top: round,
+              bottom: round,
+              left: Gap.s,
+              right: Gap.s,
+              child: DecoratedBox(
+                decoration: Skin.panel(
+                  context,
+                  BoxDecoration(
+                    color: Skin.darkOn(context),
+                    borderRadius: BorderRadius.circular(drawn / 2),
+                    boxShadow: Skin.lift(context),
+                  ),
+                  lit: true,
+                ),
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // A finger beside the small disc is on it all the same.
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: layout.isEmpty ? null : onPlay,
+                  child: SizedBox(
+                    width: Gap.s + drawn + Gap.s,
+                    child: Center(
+                      child: PlayButton(
+                        player: player,
+                        voice: voice,
+                        disc: drawn - 8,
+                        onTap: layout.isEmpty ? null : onPlay,
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  child: Tooltip(
+                    message: 'Expand player',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onToggle,
+                      child: SizedBox(
+                        height: tightFoot,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ValueListenableBuilder<int>(
+                              valueListenable: cursor,
+                              builder: (context, u, _) => Text(
+                                _leftIn(_at(u).minutes),
+                                maxLines: 1,
+                                style: Skin.ui(size: 13, weight: FontWeight.w600, color: onDark, tabular: true),
+                              ),
+                            ),
+                            const SizedBox(width: Gap.s),
+                            Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: onDark),
+                            const SizedBox(width: Gap.s + Gap.m),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// "6 min left", "1 h 20 min left".
+  static String _leftIn(int minutes) {
+    if (minutes < 1) return 'Under 1 min left';
+    final h = minutes ~/ 60, m = minutes % 60;
+    return '${[if (h > 0) '$h h', if (m > 0) '$m min'].join(' ')} left';
   }
 
   /// Where [u] stands: its chapter, the chapter's span, the minutes left and

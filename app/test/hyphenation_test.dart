@@ -129,8 +129,60 @@ void main() {
     test('no more than two hyphenated lines in a row', () {
       HyphenSpot spot(int at, double top) => (at: at, lineTop: top, paintAt: Offset.zero);
       int lineOf(double y) => y ~/ 10;
-      expect(thirdHyphenInARow([spot(1, 0), spot(5, 10), spot(9, 30)], lineOf), isNull);
-      expect(thirdHyphenInARow([spot(1, 0), spot(5, 10), spot(9, 20), spot(12, 30)], lineOf), 9);
+      expect(hyphenToTakeOut([spot(1, 0), spot(5, 10), spot(9, 30)], lineOf), isNull);
+      expect(hyphenToTakeOut([spot(1, 0), spot(5, 10), spot(9, 20), spot(12, 30)], lineOf), 9);
+    });
+
+    test('with a ragged edge never two in a row, nor one there is no room for', () {
+      HyphenSpot spot(int at, double top, [double x = 0]) => (at: at, lineTop: top, paintAt: Offset(x, 0));
+      int lineOf(double y) => y ~/ 10;
+      expect(hyphenToTakeOut([spot(1, 0), spot(5, 20), spot(9, 40)], lineOf, most: 1, end: 90), isNull);
+      expect(hyphenToTakeOut([spot(1, 0), spot(5, 20), spot(9, 30)], lineOf, most: 1, end: 90), 9);
+      expect(hyphenToTakeOut([spot(1, 0), spot(5, 20, 95), spot(9, 30)], lineOf, most: 1, end: 90), 5);
+    });
+
+    test('there only long words break, with some of the word on either side', () {
+      final h = Hyphenator.parse('@mins 2 2\nx1y\nab\n');
+      String broken(String text) => h.hyphenate(text, longOnly: true).text.replaceAll(softHyphen, '-');
+      expect(h.hyphenate('xyabab xyababxyab end').text.replaceAll(softHyphen, '-'), 'xyabab xyababx-yab end');
+      expect(broken('ababxyab ababxyxy ababxya end'), 'ababx-yab ababx-yxy ababxya end');
+      expect(h.hyphenate('ababxya end').text.replaceAll(softHyphen, '-'), 'ababx-ya end',
+          reason: 'kept apart from the other way of the same text');
+      expect(h.hyphenate('ababxya end', longOnly: true).isPlain, isTrue);
+    });
+
+    test('a paragraph with a ragged edge is set so, and one that is justified as before', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const style = TextStyle(fontSize: 10);
+      final hyphen = hyphenPainter(style, TextScaler.noScaling);
+      final english = patterns('en-us');
+      final text = List.filled(12, 'extraordinary circumstances notwithstanding, the congregation '
+          'deliberately encourages philosophical understanding of internationalisation').join(' ');
+      for (final width in [170.0, 175.0, 183.0, 240.0, 337.0]) {
+        TextPainter layOut(String shown) => TextPainter(
+              text: TextSpan(text: shown, style: style),
+              textDirection: TextDirection.ltr,
+            )..layout(maxWidth: width);
+        final set = setHyphenated(english.hyphenate(text, longOnly: true), layOut: layOut, hyphen: hyphen, ragged: width);
+        final lines = set.painter.computeLineMetrics();
+        final ends = [for (final s in set.spots) lineAt(lines, s.lineTop)];
+        expect(ends, isNotEmpty, reason: '$width wide');
+        for (var i = 1; i < ends.length; i++) {
+          expect(ends[i], greaterThan(ends[i - 1] + 1), reason: 'two lines running, $width wide');
+        }
+        for (final s in set.spots) {
+          expect(s.paintAt.dx + hyphen.width, lessThanOrEqualTo(width + 0.5), reason: '$width wide');
+        }
+        expect(set.text.original, text);
+        expect(withoutSoftHyphens(set.text.text), text);
+        set.painter.dispose();
+      }
+    });
+
+    test('some of its hyphens alone', () {
+      final all = Hyphenated('abcdef', const [2, 4]);
+      expect(all.only({5}).breaks, [4], reason: 'the second soft hyphen is at 5 in the text as set');
+      expect(all.only(const {}).isPlain, isTrue);
     });
   });
 

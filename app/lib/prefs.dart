@@ -169,6 +169,7 @@ class ListeningPrefs implements PageType {
     this.margin = 22,
     this.lineWidth = LineWidth.comfortable,
     this.pageLayout = PageLayout.auto,
+    this.tightPages = false,
     this.justify = false,
     this.indent = false,
     this.pages = false,
@@ -540,6 +541,7 @@ class ListeningPrefs implements PageType {
         ...typeJson(),
         'greek': greek.typeJson(),
         'pageLayout': pageLayout.name,
+        'tightPages': tightPages,
         'pages': pages,
         'fullScreen': fullScreen,
       };
@@ -550,6 +552,7 @@ class ListeningPrefs implements PageType {
     take(p);
     _takeGreek(look['greek']);
     pageLayout = p.pageLayout;
+    tightPages = p.tightPages;
     pages = p.pages;
     fullScreen = p.fullScreen;
   }
@@ -621,6 +624,10 @@ class ListeningPrefs implements PageType {
   @override
   LineWidth lineWidth;
   PageLayout pageLayout;
+
+  /// Two pages side by side set close, to hold more ("Tight"), and not as
+  /// the page's own settings have it ("Comfortable").
+  bool tightPages;
 
   /// Justified text instead of ragged right.
   @override
@@ -1017,6 +1024,7 @@ class ListeningPrefs implements PageType {
         'margin': margin,
         'lineWidth': lineWidth.name,
         'pageLayout': pageLayout.name,
+        'tightPages': tightPages,
         'justify': justify,
         'indent': indent,
         'pages': pages,
@@ -1202,6 +1210,7 @@ class ListeningPrefs implements PageType {
         margin: ((json['margin'] as num?)?.toDouble() ?? 22).clamp(0, 96).toDouble(),
         lineWidth: LineWidth.values.asNameMap()[json['lineWidth']] ?? LineWidth.comfortable,
         pageLayout: PageLayout.values.asNameMap()[json['pageLayout']] ?? PageLayout.auto,
+        tightPages: json['tightPages'] == true,
         justify: json['justify'] == true,
         indent: json['indent'] == true,
         pages: json['pages'] == true,

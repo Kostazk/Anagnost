@@ -77,7 +77,7 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
   static const _corner = Size(_tabWidth + _tuckedWidth + 12, _playerSize + 6);
 
   /// The room the reader's own pages keep at their foot for its player.
-  static const _foot = 92.0;
+  static double _footOf(PageStyle style) => style.look.tight ? tightFoot : 92;
 
   late final _clock = CaptionClock(widget.ranges);
   late int _unit = _clock.forUnit(widget.initialUnit).unit;
@@ -400,6 +400,7 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
     }
     final prefs = widget.prefs;
     final spread = prefs.pageLayout == PageLayout.two || (prefs.pages && prefs.pageLayout != PageLayout.one);
+    final tight = style.look.tight;
     return toned(
       context,
       style.tone,
@@ -421,14 +422,16 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
           onHold: (_, __) {},
           pictureOf: (_, __) => const SizedBox.shrink(),
           turn: prefs.pages ? PageTurn.byName(prefs.pageTurn) : PageTurn.slide,
-          bottomInset: _foot,
+          bottomInset: _footOf(style),
+          // The buttons fill that line here, with the video's time in it.
+          footNumbers: !tight,
           gutter: spread ? foldGutter(context, MediaQuery.paddingOf(context)) : 0,
           spread: spread,
           paper: style.paper,
           scene: style.scene,
           sceneWash: style.sceneWash,
-          crease: style.crease,
-          spiral: style.spiral,
+          crease: tight ? null : style.crease,
+          spiral: tight ? null : style.spiral,
           tapToTurn: prefs.tapToTurn,
           highlights: widget.highlights,
           onTapText: _tapped,
@@ -472,14 +475,14 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
           Positioned(
             left: 0,
             right: 0,
-            bottom: _foot - 8,
+            bottom: _footOf(style) - 8,
             child: Center(child: BackToReadingPill(detached: _detached, onTap: _backToReading)),
           ),
           Positioned(
             left: 10,
             right: 10,
             bottom: 0,
-            height: _foot - 12,
+            height: style.look.tight ? tightFoot : 80,
             child: ListenableBuilder(listenable: _shown, builder: (context, _) => _buttons(context, style)),
           ),
         ],
@@ -504,7 +507,9 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
       );
 
   Widget _buttons(BuildContext context, PageStyle style) {
-    final small = style.look.status.copyWith(fontSize: 13, letterSpacing: 0);
+    // In one line on tight pages, as the reader's player is.
+    final tight = style.look.tight;
+    final small = style.look.status.copyWith(fontSize: 13, letterSpacing: 0, height: tight ? 1.25 : null);
     Widget button(IconData icon, String what, VoidCallback onTap) =>
         IconButton(tooltip: what, onPressed: onTap, color: style.ink, icon: Icon(icon));
     return Row(
@@ -521,7 +526,7 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
         Expanded(
           child: Text(
             _notice ?? '${clockTime(_time.floor())} / ${clockTime(_duration.floor())}',
-            maxLines: 4,
+            maxLines: tight ? 3 : 4,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: small,
@@ -542,7 +547,11 @@ class _YoutubeVoicePageState extends State<YoutubeVoicePage> with WidgetsBinding
           ),
         ),
         button(Icons.fast_rewind_rounded, 'Previous sentence', () => _step(-1)),
-        PlayButton(voice: _playingNow, onTap: () => _playing ? unawaited(_pause()) : _play()),
+        PlayButton(
+          voice: _playingNow,
+          disc: tight ? 40 : 54,
+          onTap: () => _playing ? unawaited(_pause()) : _play(),
+        ),
         button(Icons.fast_forward_rounded, 'Next sentence', () => _step(1)),
       ],
     );

@@ -23,7 +23,7 @@ String durationLabel(int minutes) {
 
 /// Play or pause, with a ring while the first sentence is being made.
 class PlayButton extends StatelessWidget {
-  const PlayButton({super.key, PlaybackScheduler? player, required this.onTap, this.voice})
+  const PlayButton({super.key, PlaybackScheduler? player, required this.onTap, this.voice, this.disc = 54})
       : assert(player != null || voice != null, 'A play button follows a player or a voice'),
         _player = player;
 
@@ -35,6 +35,9 @@ class PlayButton extends StatelessWidget {
   /// Whether the voice reads, when it is not [player]'s: this book reading
   /// on in the background while the page shows another chapter.
   final ValueListenable<bool>? voice;
+
+  /// How wide the button is drawn, without its ring.
+  final double disc;
 
   @override
   Widget build(BuildContext context) {
@@ -54,8 +57,8 @@ class PlayButton extends StatelessWidget {
           return Tooltip(
             message: speaking ? 'Pause' : 'Play',
             child: SizedBox(
-              width: 62,
-              height: 62,
+              width: disc + 8,
+              height: disc + 8,
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
@@ -71,11 +74,11 @@ class PlayButton extends StatelessWidget {
                     child: state == PlayState.loading
                         ? SizedBox(
                             key: const ValueKey('ring'),
-                            width: 60,
-                            height: 60,
+                            width: disc + 6,
+                            height: disc + 6,
                             child: CircularProgressIndicator(strokeWidth: 2.5, color: Skin.accentInkOf(context)),
                           )
-                        : const SizedBox(width: 60, height: 60),
+                        : SizedBox(width: disc + 6, height: disc + 6),
                   ),
                   Jelly.listen(
                     strength: 1.3,
@@ -94,8 +97,8 @@ class PlayButton extends StatelessWidget {
                             ? SketchDiscPainter(Skin.accentOf(context))
                             : null,
                         child: SizedBox(
-                        width: 54,
-                        height: 54,
+                        width: disc,
+                        height: disc,
                         // Play and pause turn into each other: the triangle's
                         // two halves straighten into the two bars and back,
                         // easing to a stop; the press answered at once. On
@@ -108,12 +111,12 @@ class PlayButton extends StatelessWidget {
                                   context,
                                   speaking ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                   key: ValueKey(speaking),
-                                  size: 32,
+                                  size: disc * 32 / 54,
                                   color: Skin.onAccentOf(context),
                                 ),
                               )
                             : Center(
-                                child: PlayPauseGlyph(playing: speaking, size: 32, color: Skin.onAccentOf(context)),
+                                child: PlayPauseGlyph(playing: speaking, size: disc * 32 / 54, color: Skin.onAccentOf(context)),
                               ),
                       ),
                       ),

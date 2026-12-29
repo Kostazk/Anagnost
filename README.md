@@ -95,8 +95,8 @@ when you ask. To be translated, an article is sent to DeepL.
 - **One plain look for every site**: boxes, quotations, lists and small tables keep their shape and
   lose the site's colours.
 - **An overview** at the edge of a long piece while you scroll, to see where you are in it.
-- **Pages or scrolling**, in one column or two. A folding phone's two screens have settings of
-  their own.
+- **Pages or scrolling**, in one column or two, and the two comfortable or tight. A folding phone's
+  two screens have settings of their own.
 - **Themes, papers and typefaces**, light and dark.
 
 ### Keeps what was worth it

@@ -192,6 +192,31 @@ void main() {
     expect(player.book.look.margin, 40);
   });
 
+  testWidgets('tight pages keep the buttons in the one line under the text', (tester) async {
+    final player = _Player(tester);
+    await player.open(prefs: ListeningPrefs(pageLayout: PageLayout.two, tightPages: true, textSize: 14));
+    await player.says(2.4);
+    expect(player.book.look.tight, isTrue);
+    expect(player.book.bottomInset, tightFoot);
+    final play = tester.getRect(find.byTooltip('Pause'));
+    expect(play.bottom, lessThanOrEqualTo(900));
+    for (final (said, at) in player.text) {
+      expect(at.bottom, lessThanOrEqualTo(900 - tightFoot), reason: said);
+    }
+    expect(play.top, greaterThanOrEqualTo(900 - tightFoot));
+    // The right hand column goes round the video, tucked away.
+    final right = player.text.where((t) => t.$2.left > 400).toList();
+    expect(right.first.$2.right, lessThanOrEqualTo(800 - 142));
+    expect(right.last.$2.right, 794);
+    // Its time is where the pages' numbers would be.
+    expect(find.text('2 / 2'), findsNothing);
+    expect(find.text('0:02 / 1:00'), findsOneWidget);
+    // Told that the video waits, it all still fits.
+    await player.says(2.4, still: 30);
+    expect(find.textContaining('The video is waiting'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a tap and the buttons go to a sentence', (tester) async {
     final player = _Player(tester);
     await player.open();

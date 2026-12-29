@@ -36,11 +36,12 @@ class PageLook {
     required this.indent,
     required this.margin,
     this.lineWidth = 720,
+    this.tight = false,
     this.wordInk,
     this.hyphenator,
   });
 
-  /// [look] hyphenating its justified text with [hyphenator] (null for none).
+  /// This look breaking its words with [hyphenator] (null for none).
   PageLook withHyphenator(Hyphenator? hyphenator) => identical(hyphenator, this.hyphenator)
       ? this
       : PageLook(
@@ -58,6 +59,7 @@ class PageLook {
           indent: indent,
           margin: margin,
           lineWidth: lineWidth,
+          tight: tight,
           wordInk: wordInk,
           hyphenator: hyphenator,
         );
@@ -85,6 +87,12 @@ class PageLook {
   final double margin;
   final double lineWidth;
 
+  /// Two pages side by side set as close as they read well, to hold a third
+  /// more ("Tight", beside "Comfortable"): margins of their own ([leafSides]),
+  /// paragraphs told by their indent alone, and the pages' number in the line
+  /// the player keeps at their foot ([tightFoot]).
+  final bool tight;
+
   // Keep the text and its hit surface the same width, even with generous
   // margins on a small cover display or a half-page.
   double sideInset(double available, {double gutter = 0}) => math.max(
@@ -92,15 +100,47 @@ class PageLook {
         math.min(math.max(margin, gutter), math.max(0, (available - 120) / 2)),
       );
 
-  /// Justified text's words broken at lines' ends with this language's
-  /// patterns; null for none (see hyphenation.dart).
+  /// How far in the text of a page [leaf] wide begins and ends: page [side] of
+  /// two (0 the first), or a page alone (null).
+  ({double start, double end}) leafSides(double leaf, {int? side, double gutter = 0}) {
+    if (!tight || side == null) {
+      final inset = sideInset(leaf, gutter: gutter);
+      return (start: inset, end: inset);
+    }
+    // Lines of the same length on both, with more room where they begin than
+    // where they end: a ragged edge leaves room of its own. The gap between
+    // them holds the fold, which is not in its middle.
+    const outer = _tightStart + _tightEnd;
+    final gap = math.max(_tightGap, outer - 2 * _tightEnd + 2 * gutter);
+    final line = math.max(1.0, math.min(lineWidth, (2 * leaf - outer - gap) / 2));
+    // What a wide screen has left over goes round the two.
+    final spare = (2 * leaf - outer - gap - 2 * line) / 2;
+    return side == 0
+        ? (start: _tightStart + spare, end: leaf - _tightStart - spare - line)
+        : (start: leaf - _tightEnd - spare - line, end: _tightEnd + spare);
+  }
+
+  static const _tightStart = 22.0;
+  static const _tightEnd = 6.0;
+  static const _tightGap = 21.0;
+
+  /// Words broken at lines' ends with this language's patterns, in justified
+  /// text, and the long ones in [tight] text; null for none (see
+  /// hyphenation.dart).
   final Hyphenator? hyphenator;
 
   /// Everything the laid-out pages depend on: what changes where lines
   /// break, and the colours painted with them.
-  Object get key =>
-      Object.hash(text, heading, chapterHeading, title, label, textScaler, justify, indent, margin, lineWidth, hyphenator);
+  Object get key => Object.hash(
+      text, heading, chapterHeading, title, label, textScaler, justify, indent, margin, lineWidth, tight, hyphenator);
 }
+
+/// How far apart [PageLook.tight] lines are, as a share of the text size.
+const tightLineHeight = 1.37;
+
+/// The line at the foot of [PageLook.tight] pages, for their numbers and the
+/// player between them: what they are given as [PagedBook.bottomInset].
+const tightFoot = 54.0;
 
 /// How long a look must stay unchanged, after a change just made, before
 /// the pages are cut again for the next (see _PagedBookState._takeLook).
@@ -164,10 +204,21 @@ enum PageTurn {
 
 /// The first line's indent, as a share of the text size.
 const indentEm = 1.6;
+const _tightIndentEm = 1.0;
 
 /// The gap after a paragraph: a line's breath when spaced, a hair when
-/// indented (the indent marks the new paragraph).
-double paragraphGap(PageLook look) => look.indent ? 2 : look.textScaler.scale(look.text.fontSize ?? 19) * 0.8;
+/// indented (the indent marks the new paragraph), and none on tight pages,
+/// whose lines stand level across the two.
+double paragraphGap(PageLook look) => look.tight
+    ? 0
+    : look.indent
+        ? 2
+        : look.textScaler.scale(look.text.fontSize ?? 19) * 0.8;
+
+/// The space over a heading among paragraphs and under it. With none between
+/// tight paragraphs, most of it goes over it: it belongs to what follows.
+double headingAbove(PageLook look) => look.tight ? 20 : 12;
+double headingBelow(PageLook look) => look.tight ? 8 : 18;
 
 enum _Kind { label, title, text, picture, table }
 
@@ -331,6 +382,7 @@ class PagedBook extends StatefulWidget {
     this.endButton,
     this.topInset = 0,
     this.bottomInset = 0,
+    this.footNumbers = true,
     this.marks,
     this.highlights,
     this.onLink,
@@ -398,6 +450,10 @@ class PagedBook extends StatefulWidget {
   /// Room kept clear at the top and foot, under the reader's bars.
   final double topInset;
   final double bottomInset;
+
+  /// Whether tight pages have their numbers in the line at their foot; not
+  /// when buttons fill it.
+  final bool footNumbers;
 
   /// Sentences with a bookmark: a page holding one shows a ribbon.
   final ValueListenable<Set<int>>? marks;
@@ -572,9 +628,16 @@ class _PagedBookState extends State<PagedBook> {
 
   bool get _rtl => widget.textDirection == TextDirection.rtl;
 
+  bool get _tight => _look.tight && widget.spread;
   double get _leafWidth => widget.spread ? _size.width / 2 : _size.width;
-  double get _sideFor => _look.sideInset(_leafWidth, gutter: widget.gutter);
-  double get _columnWidth => math.max(1, _leafWidth - 2 * _sideFor);
+
+  /// The margins of page [side] of the two open, or of the one.
+  ({double start, double end}) _sidesOf(int side) =>
+      _look.leafSides(_leafWidth, side: widget.spread ? side : null, gutter: widget.gutter);
+  double get _columnWidth {
+    final sides = _sidesOf(0);
+    return math.max(1, _leafWidth - sides.start - sides.end);
+  }
 
   /// How item [i] is set apart (a list, a box), and the width its own words
   /// are left.
@@ -586,18 +649,22 @@ class _PagedBookState extends State<PagedBook> {
   ({double off, double foot})? _cornerOf(int k) {
     final corner = widget.corner;
     if (corner == null || (widget.spread && k.isEven)) return null;
-    final off = corner.width - _sideFor;
+    final off = corner.width - _sidesOf(1).end;
     final foot = corner.height - _top;
     return off <= 0 || foot <= 0 ? null : (off: off, foot: foot);
   }
 
   /// Whether lines [off] shorter are still long enough to read: ten letters'
-  /// height, some twenty letters. Else the text begins under the corner.
-  bool _roomBeside(double off) => _columnWidth - off >= _look.textScaler.scale(_look.text.fontSize ?? 19) * 10;
+  /// height, some twenty letters (a little less where long words are broken).
+  /// Else the text begins under the corner.
+  bool _roomBeside(double off) =>
+      _columnWidth - off >= _look.textScaler.scale(_look.text.fontSize ?? 19) * (_tight ? 9 : 10);
 
-  static const _statusBand = 30.0;
-  double get _top => widget.topInset + _statusBand;
-  double get _foot => widget.bottomInset + _statusBand;
+  // Tight pages have their numbers beside the player, not over it.
+  double get _headBand => _tight ? 22 : 30;
+  double get _footBand => _tight ? 0 : 30;
+  double get _top => widget.topInset + _headBand;
+  double get _foot => widget.bottomInset + _footBand;
   double get _pageHeight => math.max(160, _size.height - _top - _foot);
 
   // ------------------------------------------------------------ cutting
@@ -652,9 +719,12 @@ class _PagedBookState extends State<PagedBook> {
         final justify = look.justify && !heading && !item.isTitle && !boxTitle && !lined;
         // Justified body text is hyphenated when the book's language has
         // patterns: set with soft hyphens, a hyphen's width kept free at
-        // the lines' ends for the hyphen drawn where one breaks.
-        final hyphenator = justify && !item.displayOnly && !_rtl ? look.hyphenator : null;
-        var hyphenated = hyphenator?.hyphenate(text);
+        // the lines' ends for the hyphen drawn where one breaks. In a tight
+        // page's narrow columns so are the long words of text with a ragged
+        // edge, whose lines take the whole width.
+        final ragged = look.tight && !justify && !heading && !item.isTitle && !boxTitle && !lined;
+        final hyphenator = (justify || ragged) && !item.displayOnly && !_rtl ? look.hyphenator : null;
+        var hyphenated = hyphenator?.hyphenate(text, longOnly: ragged);
         final hyphen = hyphenator == null ? null : hyphenPainter(style, look.textScaler);
         TextPainter layOut(String shown) {
           final tp = TextPainter(
@@ -664,32 +734,25 @@ class _PagedBookState extends State<PagedBook> {
             textScaler: look.textScaler,
           );
           if (shift > 0) {
-            final size = look.textScaler.scale(look.text.fontSize ?? 19) * indentEm;
+            final size = look.textScaler.scale(look.text.fontSize ?? 19) * (look.tight ? _tightIndentEm : indentEm);
             tp.setPlaceholderDimensions([
               PlaceholderDimensions(size: Size(size, 1), alignment: PlaceholderAlignment.bottom),
             ]);
           }
-          tp.layout(maxWidth: math.max(40, width - (hyphen?.width ?? 0)));
+          tp.layout(maxWidth: math.max(40, width - (ragged ? 0 : hyphen?.width ?? 0)));
           return tp;
         }
 
-        var tp = layOut(hyphenated?.text ?? text);
+        final TextPainter tp;
         var spots = const <HyphenSpot>[];
         if (hyphenated != null && hyphen != null) {
-          // No more than two hyphenated lines in a row: the third's soft
-          // hyphen is taken out and the paragraph set again.
-          var set = hyphenated;
-          for (var round = 0;; round++) {
-            final lines = tp.computeLineMetrics();
-            spots = hyphenSpots(text: set.text, boxesOf: tp.getBoxesForSelection, hyphen: hyphen, lead: shift);
-            final third = round < 4 ? thirdHyphenInARow(spots, (y) => lineAt(lines, y)) : null;
-            final fewer = third == null ? set : set.without(third);
-            if (identical(fewer, set)) break;
-            set = fewer;
-            tp.dispose();
-            tp = layOut(set.text);
-          }
-          hyphenated = set;
+          final set = setHyphenated(hyphenated,
+              layOut: layOut, hyphen: hyphen, lead: shift, ragged: ragged ? width : null);
+          tp = set.painter;
+          spots = set.spots;
+          hyphenated = set.text;
+        } else {
+          tp = layOut(text);
         }
         final tops = <double>[0];
         for (final m in tp.computeLineMetrics()) {
@@ -756,8 +819,13 @@ class _PagedBookState extends State<PagedBook> {
 
   bool _isHeading(int i) => _l.items[i].isTitle || _l.items[i].block?.role == BlockRole.heading;
 
+  /// The space under heading [i], when it is not set apart: a chapter's own
+  /// keeps its room.
+  double _under(int i) =>
+      i == _l.chapterFirstItem[_l.items[i].chapter] || _l.items[i].isTitle ? 18 : headingBelow(_look);
+
   /// Heading [i] with the space above it and below.
-  double _headingRoom(int i) => 12 + _lay(i).lineTops.last + (_apart(i)?.gap ?? 18);
+  double _headingRoom(int i) => headingAbove(_look) + _lay(i).lineTops.last + (_apart(i)?.gap ?? _under(i));
 
   /// The least of item [i] that has to stand on the page of a heading over
   /// it: two lines, a table's first rows, a picture and its caption; under
@@ -898,8 +966,15 @@ class _PagedBookState extends State<PagedBook> {
       }
       final heading = item.isTitle || item.block!.role == BlockRole.heading;
       final chapterStart = i == _l.chapterFirstItem[item.chapter];
-      final above = heading && !chapterStart && !item.isTitle ? 12.0 : 0.0;
-      final gap = apart?.gap ?? (heading ? 18.0 : paragraphGap(look));
+      final above = heading && !chapterStart && !item.isTitle ? headingAbove(look) : 0.0;
+      // (Tight paragraphs have none between them, and a caption or a note is
+      // no paragraph of the text's.)
+      final gap = apart?.gap ??
+          (heading
+              ? _under(i)
+              : look.tight && item.displayOnly
+                  ? look.textScaler.scale(look.text.fontSize ?? 19) * 0.5
+                  : paragraphGap(look));
       if (heading) {
         final tops = _lay(i).lineTops;
         // A heading stays with what follows it: never last on a page.
@@ -1423,7 +1498,8 @@ class _PagedBookState extends State<PagedBook> {
     final pages = _pagesOf(page.chapter);
     final number = pages.indexOf(page) + 1;
     final look = _look;
-    final margin = _sideFor;
+    final (:start, end: past) = _sidesOf(side);
+    final tight = _tight;
     final unitsLeft = _wordsLeft(page);
     final minutes = (unitsLeft / _readingWpm).ceil();
     final marks = widget.marks;
@@ -1433,16 +1509,17 @@ class _PagedBookState extends State<PagedBook> {
     final whole = _l.chapters.length == 1;
     final opening = whole && page.startItem == 0 && page.startOffset == 0;
     final body = Padding(
-        padding: EdgeInsets.fromLTRB(margin, widget.topInset, margin, widget.bottomInset),
+        padding: EdgeInsetsDirectional.fromSTEB(start, widget.topInset, past, tight ? 0 : widget.bottomInset),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: _statusBand,
+              height: _headBand,
               child: Container(
-                alignment: AlignmentDirectional.centerStart,
+                alignment: tight ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
                 padding: EdgeInsets.only(right: _cornerOf(number - 1)?.off ?? 0),
-                child: Text(opening ? '' : inCapitals(widget.chapterName(page.chapter)),
+                // Over the first of two tight pages alone.
+                child: Text(opening || tight && side > 0 ? '' : inCapitals(widget.chapterName(page.chapter)),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: look.status),
               ),
             ),
@@ -1461,24 +1538,41 @@ class _PagedBookState extends State<PagedBook> {
                 ),
               ),
             ),
-            SizedBox(
-              height: _statusBand,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      minutes <= 0
-                          ? (whole ? 'THE END' : 'END OF CHAPTER')
-                          : (whole ? '$minutes MIN LEFT' : '$minutes MIN LEFT IN CHAPTER'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: look.status,
+            if (tight)
+              // In the corners, in line with the player between them; the
+              // count is the last one's to give.
+              SizedBox(
+                height: widget.bottomInset,
+                child: !widget.footNumbers
+                    ? null
+                    : Padding(
+                        padding: EdgeInsetsDirectional.only(end: math.max(0, 14 - past)),
+                        child: Align(
+                          alignment: side == 0 ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                          child: Text(side == 0 && number < pages.length ? '$number' : '$number / ${pages.length}',
+                              maxLines: 1, style: look.status),
+                        ),
+                      ),
+              )
+            else
+              SizedBox(
+                height: _footBand,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        minutes <= 0
+                            ? (whole ? 'THE END' : 'END OF CHAPTER')
+                            : (whole ? '$minutes MIN LEFT' : '$minutes MIN LEFT IN CHAPTER'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: look.status,
+                      ),
                     ),
-                  ),
-                  Text('$number / ${pages.length}', style: look.status),
-                ],
+                    Text('$number / ${pages.length}', style: look.status),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
     );
@@ -1489,7 +1583,7 @@ class _PagedBookState extends State<PagedBook> {
         body,
         PositionedDirectional(
           top: widget.topInset,
-          end: margin - 6,
+          end: math.max(0, past - 6),
           child: ValueListenableBuilder<Set<int>>(
             valueListenable: marks,
             builder: (context, set, _) => AnimatedSwitcher(

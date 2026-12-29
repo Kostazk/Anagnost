@@ -1454,6 +1454,9 @@ class ReadingControls extends StatelessWidget {
     final type = prefs.typeFor(language);
     final page = PageStyle.pageWidth(context, prefs);
     final wide = PageStyle.widthCounts(context, type, page, language: language);
+    final twoPages = PageStyle.twoPages(context, prefs);
+    // Tight pages have their own line spacing, margins and paragraphs.
+    final tight = PageStyle.isTight(context, prefs);
     return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1477,6 +1480,19 @@ class ReadingControls extends StatelessWidget {
             options: [for (final mode in PageLayout.values) (mode, mode.label)],
             value: prefs.pageLayout,
             onChanged: (v) => _apply(() => prefs.pageLayout = v),
+          ),
+          growIn(
+            context,
+            !twoPages
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.m),
+                    child: ChoiceRow<bool>(
+                      options: const [(false, 'Comfortable'), (true, 'Tight')],
+                      value: prefs.tightPages,
+                      onChanged: (v) => _apply(() => prefs.tightPages = v),
+                    ),
+                  ),
           ),
           // Only pages are turned: their settings open in under the choice.
           growIn(
@@ -1589,7 +1605,7 @@ class ReadingControls extends StatelessWidget {
             value: type.letterSpacing,
             onChanged: (v) => _apply(() => type.letterSpacing = v),
           ),
-          if (showLook) ...[
+          if (showLook && !tight) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Line spacing'),
             const SizedBox(height: Gap.m),
@@ -1601,7 +1617,7 @@ class ReadingControls extends StatelessWidget {
           ],
           // On a narrow page the margins alone say how long a line is, and on
           // a wide one its width may leave them nothing to do.
-          if (showLook && wide) ...[
+          if (showLook && !tight && wide) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Line width'),
             const SizedBox(height: Gap.m),
@@ -1611,7 +1627,7 @@ class ReadingControls extends StatelessWidget {
               onChanged: (v) => _apply(() => type.lineWidth = v),
             ),
           ],
-          if (showLook && (!wide || PageStyle.marginCounts(context, type, page, language: language))) ...[
+          if (showLook && !tight && (!wide || PageStyle.marginCounts(context, type, page, language: language))) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Margins'),
             const SizedBox(height: Gap.m),
@@ -1625,14 +1641,16 @@ class ReadingControls extends StatelessWidget {
               onChanged: (v) => _apply(() => type.margin = v),
             ),
           ],
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Paragraphs'),
-          const SizedBox(height: Gap.m),
-          ChoiceRow<bool>(
-            options: const [(false, 'Spaced'), (true, 'Indented')],
-            value: type.indent,
-            onChanged: (v) => _apply(() => type.indent = v),
-          ),
+          if (!tight) ...[
+            const SizedBox(height: Gap.xl),
+            const SectionTitle('Paragraphs'),
+            const SizedBox(height: Gap.m),
+            ChoiceRow<bool>(
+              options: const [(false, 'Spaced'), (true, 'Indented')],
+              value: type.indent,
+              onChanged: (v) => _apply(() => type.indent = v),
+            ),
+          ],
           if (showTheme) ...[
             const SizedBox(height: Gap.xl),
             const SectionTitle('Theme'),

@@ -24,6 +24,12 @@ String withoutSoftHyphens(String s) => s.contains(softHyphen) ? s.replaceAll(sof
 /// Words shorter than this are never broken.
 const hyphenMinWord = 6;
 
+/// Nor words shorter than this in text with a ragged right edge, whose spaces
+/// need no evening out: there only a long word leaves a hole worth filling,
+/// and with this much of it on either side of the hyphen.
+const hyphenLongWord = 8;
+const hyphenLongPart = 3;
+
 /// Liang's hyphenation (TeX's) with one language's patterns: where a word may
 /// be broken.
 class Hyphenator {
@@ -97,7 +103,7 @@ class Hyphenator {
   final int rightMin;
 
   final _words = <String, List<int>>{};
-  final _texts = <String, Hyphenated>{};
+  final _texts = <(String, bool), Hyphenated>{};
 
   /// Where [word] may break: the indices of the letters a break may come
   /// before, in order. Empty for a word too short, or with letters the
@@ -151,34 +157,37 @@ class Hyphenator {
     return out.toString();
   }
 
-  /// [text] (a paragraph) with soft hyphens where its words may break.
-  Hyphenated hyphenate(String text) {
-    final known = _texts[text];
+  /// [text] (a paragraph) with soft hyphens where its words may break; with
+  /// [longOnly], where its long words may (see [hyphenLongWord]).
+  Hyphenated hyphenate(String text, {bool longOnly = false}) {
+    final known = _texts[(text, longOnly)];
     if (known != null) return known;
     if (_texts.length > 400) _texts.clear();
-    return _texts[text] = Hyphenated(text, breaksIn(text));
+    return _texts[(text, longOnly)] = Hyphenated(text, breaksIn(text, longOnly: longOnly));
   }
 
   /// Where soft hyphens go in [text]: the offsets they go before. A word is
   /// left whole when it is short, the paragraph's last, capitalised (a
   /// name, most likely), or holds digits, a hyphen of its own, or the marks
   /// of an address or a path.
-  List<int> breaksIn(String text) {
+  List<int> breaksIn(String text, {bool longOnly = false}) {
+    final least = longOnly ? hyphenLongWord : hyphenMinWord;
+    final part = longOnly ? hyphenLongPart : 0;
     final tokens = _token.allMatches(text).toList();
     final out = <int>[];
     // The paragraph's last word is never broken: half a word alone on the
     // last line.
     for (var t = 0; t < tokens.length - 1; t++) {
       final token = tokens[t].group(0)!;
-      if (token.length < hyphenMinWord || _leaveWhole.hasMatch(token)) continue;
+      if (token.length < least || _leaveWhole.hasMatch(token)) continue;
       for (final run in _letters.allMatches(token)) {
         final word = run.group(0)!;
-        if (word.length < hyphenMinWord) continue;
+        if (word.length < least) continue;
         final first = word[0];
         if (first != first.toLowerCase()) continue;
         final base = tokens[t].start + run.start;
         for (final m in points(word)) {
-          out.add(base + m);
+          if (m >= part && word.length - m >= part) out.add(base + m);
         }
       }
     }
@@ -266,6 +275,12 @@ class Hyphenated {
     }
     return this;
   }
+
+  /// The same paragraph with the soft hyphens at [shownAt] alone.
+  Hyphenated only(Set<int> shownAt) => Hyphenated(original, [
+        for (final (i, b) in breaks.indexed)
+          if (shownAt.contains(b + i)) b,
+      ]);
 }
 
 /// Where a line ends in a soft hyphen: the soft hyphen's offset in the text
@@ -303,18 +318,52 @@ List<HyphenSpot> hyphenSpots({
   return out;
 }
 
-/// The soft hyphen (its offset in the text set) that ends the third of three
-/// hyphenated lines in a row, if any: a ladder of hyphens down the edge is
-/// what a typesetter avoids. [lineOf] numbers the line at a height.
-int? thirdHyphenInARow(List<HyphenSpot> spots, int Function(double y) lineOf) {
+/// The first soft hyphen (its offset in the text set) that a line should not
+/// end at, if any: one after [most] hyphenated lines in a row (a ladder of
+/// hyphens down the edge is what a typesetter avoids), or one whose hyphen
+/// would be drawn past [end]. [lineOf] numbers the line at a height.
+int? hyphenToTakeOut(List<HyphenSpot> spots, int Function(double y) lineOf, {int most = 2, double? end}) {
   var run = 0, last = -2;
   for (final s in spots) {
     final line = lineOf(s.lineTop);
     run = line == last + 1 ? run + 1 : 1;
     last = line;
-    if (run >= 3) return s.at;
+    if (run > most || end != null && s.paintAt.dx > end) return s.at;
   }
   return null;
+}
+
+/// [text] as [layOut] sets it, laid out again without the soft hyphens that a
+/// line should not end at (see [hyphenToTakeOut]), and the hyphens to draw.
+/// Justified, no more than two lines in a row end in one. In a column with a
+/// [ragged] edge that wide, never two do, nor one whose hyphen it has no room
+/// for: past so many tries it keeps those of the lines that are right, and the
+/// rest of the paragraph has none.
+({TextPainter painter, Hyphenated text, List<HyphenSpot> spots}) setHyphenated(
+  Hyphenated text, {
+  required TextPainter Function(String shown) layOut,
+  required TextPainter hyphen,
+  int lead = 0,
+  double? ragged,
+}) {
+  final tries = ragged == null ? 4 : 16;
+  for (var round = 0;; round++) {
+    final tp = layOut(text.text);
+    final spots = hyphenSpots(text: text.text, boxesOf: tp.getBoxesForSelection, hyphen: hyphen, lead: lead);
+    final lines = tp.computeLineMetrics();
+    final out = round > tries || round == tries && ragged == null
+        ? null
+        : hyphenToTakeOut(spots, (y) => lineAt(lines, y),
+            most: ragged == null ? 2 : 1, end: ragged == null ? null : ragged - hyphen.width + 0.5);
+    final fewer = out == null
+        ? text
+        : round < tries
+            ? text.without(out)
+            : text.only({for (final s in spots) if (s.at < out) s.at});
+    if (identical(fewer, text)) return (painter: tp, text: text, spots: spots);
+    text = fewer;
+    tp.dispose();
+  }
 }
 
 /// The line of [lines] at height [y]: the first whose baseline is below it.
