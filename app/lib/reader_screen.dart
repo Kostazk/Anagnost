@@ -26,7 +26,7 @@ import 'audiobook_screen.dart';
 import 'article_headings.dart';
 import 'article_overview.dart';
 import 'auto_scroll.dart';
-import 'book_actions.dart' show openOriginal;
+import 'book_actions.dart' show openOriginal, shareArticle;
 import 'book_tint.dart';
 import 'cast.dart';
 import 'cast_sheet.dart';
@@ -3993,6 +3993,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         positionOf: widget.positionOf,
         source: siteOf(_book),
         article: _article,
+        onShare: switch (addressOf(_book)) {
+          final address? => () => unawaited(shareArticle(context, _book.metadata.title, address)),
+          null => null,
+        },
         onOriginal: switch (addressOf(_book)) {
           final address? => () => unawaited(openOriginal(context, address)),
           null => null,

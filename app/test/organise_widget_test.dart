@@ -490,15 +490,25 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('Started is what is being read now, and what was left off', (tester) async {
+    testWidgets('Started has the groups of To read, the last read first in each', (tester) async {
       await pumpShelf(tester, [
-        book('Today', progress: 0.3, opened: DateTime.now()),
-        for (var i = 1; i <= 4; i++) book('Old $i', progress: 0.3),
+        book('A Thread', shelf: 'articles', site: 'X', source: 'html', words: 400, progress: 0.3),
+        book('Essay 1', shelf: 'articles', site: 'Aeon', source: 'html', words: 4000, progress: 0.3, opened: DateTime.now()),
+        for (var i = 2; i <= 5; i++)
+          book('Essay $i', shelf: 'articles', site: 'Aeon', source: 'html', words: 4000, progress: 0.3),
       ], byProgress: true);
-      expect(find.text('Reading now'), findsOneWidget);
-      expect(find.text('Left off'), findsOneWidget);
-      expect(shelf(tester), ['Today', 'Old 4', 'Old 3', 'Old 2']);
-      expect(find.text('All 4'), findsOneWidget);
+      expect(find.text('Short'), findsOneWidget);
+      expect(find.text('Reading now'), findsNothing);
+      expect(shelf(tester), ['A Thread', 'Essay 1', 'Essay 5', 'Essay 4']);
+      await tester.tap(find.text('All 5'));
+      await tester.pumpAndSettle();
+      expect(shelf(tester), hasLength(5));
+      expect(shelf(tester), isNot(contains('A Thread')));
+      // One begun can be put in another too.
+      await tester.tap(
+          find.descendant(of: find.widgetWithText(BookRow, 'Essay 1'), matching: find.byIcon(Icons.more_vert_rounded)));
+      await io(tester, until: () => find.text('Change its group…').evaluate().isNotEmpty);
+      expect(find.text('In Essays'), findsOneWidget);
       await finish(tester);
     });
 

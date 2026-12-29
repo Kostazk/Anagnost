@@ -167,7 +167,7 @@ void main() {
     // One frame for the menu to come, the next for it to be all there.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    for (final kept in ['Search', 'Bookmark this page', 'Bookmarks', 'Open the original']) {
+    for (final kept in ['Search', 'Bookmark this page', 'Bookmarks', 'Share', 'Open the original']) {
       expect(find.text(kept), findsOneWidget, reason: kept);
     }
     await tester.tap(find.text('Contents'));

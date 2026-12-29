@@ -145,14 +145,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   /// the group's.
   (String page, String group)? _openGroup;
 
-  /// What kind [e] is, for its group in To read.
+  /// What kind [e] is, for its group in To read or Started.
   SaveKind _kindOf(LibraryEntry e) => kindOf(e, papers: _prefs.papersBySite, article: _isArticle(e));
 
   /// The groups [books], what is on [page], are laid out in; none where they
   /// are one list.
   List<SaveGroup> _groupsOf(ShelfPage page, List<LibraryEntry> books) => switch (page.stage) {
-        ReadState.unread => groupsByKind(books, _kindOf),
-        ReadState.reading => groupsByRecency(books, DateTime.now()),
+        ReadState.unread || ReadState.reading => groupsByKind(books, _kindOf),
         _ => const [],
       };
 
@@ -2156,8 +2155,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
 
     if (groups.isNotEmpty) {
       return LayoutBuilder(builder: (context, box) {
-        // Of each group, one row of covers, or three in the list. What is
-        // being read now is there to be gone on with: all of it.
+        // Of each group, one row of covers, or three in the list.
         final row = _prefs.gridView
             ? ((box.maxWidth - 2 * Gap.page) / (small ? (narrow ? 142 : 178) : (landscape ? 184 : 204))).ceil().clamp(1, 12)
             : 3;
@@ -2172,11 +2170,11 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                     g.name,
                     key: ValueKey('group-${g.id}'),
                     count: g.books.length,
-                    onAll: g.id == 'now' || g.books.length <= row || onAll == null ? null : () => onAll(g),
+                    onAll: g.books.length <= row || onAll == null ? null : () => onAll(g),
                   ),
                 ),
               ),
-              tiles(g.id == 'now' ? g.books : g.books.take(row).toList(), i == groups.length - 1 ? foot : Gap.m),
+              tiles(g.books.take(row).toList(), i == groups.length - 1 ? foot : Gap.m),
             ],
             ...last,
           ],

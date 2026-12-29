@@ -528,6 +528,25 @@ class MainActivity : FlutterActivity() {
                         result.error("SHARE", e.message ?: "Could not share", null)
                     }
                 }
+                "shareText" -> {
+                    // A link, with its article's name. This app takes links
+                    // too, but it has this one: it is left out of the list.
+                    try {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, call.argument<String>("text").orEmpty())
+                            call.argument<String>("subject")?.let {
+                                putExtra(Intent.EXTRA_SUBJECT, it)
+                                putExtra(Intent.EXTRA_TITLE, it)
+                            }
+                        }
+                        val own = arrayOf(android.content.ComponentName(this, OpenActivity::class.java))
+                        startActivity(Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, own))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE", e.message ?: "Could not share", null)
+                    }
+                }
                 "shareDir" -> result.success(ShareProvider.dir(cacheDir).absolutePath)
                 "is64Bit" -> result.success(android.os.Process.is64Bit())
                 "playUrl" -> {

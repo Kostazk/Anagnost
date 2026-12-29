@@ -704,6 +704,11 @@ class SpeechService {
   Future<void> shareFile(String path, {required String mime, String? text}) =>
       _channel.invokeMethod<void>('shareFile', {'path': path, 'mime': mime, 'text': text});
 
+  /// Android's share sheet for [text], a link most often; [subject] is what
+  /// a mail with it is called.
+  Future<void> shareText(String text, {String? subject}) =>
+      _channel.invokeMethod<void>('shareText', {'text': text, 'subject': subject});
+
   /// What a tapped widget asked for (`book`, `play`, `page`), once.
   Future<Map<String, Object?>?> widgetLaunch() async {
     try {

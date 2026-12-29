@@ -5,6 +5,14 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## Unreleased
+
+- **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title
+  and link go to any other app.
+- **Started in the groups of To read.** Short, Essays, Papers, Videos and Books, the last read first in
+  each, in place of what you are reading now and what you left off. "Change its group…" works for what you
+  have started too.
+
 ## 1.3.0 (2026-12-29)
 
 - **Find a voice.** A voice is chosen one step at a time: Anagnost's own or a speech engine's; made on

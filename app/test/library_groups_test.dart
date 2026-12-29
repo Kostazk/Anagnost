@@ -21,7 +21,6 @@ LibraryEntry _entry({
   String? site = 'Aeon',
   bool? paper,
   SaveKind? kind,
-  DateTime? opened,
   SavedVideo? video,
 }) =>
     LibraryEntry(
@@ -32,7 +31,6 @@ LibraryEntry _entry({
       wordCount: words,
       sourcePath: '',
       addedAt: DateTime(2026, 12),
-      openedAt: opened,
       site: site,
       paper: paper,
       kind: kind,
@@ -73,9 +71,10 @@ void main() {
       expect(kindOf(_entry(kind: SaveKind.short), papers: {'Aeon': true}), SaveKind.short);
     });
 
-    test('it can be changed while it is still to read, but not for what is a book in any case', () {
+    test('it can be changed until it is finished, but not for what is a book in any case', () {
       expect(groupable(_entry()), isTrue);
-      expect(groupable(_entry().copyWith(progress: 0.2)), isFalse);
+      expect(groupable(_entry().copyWith(progress: 0.2)), isTrue);
+      expect(groupable(_entry().copyWith(progress: 1)), isFalse);
       expect(groupable(_entry(source: SourceKind.audiobook)), isFalse);
     });
 
@@ -102,17 +101,6 @@ void main() {
       expect([for (final e in groups[1].books) e.id], ['essay one', 'essay two']);
       expect(groupsByKind([books.first, books.last], kindOf), isEmpty);
       expect(groupsByKind(const [], kindOf), isEmpty);
-    });
-
-    test('begun: what was opened within two weeks, and what was left off', () {
-      final now = DateTime(2026, 12, 25);
-      final today = _entry(id: 'today', opened: now);
-      final lately = _entry(id: 'lately', opened: DateTime(2026, 12, 12));
-      final long = _entry(id: 'long ago', opened: DateTime(2026, 12, 2));
-      final groups = groupsByRecency([today, lately, long], now);
-      expect([for (final g in groups) (g.name, g.books.length)], [('Reading now', 2), ('Left off', 1)]);
-      expect(groupsByRecency([today, lately], now), isEmpty);
-      expect(groupsByRecency([long], now), isEmpty);
     });
   });
 

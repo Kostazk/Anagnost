@@ -709,7 +709,7 @@ class LibraryStore {
             e,
       ]);
 
-  /// Book [id] into the group [kind] of To read; with null, back to the one
+  /// Book [id] into the group [kind] of To read and Started; with null, back to the one
   /// it goes in by itself.
   Future<void> setKind(String id, SaveKind? kind) => _change((entries) => [
         for (final e in entries) e.id == id && e.kind != kind ? e.copyWith(kind: kind, clearKind: kind == null) : e,

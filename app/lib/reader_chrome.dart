@@ -42,6 +42,7 @@ class ReaderTopBar extends StatelessWidget {
     this.positionOf,
     this.source,
     this.article = false,
+    this.onShare,
     this.onOriginal,
     this.onVideoVoice,
     this.realPages,
@@ -81,7 +82,10 @@ class ReaderTopBar extends StatelessWidget {
   /// menu, all but how the page looks.
   final bool article;
 
-  /// Opens the page an article came from; null when there is none.
+  /// Shares the page an article came from; null when there is none.
+  final VoidCallback? onShare;
+
+  /// Opens that page.
   final VoidCallback? onOriginal;
   final VoidCallback? onVideoVoice;
 
@@ -288,6 +292,7 @@ class ReaderTopBar extends StatelessWidget {
             menuLine(onBookmark, Icons.bookmark_border_rounded, 'Bookmark this page'),
           menuLine(onBookmarks, Icons.bookmarks_outlined, 'Bookmarks'),
           if (onVideoVoice case final open?) menuLine(open, Icons.smart_display_outlined, 'Try the video’s voice'),
+          if (onShare case final share?) menuLine(share, Icons.share_rounded, 'Share'),
           if (onOriginal case final open?) menuLine(open, Icons.open_in_new_rounded, 'Open the original'),
         ],
         child: const IgnorePointer(child: RoundButton(frosted: true, icon: Icons.more_vert_rounded)),

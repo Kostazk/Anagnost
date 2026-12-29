@@ -23,6 +23,16 @@ Future<void> openOriginal(BuildContext context, String address) async {
   showSnack(context, 'Nothing on this phone could open the page.');
 }
 
+/// The article [title] at [address], passed on to another app: its name, and
+/// the link under it.
+Future<void> shareArticle(BuildContext context, String title, String address) async {
+  try {
+    await const SpeechService().shareText('$title\n$address', subject: title);
+  } on Object {
+    if (context.mounted) showSnack(context, 'Nothing on this phone could share it.');
+  }
+}
+
 /// Video [e] where it plays, on YouTube most often; it counts as started.
 Future<void> watchVideo(BuildContext context, LibraryStore store, LibraryEntry e) async {
   final video = e.video;
@@ -212,7 +222,7 @@ class _RemoveDialogState extends State<_RemoveDialog> {
   }
 }
 
-/// Which group of To read [e] goes in, picked by its reader ([now] is the one
+/// Which group of To read and Started [e] goes in, picked by its reader ([now] is the one
 /// it is in, when that is known). Moved to the papers, or out of them, it
 /// says so of its site too, and what else comes from there goes by it. True
 /// when it moved.
@@ -230,7 +240,7 @@ Future<bool> changeGroup(BuildContext context, LibraryStore store, LibraryEntry 
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SheetHeader('Group in To read', subtitle: e.title),
+            SheetHeader('Its group', subtitle: e.title),
             for (final k in SaveKind.values)
               SheetAction(
                 icon: k == from ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,

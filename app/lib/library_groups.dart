@@ -1,5 +1,5 @@
 /// The groups To read and Started are laid out in: what is short, essays,
-/// papers, videos and books; and what is being read now, and what was left off.
+/// papers, videos and books.
 library;
 
 import 'package:tomevoice_document/tomevoice_document.dart' show SourceKind;
@@ -49,10 +49,10 @@ SaveKind kindOf(LibraryEntry e, {Map<String, bool> papers = const {}, bool artic
   return e.wordCount < shortWords ? SaveKind.short : SaveKind.essay;
 }
 
-/// Whether the group [e] goes in is its reader's to change: while it is
-/// still to read, and not a web novel or an audiobook, which are books
-/// whatever is said of them.
-bool groupable(LibraryEntry e) => !e.finished && e.progress <= 0 && !e.isWeb && !e.isAudiobook;
+/// Whether the group [e] goes in is its reader's to change: until it is
+/// finished, and not a web novel or an audiobook, which are books whatever is
+/// said of them.
+bool groupable(LibraryEntry e) => !e.finished && !e.isWeb && !e.isAudiobook;
 
 /// The formats that only books come in.
 const _books = {SourceKind.epub, SourceKind.mobi, SourceKind.fb2, SourceKind.comic, SourceKind.djvu};
@@ -69,12 +69,6 @@ bool tellsOfSite(LibraryEntry e, SaveKind from, SaveKind to) =>
     from != to &&
     (from == SaveKind.paper || to == SaveKind.paper);
 
-/// What was opened within this long is being read now.
-const readingNow = Duration(days: 14);
-
-/// Whether [e], begun, was left off: not opened for two weeks.
-bool leftOff(LibraryEntry e, DateTime now) => now.difference(e.lastTouched) > readingNow;
-
 /// A group of a page: its name, and what is in it.
 typedef SaveGroup = ({String id, String name, List<LibraryEntry> books});
 
@@ -89,16 +83,5 @@ List<SaveGroup> groupsByKind(List<LibraryEntry> books, SaveKind Function(Library
   return [
     for (final k in SaveKind.values)
       if (of[k] case final some?) (id: k.name, name: k.label, books: some),
-  ];
-}
-
-/// [books], begun, as what is being read now and what was left off; empty
-/// when it is all the one or the other.
-List<SaveGroup> groupsByRecency(List<LibraryEntry> books, DateTime now) {
-  final left = [for (final e in books) if (leftOff(e, now)) e];
-  if (left.isEmpty || left.length == books.length) return const [];
-  return [
-    (id: 'now', name: 'Reading now', books: [for (final e in books) if (!leftOff(e, now)) e]),
-    (id: 'left', name: 'Left off', books: left),
   ];
 }

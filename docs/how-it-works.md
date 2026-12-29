@@ -224,7 +224,7 @@ longer used for it.
 ## The library
 
 Articles come in faster than they are read, and shelves you must sort by hand do not last. The library is
-laid out by where you are (To read, Started, Finished), and To read by what a thing is
+laid out by where you are (To read, Started, Finished), and the first two by what a thing is
 ([`library_groups.dart`](../app/lib/library_groups.dart)): short things by length, papers by their site or
 by an abstract, references and the way they cite, videos as such. Moving one paper to its group teaches the
 app about its site.

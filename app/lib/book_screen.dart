@@ -711,6 +711,14 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
               RoundButton(icon: Icons.search_rounded, tooltip: 'Find a chapter', onTap: _findChapter),
               const SizedBox(width: Gap.s),
             ],
+            if (_address case final address?) ...[
+              RoundButton(
+                icon: Icons.share_rounded,
+                tooltip: 'Share',
+                onTap: () => unawaited(shareArticle(context, _entry.title, address)),
+              ),
+              const SizedBox(width: Gap.s),
+            ],
             PopupMenuButton<String>(
               popUpAnimationStyle: sheetMotion(context),
               tooltip: _article ? 'Article options' : 'Book options',

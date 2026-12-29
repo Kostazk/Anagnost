@@ -40,7 +40,7 @@ void main() {
           return const <Object?>[];
         case 'outputDir' || 'shareDir':
           return tmp.path;
-        case 'shareFile':
+        case 'shareFile' || 'shareText':
           shared.add(call.arguments as Map);
       }
       return null;
@@ -109,6 +109,45 @@ void main() {
     ]);
     expect(find.text('The text is copied.'), findsOneWidget);
     expect(shared, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('its name and link are shared from its page, and one with no link has no button for it', (tester) async {
+    Future<void> open(LibraryStore store, LibraryEntry entry) async {
+      await tester.pumpWidget(MaterialApp(home: BookScreen(key: ValueKey(entry.id), store: store, entry: entry)));
+      // The button comes with the text, as Contents does.
+      for (var i = 0; i < 100 && find.text('Contents').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('Contents'), findsOneWidget);
+    }
+
+    tester.view.physicalSize = const Size(1080, 6000);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    const body = '<p>The first words of it are here.</p><h2>Water</h2><p>There is a second part to it.</p>';
+    late LibraryStore store;
+    late LibraryEntry linked, pasted;
+    await tester.runAsync(() async {
+      (store, linked) = await article(body);
+      pasted = await store.importMade(
+        id: 'fedcba9876543210',
+        name: 'Notes.html',
+        bytes: Uint8List.fromList(utf8.encode('<html><body><h1>Notes</h1>$body</body></html>')),
+        details: const BookMetadata(title: 'Notes'),
+      );
+      File('${store.bookDir(pasted.id)}/pasted').writeAsStringSync('');
+    });
+    await open(store, linked);
+    await tester.tap(find.byTooltip('Share'));
+    await tester.pump();
+    expect(shared, [
+      {'text': 'On rice\nhttps://site.test/rice', 'subject': 'On rice'},
+    ]);
+    await open(store, pasted);
+    expect(find.byTooltip('Share'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });

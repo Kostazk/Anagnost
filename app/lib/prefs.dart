@@ -447,7 +447,7 @@ class ListeningPrefs implements PageType {
   final Map<String, bool> newestFirstByNovel;
 
   /// A site's name -> whether what is saved from it is papers, as the reader
-  /// said by moving something from it in To read (library_groups.dart).
+  /// said by moving something from it to another group (library_groups.dart).
   final Map<String, bool> papersBySite;
 
   /// The order last chosen on any novel's page: a novel not turned yet
