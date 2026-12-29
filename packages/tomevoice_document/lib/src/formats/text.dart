@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../build.dart';
 import '../encoding.dart';
+import '../lines.dart';
 import '../model.dart';
 import '../segment.dart';
 import 'html_blocks.dart';
@@ -418,15 +419,25 @@ List<String> _paragraphs(String raw, bool Function(String line) isChapter, {bool
     if (lines[i].trim().isEmpty && lines[i - 1].trim().isNotEmpty) blank++;
   }
   // A blank line every few lines, or (paragraphs as long as a novel's)
-  // fewer blank lines between lines that carry their sentences over.
+  // fewer blank lines between lines that carry their sentences over. A poem
+  // may have none at all.
   final blankSeparated = nonEmpty > 0 && (blank >= nonEmpty / 6 || (blank > 0 && _hardWrapped(lines)));
 
   final paragraphs = <String>[];
-  if (blankSeparated) {
+  if (blankSeparated || runsOnInLines(lines)) {
+    // The lines of a paragraph are only where its width ran out, or they are
+    // its own, as in a poem; a poem may stand in a text of the other kind.
+    final wrapped = wrappedAtWidth(lines);
+    final width = usualWidth(lines);
     final buf = <String>[];
     void flush() {
       if (buf.isEmpty) return;
-      paragraphs.add(joinWrappedLines(buf));
+      final joined = joinWrappedLines(buf);
+      final own = buf.length > 1 &&
+          (!wrapped || stopsShort(buf, width)) &&
+          !isChapter(joined) &&
+          !_looksLikeHeading(joined);
+      paragraphs.add(own ? inLines(buf) : joined);
       buf.clear();
     }
 

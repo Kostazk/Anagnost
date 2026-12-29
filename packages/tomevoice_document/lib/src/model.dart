@@ -211,6 +211,7 @@ class BlockLook {
     this.boxTitle = false,
     this.cells = const [],
     this.heads = 0,
+    this.lines = const [],
   });
 
   static const plain = BlockLook();
@@ -237,7 +238,13 @@ class BlockLook {
   final List<List<String>> cells;
   final int heads;
 
-  bool get isPlain => mark == null && depth == 0 && !quoted && box == 0 && !boxTitle && cells.isEmpty;
+  /// Where in the block's text a line ends that its writer ended, a poem's or
+  /// an address's: the offsets of the spaces that stand there (see
+  /// `linedText`). None for a paragraph, whose lines are the page's.
+  final List<int> lines;
+
+  bool get isPlain =>
+      mark == null && depth == 0 && !quoted && box == 0 && !boxTitle && cells.isEmpty && lines.isEmpty;
 
   Map<String, Object?> toJson() => {
         if (mark != null) 'm': mark,
@@ -247,6 +254,7 @@ class BlockLook {
         if (boxTitle) 't': 1,
         if (cells.isNotEmpty) 'c': cells,
         if (heads > 0) 'h': heads,
+        if (lines.isNotEmpty) 'l': lines,
       };
 
   static BlockLook fromJson(Object? json) => json is! Map
@@ -262,6 +270,10 @@ class BlockLook {
               if (row is List) [for (final cell in row) '$cell'],
           ],
           heads: json['h'] as int? ?? 0,
+          lines: [
+            for (final at in (json['l'] as List? ?? const []))
+              if (at is int) at,
+          ],
         );
 }
 

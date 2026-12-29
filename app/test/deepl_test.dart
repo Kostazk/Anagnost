@@ -63,6 +63,10 @@ void main() {
       'context': 'El molino',
       'model_type': 'prefer_quality_optimized',
     });
+    // A poem comes back in its lines, and nothing else does.
+    server.says = (t) => ' ${t.toUpperCase()} \n';
+    expect(await deepl.translate(['uno,\ndos', 'tres']), ['UNO,\nDOS', 'TRES']);
+    server.asked.removeLast();
     await deepl.translate(['the mill'], from: 'en', to: 'el');
     expect((server.asked.last['target_lang'], server.asked.last['source_lang']), ('EL', 'EN'));
     // One it is not known to take is left to it to find out.

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, isDateline, isPassage, openingDates, repeatedOpening;
+import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, isDateline, isPassage, isVerseClass, openingDates, repeatedOpening;
 
 import 'html_tree.dart';
 import 'sources/net.dart' show Net, friendlyError;
@@ -3568,6 +3568,9 @@ const _keptInline = {
   'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'del', 'ins',
 };
 
+/// A style that shows the lines of the words as they are in the page's file.
+final _typedInLines = RegExp(r'white-space\s*:\s*(pre|break-spaces)', caseSensitive: false);
+
 /// Kept under another name.
 const _renamed = {
   'section': 'div', 'article': 'div', 'main': 'div', 'center': 'div', 'address': 'div', 'details': 'div',
@@ -3690,6 +3693,10 @@ String _xhtml(HtmlNode root, Uri url, {Map<String, Uri>? images}) {
     }
     final role = n.attr('role')?.trim().toLowerCase();
     if (role != null && role.startsWith('doc-')) attrs.write(' role="${_escape(role, attr: true)}"');
+    // What holds a poem says so, for its lines to be told.
+    if (_blockTags.contains(tag) && (isVerseClass(n.attr('class')) || _typedInLines.hasMatch(n.attr('style') ?? ''))) {
+      attrs.write(' class="verse"');
+    }
     final start = tag == 'ol' ? int.tryParse(n.attr('start') ?? '') : null;
     if (start != null) attrs.write(' start="$start"');
     if (tag == 'a') {

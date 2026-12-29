@@ -4464,7 +4464,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             // on the washes (see PageStyle).
             headingInk: look.chapterHeading.color,
             heading: heading && !chapterStart,
-            justify: _type.justify && !heading && !boxTitle,
+            // A poem's lines end where its writer ended them.
+            justify: _type.justify && !heading && !boxTitle && item.block!.look.lines.isEmpty,
             hyphenator: heading || boxTitle ? null : _hyphenator,
             onTapUnit: (u) => _reader.goTo(u, play: true),
             onLongPressUnit: _onLongPress,

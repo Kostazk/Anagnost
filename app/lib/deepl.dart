@@ -112,7 +112,8 @@ class DeepL extends ChangeNotifier {
 
   /// [texts], each in the language [to] and in their order. [from] is the
   /// language they are in; [about] is what they are part of, for the sense of
-  /// them, and is neither translated nor counted.
+  /// them, and is neither translated nor counted. A text in lines comes back
+  /// in lines.
   Future<List<String>> translate(List<String> texts, {String? from, String to = 'en', String about = ''}) async {
     if (texts.isEmpty) return const [];
     final got = await _ask(_key ?? (throw _none), 'v2/translate', body: {
@@ -125,10 +126,14 @@ class DeepL extends ChangeNotifier {
     });
     final said = [
       for (final t in got['translations'] as List? ?? const [])
-        if (t is Map) '${t['text'] ?? ''}'.replaceAll(RegExp(r'\s+'), ' ').trim(),
+        if (t is Map) '${t['text'] ?? ''}',
     ];
     if (said.length != texts.length) throw const DeepLProblem('DeepL’s answer could not be read.');
-    return said;
+    String oneLine(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return [
+      for (final (i, t) in said.indexed)
+        texts[i].contains('\n') ? t.split('\n').map(oneLine).where((l) => l.isNotEmpty).join('\n') : oneLine(t),
+    ];
   }
 
   /// What [path] of its API answers, to [body] when there is one. Asked again

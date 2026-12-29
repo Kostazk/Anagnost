@@ -86,6 +86,7 @@ List<Sentence> segmentSentences(
   String text, {
   List<TextStretch> silent = const [],
   bool words = true,
+  List<int> lines = const [],
 }) {
   if (text.isEmpty) return const [];
 
@@ -170,7 +171,7 @@ List<Sentence> segmentSentences(
 
   final out = <Sentence>[];
   for (final b in bounds) {
-    for (final piece in _splitLong(text, b.start, b.end, silent)) {
+    for (final piece in _splitLong(text, b.start, b.end, silent, lines.toSet())) {
       out.add(Sentence(
         startOffset: piece.start,
         endOffset: piece.end,
@@ -188,16 +189,29 @@ List<Sentence> segmentSentences(
 }
 
 /// Break an over-long range at clause punctuation, else at a space, never
-/// inside a [silent] stretch.
-List<({int start, int end})> _splitLong(String text, int start, int end, List<TextStretch> silent) {
+/// inside a [silent] stretch. A poem's is cut where one of its [lines] ends,
+/// if there is one to cut at.
+List<({int start, int end})> _splitLong(
+    String text, int start, int end, List<TextStretch> silent, Set<int> lines) {
   bool inside(int i) => silent.any((r) => i > r.start && i < r.end);
   final out = <({int start, int end})>[];
   var s = start;
   while (end - s > maxSentenceChars) {
     final limit = s + maxSentenceChars;
     var cut = -1;
-    // Prefer the last clause mark in the back half of the window.
-    for (var i = limit; i > s + maxSentenceChars ~/ 3; i--) {
+    // The last line with a clause mark at its end, the last line, or the last
+    // clause mark, in the back two thirds of the window.
+    if (lines.isNotEmpty) {
+      for (var i = limit; i > s + maxSentenceChars ~/ 3; i--) {
+        if (!lines.contains(i) || inside(i)) continue;
+        if (cut < 0) cut = i;
+        if (_isClauseMark(text.codeUnitAt(i - 1))) {
+          cut = i;
+          break;
+        }
+      }
+    }
+    for (var i = limit; cut < 0 && i > s + maxSentenceChars ~/ 3; i--) {
       final c = text.codeUnitAt(i - 1);
       // Chinese and Japanese put no space after their clause marks.
       final wide = c == 0x3001 || // 、
@@ -242,6 +256,14 @@ List<({int start, int end})> _splitLong(String text, int start, int end, List<Te
   if (end > s) out.add((start: s, end: end));
   return out;
 }
+
+bool _isClauseMark(int c) =>
+    c == 0x2C || // ,
+    c == 0x3B || // ;
+    c == 0x3A || // :
+    c == 0xB7 || // ·
+    c == 0x2014 || // —
+    c == 0x2013; // –
 
 /// Word units of `text[start, end)`, for highlighting and gap placement:
 /// runs of non-space characters, except that Chinese and Japanese, which

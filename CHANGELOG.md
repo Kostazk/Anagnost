@@ -14,6 +14,12 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   offered, for you to tick. What you add while you are there stays there. Search looks through both. What is in
   Literature gets its tags, but no summary unless you ask, and for a recorded reading the big button plays
   the recording: in its own voice here, or where it plays when the screen is too narrow for that.
+- **Poems keep their lines.** A poem from a web page, a book or a paste was run together, a stanza to a
+  paragraph. Its lines now end where the poet ended them, on the page, in what you copy or share, in an EPUB
+  made of it, and in a translation; they are neither justified nor hyphenated. So do an address, a list of dates
+  and the lines of a song. The voice reads on over the end of a line, as the sentence does. What you have saved
+  already has its lines the next time you open it. An e-mail or an old text file broken at a fixed width is still
+  joined into paragraphs.
 - **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title
   and link go to any other app.
 - **A video in its own voice, from its page.** "Listen in the video's voice" is beside "Watch on

@@ -1,6 +1,7 @@
 /// An article as plain text, to be pasted somewhere else.
 library;
 
+import 'lines.dart';
 import 'model.dart';
 
 /// The article [book] as plain text: what it is called ([title], or its own
@@ -81,7 +82,7 @@ String _words(Block b) {
 /// [b]'s text with the numbers of its notes in brackets. Those written with
 /// some already, and marks that are no number (*), are as they were.
 String _withNoteNumbers(Block b) {
-  var text = b.text;
+  var text = linedText(b);
   for (final r in b.sentences.expand((s) => s.silent).toList().reversed) {
     final said = text.substring(r.start, r.end);
     if (_noteNumber.hasMatch(said)) text = text.replaceRange(r.start, r.end, '[$said]');

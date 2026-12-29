@@ -1,6 +1,7 @@
 import 'package:xml/xml.dart';
 
 import '../build.dart';
+import '../lines.dart';
 import 'epub.dart' show zipJoin;
 import '../model.dart';
 import '../segment.dart';
@@ -70,9 +71,8 @@ const _skipTags = {'script', 'style', 'head', 'noscript'};
 /// web novels write them. A heading or a list item stays whole.
 const _splittable = {BlockRole.paragraph, BlockRole.quote, BlockRole.footnote};
 
-/// Stand-in for `<br/>` while a run's text is gathered: a noncharacter, so
-/// it can never be confused with text from the book.
-final _lineBreak = String.fromCharCode(0xFDD2);
+/// Stand-in for `<br/>` while a run's text is gathered.
+final _lineBreak = lineMark;
 final _paragraphBreak = RegExp('$_lineBreak[\\s$_lineBreak]*$_lineBreak');
 final _linkMarks = RegExp('${String.fromCharCode(0xFDD3)}[${String.fromCharCode(0xE000)}-${String.fromCharCode(0xF8FF)}]?'
     '|${String.fromCharCode(0xFDD4)}');
@@ -317,6 +317,9 @@ class _Walker {
   int _depth = 0;
   bool _quoted = false;
 
+  /// Whether it is in a poem, by what the page calls it.
+  bool _verse = false;
+
   /// The box the walk is in (see the app's article.dart), how many there have
   /// been, and whether it is at what the box is called.
   int _box = 0;
@@ -349,7 +352,7 @@ class _Walker {
     // Some write the number or the point themselves.
     final mark = _writtenMark.hasMatch(b.text) ? null : _mark;
     _mark = null;
-    return BlockLook(mark: mark, depth: _depth, quoted: _quoted, box: _box, boxTitle: _boxTitle);
+    return BlockLook(mark: mark, depth: _depth, quoted: _quoted, box: _box, boxTitle: _boxTitle, lines: b.look.lines);
   }
 
   /// What stands before [li], as its list has it.
@@ -365,7 +368,8 @@ class _Walker {
   /// [inside], with what [node] says of how it is set.
   void _set(XmlElement node, String name, void Function() inside) {
     final mark = _mark;
-    final (depth, quoted, box, boxTitle, lists) = (_depth, _quoted, _box, _boxTitle, _lists.length);
+    final (depth, quoted, box, boxTitle, lists, verse) = (_depth, _quoted, _box, _boxTitle, _lists.length, _verse);
+    _verse |= name != 'body' && name != 'html' && isVerseClass(node.getAttribute('class'));
     switch (name) {
       case 'ul' || 'ol' || 'menu' || 'dir':
         _lists.add(_List(node, name));
@@ -396,6 +400,7 @@ class _Walker {
     _mark = name == 'li' || _mark != null ? mark : null;
     _depth = depth;
     _quoted = quoted;
+    _verse = verse;
     _box = box;
     _boxTitle = boxTitle;
   }
@@ -526,9 +531,11 @@ class _Walker {
   }
 
   void _text(XmlElement node, String name, String? language, BlockRole? inherited) {
-    final role = _isNote(node) ? BlockRole.footnote : _roleFor(node, name, inherited);
+    var role = _isNote(node) ? BlockRole.footnote : _roleFor(node, name, inherited);
+    // Words set apart as they were typed are as often a poem as a program.
+    if (name == 'pre' && role == BlockRole.code && (_verse || !_isProgram(node))) role = inherited ?? BlockRole.paragraph;
     if (_isLeaf(node, name)) {
-      final text = _inlineText([node], this);
+      final text = _inlineText([node], this, typed: name == 'pre' || _verse && _isTypedInLines(node));
       // "Transcriber's note: the spelling of the original is kept."
       if (text.length < 3000 && _transcribersNote.hasMatch(collapseWhitespace(text.replaceAll(_ownMarks, ' ')))) {
         return;
@@ -575,11 +582,48 @@ class _Walker {
       run.clear();
     }
 
+    // Lines of a poem that are each a block, up to an empty one.
+    final lines = <XmlElement>[];
+    void stanza() {
+      if (lines.length < 2) {
+        for (final l in lines) {
+          walk(l, language, inherited: role);
+        }
+      } else {
+        final text = StringBuffer();
+        for (final l in lines) {
+          final id = _idOf(l);
+          if (id != null) pending.add(id);
+          text
+            ..write(_inlineText([l], this).replaceAll(_lineBreak, ' '))
+            ..write(_lineBreak);
+        }
+        _emitText('$text', role ?? BlockRole.paragraph, language, 'p');
+      }
+      lines.clear();
+    }
+
     // While a transcriber's notes are passed over, how much of them has
     // gone: the text in between blocks counted too.
     var notes = false;
     var passed = 0;
     for (final child in node.children) {
+      if (child is XmlElement && (_verse || isVerseClass(child.getAttribute('class'))) && _isVerseLine(child)) {
+        flush();
+        if (collapseWhitespace(child.innerText).isEmpty) {
+          stanza();
+        } else {
+          lines.add(child);
+        }
+        continue;
+      }
+      // A printed page's number does not end a stanza.
+      if (lines.isNotEmpty &&
+          (child is XmlElement
+              ? !_isApparatus(child) && !_isPageBreak(child)
+              : collapseWhitespace(child.innerText).isNotEmpty)) {
+        stanza();
+      }
       final block = child is XmlElement && _breaksRun(child);
       if (notes) {
         final size = _textLength(child);
@@ -602,6 +646,7 @@ class _Walker {
         run.add(child);
       }
     }
+    stanza();
     flush();
   }
 
@@ -610,9 +655,14 @@ class _Walker {
     final pieces = _splittable.contains(r)
         ? raw.split(_paragraphBreak)
         : [raw];
+    // Its line breaks are the writer's, unless they are only where the width
+    // of an e-mail ran out.
+    final lined = raw.contains(_lineBreak) &&
+        (r == BlockRole.code ||
+            !wrappedAtWidth([for (final p in pieces) ...p.replaceAll(_linkMarks, '').split(_lineBreak), '']));
     for (final piece in pieces) {
-      final text = collapseWhitespace(piece.replaceAll(_lineBreak, ' '));
-      if (text.isEmpty || text.replaceAll(_linkMarks, '').trim().isEmpty) continue;
+      final text = collapseWhitespace(lined ? piece : piece.replaceAll(_lineBreak, ' '));
+      if (text.isEmpty || text.replaceAll(_linkMarks, '').replaceAll(_lineBreak, '').trim().isEmpty) continue;
       // Transcribers' notes about Gutenberg editions sit in the book's own
       // text.
       if (text.length < 600 && text.toLowerCase().contains('project gutenberg')) continue;
@@ -793,6 +843,61 @@ bool _isLeaf(XmlElement node, String name) {
   return !_hasBlockChild(node);
 }
 
+final _newLine = RegExp(r'\r\n?|\n');
+
+/// What pages and books call a poem, a stanza, the lines of one, in the words
+/// of a class ("poem-body", "o-poem", "wp-block-verse", "linegroup"); not a
+/// post filed under poetry ("category-poetry").
+final _verseClass = RegExp(
+  r'(^|\s)([a-z]{1,2}-|wp-block-)?(poems?|poetry|verses?|stanzas?|strophe|line-?group)\d*([-_][\w-]*)?(\s|$)',
+  caseSensitive: false,
+);
+
+/// Whether a class of [names] says that it holds a poem, or some of one.
+bool isVerseClass(String? names) => names != null && names.isNotEmpty && _verseClass.hasMatch(names);
+
+const _lineTags = {'p', 'div', 'li', 'dd'};
+
+/// Whether [e], in a poem, is one line of it, or empty and between two
+/// stanzas: a block with a few words and no line break but one after them.
+bool _isVerseLine(XmlElement e) {
+  final name = e.localName.toLowerCase();
+  if (!_lineTags.contains(name) || !_isLeaf(e, name) || e.innerText.length > 200) return false;
+  if (_isApparatus(e) || _isPageBreak(e)) return false;
+  if (_isCaption(e, name) || collapseWhitespace(e.innerText).length > 120) return false;
+  var after = false;
+  for (final n in e.descendants) {
+    if (n is XmlElement && (_isPicture(n) || n.localName.toLowerCase() == 'svg')) return false;
+    if (n is XmlElement && n.localName.toLowerCase() == 'br') after = true;
+    if (after && (n is XmlText || n is XmlCDATA) && n.value!.trim().isNotEmpty) return false;
+  }
+  return true;
+}
+
+/// Whether [e], in a poem, has its lines as they were typed: none marked, and
+/// not the ones an editor wrapped it in.
+bool _isTypedInLines(XmlElement e) {
+  if (e.descendants.whereType<XmlElement>().any((d) => d.localName.toLowerCase() == 'br')) return false;
+  final lines = e.innerText.split(_newLine);
+  return lines.where((l) => l.trim().isNotEmpty).length > 2 && !wrappedAtWidth(lines);
+}
+
+final _programClass = RegExp(r'code|highlight|lang(uage)?-|syntax|prettyprint|terminal|console', caseSensitive: false);
+final _programLine = RegExp(r'[{}<>=|\\$#_`~]|\(\)|^\s*(//|/\*)');
+
+/// Whether a `<pre>` holds a program or its output: it says so, or one line in
+/// ten looks it.
+bool _isProgram(XmlElement pre) {
+  if (_programClass.hasMatch(pre.getAttribute('class') ?? '')) return true;
+  if (pre.descendants
+      .whereType<XmlElement>()
+      .any((d) => const {'code', 'samp', 'kbd'}.contains(d.localName.toLowerCase()))) {
+    return true;
+  }
+  final lines = pre.innerText.split(_newLine).where((l) => l.trim().isNotEmpty).toList();
+  return lines.where(_programLine.hasMatch).length * 10 > lines.length;
+}
+
 bool _isBlockLevel(String name) => _blockTags.contains(name) || _structuralTags.contains(name);
 
 bool _hasBlockChild(XmlElement node) {
@@ -820,8 +925,9 @@ bool _breaksRun(XmlElement e) {
 
 /// The text of [nodes] as one run: inline markup joined, a space at cells
 /// and block edges, [_lineBreak] for `<br/>`, ruby readings and pictures
-/// left out, and footnote markers marked silent.
-String _inlineText(List<XmlNode> nodes, _Walker walker) {
+/// left out, and footnote markers marked silent. [typed]: the ends of its
+/// lines in the file are line breaks too.
+String _inlineText(List<XmlNode> nodes, _Walker walker, {bool typed = false}) {
   final buf = StringBuffer();
   // The last few characters written, for what a marker follows.
   var tail = '';
@@ -834,7 +940,8 @@ String _inlineText(List<XmlNode> nodes, _Walker walker) {
 
   void walk(XmlNode n) {
     if (n is XmlText || n is XmlCDATA) {
-      write(n.value!.replaceAll(_ownMarks, ''));
+      final text = n.value!.replaceAll(_ownMarks, '');
+      write(typed ? text.replaceAll(_newLine, _lineBreak) : text);
       return;
     }
     if (n is! XmlElement) return;
@@ -1127,18 +1234,22 @@ final _boundary = RegExp(
 /// the whole thing as one paragraph, cut at block-level tags and keep going.
 List<Block> lenientHtmlBlocks(String html, {String? language}) {
   final cleaned = html
+      .replaceAll(_ownMarks, '')
       .replaceAll(RegExp(r'<head[^>]*>[\s\S]*?</head>', caseSensitive: false), ' ')
       .replaceAll(RegExp(r'<(script|style)[^>]*>[\s\S]*?</\1>', caseSensitive: false), ' ')
       .replaceAll(RegExp(r'<(rt|rp)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-      // Two line breaks in a row end a paragraph; one is a space.
+      // Two line breaks in a row end a paragraph; one, a line of it.
       .replaceAll(RegExp(r'(<br\b[^>]*>\s*){2,}', caseSensitive: false), '<p>')
-      .replaceAll(RegExp(r'<br\b[^>]*>', caseSensitive: false), ' ');
+      .replaceAll(RegExp(r'<br\b[^>]*>', caseSensitive: false), _lineBreak);
   final out = <Block>[];
   var role = BlockRole.paragraph;
   var last = 0;
   void emit(int end) {
-    final text = collapseWhitespace(decodeEntities(_stripTags(cleaned.substring(last, end))));
-    if (text.isNotEmpty) {
+    var text = collapseWhitespace(decodeEntities(_stripTags(cleaned.substring(last, end))));
+    if (text.contains(_lineBreak) && wrappedAtWidth(text.split(_lineBreak))) {
+      text = collapseWhitespace(text.replaceAll(_lineBreak, ' '));
+    }
+    if (text.replaceAll(_lineBreak, '').trim().isNotEmpty) {
       out.add(makeBlock(role: role, text: text, language: language));
     }
   }

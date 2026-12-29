@@ -1,3 +1,4 @@
+import 'lines.dart';
 import 'model.dart';
 import 'segment.dart';
 
@@ -17,6 +18,7 @@ final _closeMark = String.fromCharCode(_silentClose);
 
 // And around words that are a link: the opening one is followed by a
 // character that says which of the links given to [makeBlock] it is.
+const _lineEnd = 0xFDD2; // [lineMark]
 const _linkOpen = 0xFDD3;
 const _linkClose = 0xFDD4;
 const _firstLink = 0xE000;
@@ -40,23 +42,40 @@ const _superscriptDigits = [0x2070, 0xB9, 0xB2, 0xB3, 0x2074, 0x2075, 0x2076, 0x
 String superscriptNumber(int n) =>
     String.fromCharCodes([for (final d in '$n'.codeUnits) _superscriptDigits[d - 0x30]]);
 
-/// [block]'s text with its silent stretches marked again, to build a new
-/// block from it (a drop cap joined to its word).
+/// [block]'s text with its silent stretches and the ends of its lines marked
+/// again, to build a new block from it (a drop cap joined to its word).
 String markedText(Block block) {
   final silent = block.sentences.expand((s) => s.silent).toList();
-  if (silent.isEmpty) return block.text;
+  final lines = block.look.lines;
+  if (silent.isEmpty && lines.isEmpty) return block.text;
   final out = StringBuffer();
   var at = 0;
+  var line = 0;
+  void upTo(int end) {
+    for (; line < lines.length && lines[line] < end; line++) {
+      if (lines[line] < at) continue;
+      out
+        ..write(block.text.substring(at, lines[line]))
+        ..write(lineMark);
+      at = lines[line];
+    }
+    out.write(block.text.substring(at, end));
+    at = end;
+  }
+
   for (final r in silent) {
     if (r.start < at || r.end > block.text.length) continue;
-    out
-      ..write(block.text.substring(at, r.start))
-      ..write(silentMark(block.text.substring(r.start, r.end)));
+    upTo(r.start);
+    out.write(silentMark(block.text.substring(r.start, r.end)));
     at = r.end;
   }
-  out.write(block.text.substring(at));
+  upTo(block.text.length);
   return out.toString();
 }
+
+/// What may have lines of its own. A heading's are the look of the page it
+/// was on, and the rest are not set as text.
+const _inOwnLines = {BlockRole.paragraph, BlockRole.quote, BlockRole.listItem, BlockRole.code};
 
 Block makeBlock({
   required BlockRole role,
@@ -67,29 +86,36 @@ Block makeBlock({
   String? image,
   List<String> hrefs = const [],
 }) {
-  final (:clean, :silent, :links) = _takeMarks(collapseWhitespace(text), hrefs);
+  final (:clean, :silent, :links, lines: ends) = _takeMarks(collapseWhitespace(text), hrefs);
+  final lines = _inOwnLines.contains(role) ? ends : const <int>[];
   return Block(
     id: id ?? _blockId(),
     role: role,
     text: clean,
-    sentences: segmentSentences(clean, silent: silent, words: false),
+    sentences: segmentSentences(clean, silent: silent, words: false, lines: lines),
     anchor: anchor ?? OffsetAnchor(0, clean.length),
     language: language,
     image: image,
     links: links,
+    look: lines.isEmpty ? BlockLook.plain : BlockLook(lines: lines),
   );
 }
 
 /// [text] without its marks, and where the marked stretches are: those not
-/// spoken, and those that lead to one of [hrefs]. Spaces are collapsed again
-/// across a mark, so offsets are final.
-({String clean, List<TextStretch> silent, List<TextLink> links}) _takeMarks(String text, List<String> hrefs) {
-  if (!text.contains(_openMark) && !text.contains(_closeMark) && !text.contains(_linkMark)) {
-    return (clean: text, silent: const [], links: const []);
+/// spoken, those that lead to one of [hrefs], and the spaces a line ends at.
+/// Spaces are collapsed again across a mark, so offsets are final.
+({String clean, List<TextStretch> silent, List<TextLink> links, List<int> lines}) _takeMarks(
+    String text, List<String> hrefs) {
+  if (!text.contains(_openMark) &&
+      !text.contains(_closeMark) &&
+      !text.contains(_linkMark) &&
+      !text.contains(lineMark)) {
+    return (clean: text, silent: const [], links: const [], lines: const []);
   }
   final out = StringBuffer();
   final silent = <TextStretch>[];
   final links = <TextLink>[];
+  final lines = <int>[];
   var open = -1;
   var linkFrom = -1;
   var linkTo = '';
@@ -124,6 +150,13 @@ Block makeBlock({
     }
     if (c == _linkClose) {
       closeLink();
+      continue;
+    }
+    if (c == _lineEnd) {
+      if (out.isEmpty) continue;
+      if (!lastSpace) out.write(' ');
+      lastSpace = true;
+      if (lines.isEmpty || lines.last < out.length - 1) lines.add(out.length - 1);
       continue;
     }
     final space = c == 0x20;
@@ -162,7 +195,7 @@ Block makeBlock({
     }
     if (end > start) led.add((start: start, end: end, href: l.href));
   }
-  return (clean: clean, silent: kept, links: led);
+  return (clean: clean, silent: kept, links: led, lines: [for (final at in lines) if (at < clean.length) at]);
 }
 
 bool _closesUp(int c) =>

@@ -29,7 +29,8 @@ class ArticleTranslation {
   /// The one it is put into, of [translationLanguages].
   final String to;
 
-  /// What each paragraph, heading and caption says, by its own words.
+  /// What each paragraph, heading and caption says, by its own words; one
+  /// that has lines of its own (a poem) by them, line for line.
   final Map<String, String> said;
 
   /// Whether all of it is there.
@@ -73,7 +74,9 @@ class ArticleTranslation {
   List<String> left(Book book) {
     // One laid out by it already has its words from here.
     final here = said.values.toSet();
-    return [for (final t in textsToTranslate(book)) if (!said.containsKey(t) && !here.contains(t)) t];
+    // One made before a poem's lines were known has it in one run.
+    bool had(String t) => said.containsKey(t) || here.contains(t);
+    return [for (final t in textsToTranslate(book)) if (!had(t) && !(t.contains('\n') && had(unlined(t).text))) t];
   }
 
   /// [book] as it reads by it. Every paragraph stays at its place, so
@@ -100,20 +103,30 @@ class ArticleTranslation {
   }
 
   Block _block(Block b) {
-    final text = said[b.text];
-    if (text == null || text == b.text) return b;
+    final now = said[linedText(b)] ?? said[b.text];
+    if (now == null || now == b.text) return b;
+    final (:text, :lines) = unlined(now);
     return Block(
       id: b.id,
       role: b.role,
       text: text,
-      sentences: segmentSentences(text, words: false),
+      sentences: segmentSentences(text, words: false, lines: lines),
       anchor: b.anchor,
       language: to,
       image: b.image,
       imageWidth: b.imageWidth,
       imageHeight: b.imageHeight,
       links: _links(b, text),
-      look: b.look,
+      look: BlockLook(
+        mark: b.look.mark,
+        depth: b.look.depth,
+        quoted: b.look.quoted,
+        box: b.look.box,
+        boxTitle: b.look.boxTitle,
+        cells: b.look.cells,
+        heads: b.look.heads,
+        lines: lines,
+      ),
     );
   }
 
@@ -138,7 +151,7 @@ class ArticleTranslation {
   /// asked for, in the words it was translated from, from about there on;
   /// null for one that was not.
   String? original(String text, {int sentence = 0, int sentences = 1}) {
-    final own = said.entries.where((e) => e.value == text).firstOrNull?.key;
+    final own = said.entries.where((e) => e.value == text || e.value.contains('\n') && unlined(e.value).text == text).firstOrNull?.key;
     if (own == null) return null;
     final words = own.split(RegExp(r'\s+'));
     return words.skip(words.length * sentence ~/ math.max(1, sentences)).join(' ');
@@ -162,7 +175,7 @@ List<String> textsToTranslate(Book book) {
       if (const {BlockRole.grid, BlockRole.code, BlockRole.math, BlockRole.pageNumber, BlockRole.runningHeader}.contains(b.role)) {
         continue;
       }
-      add(b.text);
+      add(linedText(b));
     }
   }
   for (final t in book.toc.length > 1 ? book.toc : const <TocEntry>[]) {

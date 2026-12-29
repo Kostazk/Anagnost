@@ -24,6 +24,7 @@ export 'src/formats/web.dart';
 export 'src/image_size.dart';
 export 'src/ingest.dart';
 export 'src/language.dart';
+export 'src/lines.dart';
 export 'src/model.dart';
 export 'src/narration.dart';
 export 'src/narration_plan.dart';

@@ -64,7 +64,7 @@ Block _resplit(Block b) {
     id: b.id,
     role: b.role,
     text: b.text,
-    sentences: segmentSentences(b.text, silent: silent, words: false),
+    sentences: segmentSentences(b.text, silent: silent, words: false, lines: b.look.lines),
     anchor: b.anchor,
     language: b.language,
     image: b.image,

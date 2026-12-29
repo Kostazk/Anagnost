@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:tomevoice_document/tomevoice_document.dart' show countWords;
+import 'package:tomevoice_document/tomevoice_document.dart' show countWords, stanzasOf;
 
 import 'article.dart';
 import 'html_tree.dart';
@@ -333,6 +333,10 @@ const _common = {
 /// [text] as a page's body, a paragraph to a line: short lines between
 /// paragraphs are its headings, and a picture's credit is a caption.
 String bodyOfText(String text) {
+  // A poem goes by its lines.
+  if (stanzasOf(text) case final stanzas?) {
+    return [for (final s in stanzas) '<p>${s.map(escapeHtml).join('<br/>')}</p>\n'].join();
+  }
   final lines = [
     for (final l in text.replaceAll('\r', '').split('\n'))
       if (l.trim().isNotEmpty) _Line(l.trim()),

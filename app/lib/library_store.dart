@@ -54,9 +54,10 @@ import 'video.dart' show SavedVideo;
 /// table of data read a row at a time; v9: transcribers' notes passed over
 /// only to the next heading of any level, and no further than notes run;
 /// v10: a stammer or a short trailing-off before "..." is not a sentence of
-/// its own, and ". . ." is one mark; v11: a list's marks, what is quoted).
+/// its own, and ". . ." is one mark; v11: a list's marks, what is quoted;
+/// v12: the lines of a poem or an address).
 /// PDFs keep their own version, on the entry (pdfParser).
-const _parsedVersion = 11;
+const _parsedVersion = 12;
 
 /// Bumped when EPUBs are to be read again for their own narration (media
 /// overlays), which books stored before it were never looked at for: an

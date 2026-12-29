@@ -117,8 +117,8 @@ TextStyle noteStyle(PageLook look) => look.text.copyWith(
 /// Whether paragraph [item] of [l] opens with an indent when paragraphs are
 /// indented: not the first of a chapter, nor one after a heading or a
 /// picture (or its words), as in a printed book; nor one of a list, or that
-/// begins or comes after a list, a quotation, a box or a table: the space
-/// there tells it already.
+/// begins or comes after a list, a quotation, a box or a table, nor beside a
+/// poem's stanza or in it: the space there tells it already.
 bool indentedAt(ReadingLayout l, int item) {
   final it = l.items[item];
   final b = it.block;
@@ -127,9 +127,9 @@ bool indentedAt(ReadingLayout l, int item) {
   final before = l.items[item - 1];
   if (before.chapter != it.chapter) return false;
   final pb = before.block;
-  if (b.look.depth > 0 || b.look.boxTitle || b.role == BlockRole.grid) return false;
+  if (b.look.depth > 0 || b.look.boxTitle || b.look.lines.isNotEmpty || b.role == BlockRole.grid) return false;
   if (pb == null || pb.role == BlockRole.grid || pb.look.boxTitle || pb.look.box != b.look.box) return false;
-  if (pb.look.depth > 0 || isQuoted(pb) != isQuoted(b)) return false;
+  if (pb.look.depth > 0 || pb.look.lines.isNotEmpty || isQuoted(pb) != isQuoted(b)) return false;
   return !pb.isImage && pb.role != BlockRole.heading && pb.role != BlockRole.caption;
 }
 
@@ -647,7 +647,9 @@ class _PagedBookState extends State<PagedBook> {
         }
         text = text.substring(math.min(from, text.length));
         final heading = !item.isTitle && item.block!.role == BlockRole.heading;
-        final justify = look.justify && !heading && !item.isTitle && !boxTitle;
+        // A poem's lines end where its writer ended them.
+        final lined = item.block?.look.lines.isNotEmpty ?? false;
+        final justify = look.justify && !heading && !item.isTitle && !boxTitle && !lined;
         // Justified body text is hyphenated when the book's language has
         // patterns: set with soft hyphens, a hyphen's width kept free at
         // the lines' ends for the hyphen drawn where one breaks.

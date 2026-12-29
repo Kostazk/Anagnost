@@ -6,7 +6,7 @@ import 'dart:isolate';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:tomevoice_document/tomevoice_document.dart' show BlockRole, Section;
+import 'package:tomevoice_document/tomevoice_document.dart' show BlockRole, Section, linedText;
 
 import 'folders.dart';
 import 'library_store.dart';
@@ -126,7 +126,7 @@ String chapterXhtml(Section s, {required String title, required String language}
   if (headed) out.write('<h1>${_x(title)}</h1>\n');
   var list = false;
   for (final b in s.blocks) {
-    final text = b.text.trim();
+    final text = linedText(b).trim();
     if (text.isEmpty) continue;
     final body = _lines(text);
     if (b.role == BlockRole.listItem) {

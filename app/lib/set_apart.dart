@@ -137,8 +137,12 @@ Apart? apartOf(ReadingLayout l, int i, PageLook look, double width) {
 
   final opens = boxed && !p.boxFrom, closes = boxed && !p.boxOn;
   final before = i > 0 && l.items[i - 1].chapter == l.items[i].chapter ? l.items[i - 1] : null;
-  final begins = opens || grid || p.quoted && !p.quoteFrom || p.look.depth > 0 && !p.listFrom;
-  final ends = closes || p.quoted && !p.quoteOn || p.look.depth > 0 && !p.listOn;
+  // A stanza has room before it and after it, however paragraphs are told.
+  final stanza = p.look.lines.isNotEmpty;
+  final afterStanza = before?.block?.look.lines.isNotEmpty ?? false;
+  final begins =
+      opens || grid || p.quoted && !p.quoteFrom || p.look.depth > 0 && !p.listFrom || stanza && !afterStanza && !p.listFrom;
+  final ends = closes || p.quoted && !p.quoteOn || p.look.depth > 0 && !p.listOn || stanza;
   final head = l.items[i].isTitle || block.role == BlockRole.heading;
 
   // Between paragraphs that are only indented there is no space, and what is

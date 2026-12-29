@@ -39,6 +39,14 @@ only *what a thing is* and draws it in its own hand ([`set_apart.dart`](../app/l
 box is a thin frame with a small name, a quotation has a line beside it, a list has its points, a small
 table has rows and columns. Colours, sizes and fonts of the site never come along.
 
+A line break is kept where the writer made it: a poem's, an address's. The paragraph is one run of words to
+the voice, the search and your place in it, and which of its spaces end a line is noted beside it
+([`lines.dart`](../packages/tomevoice_document/lib/src/lines.dart)). Some sites make each line of a poem a block
+of its own, or only type it in lines; those are told by what the page calls them. Lines that all stop where a
+width ran out, with their sentences going on in the next, are taken for a wrapped paragraph and joined.
+
+*Where it stops:* how far a line is set in from the margin is not kept.
+
 ## Pasting a page
 
 Select all, copy and paste brings the menus along, and often no address.
