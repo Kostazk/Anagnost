@@ -82,6 +82,7 @@ import 'speech_service.dart';
 import 'set_apart.dart';
 import 'stats.dart';
 import 'theme.dart';
+import 'transcript.dart' show SaidTimes;
 import 'ui.dart';
 import 'video.dart' show clockTime, videoFrom, youtubeVideoOf;
 import 'youtube_voice.dart';
@@ -443,6 +444,7 @@ class ReaderScreen extends StatefulWidget {
     this.goThere = false,
     this.toThePlace,
     this.autoplay = false,
+    this.videoVoice,
     this.bookDir,
     this.sourcePath,
     this.onReachedEnd,
@@ -501,6 +503,11 @@ class ReaderScreen extends StatefulWidget {
   /// ReaderView.toThePlace.
   final Future<void> Function({required bool play})? toThePlace;
   final bool autoplay;
+
+  /// Opens in the own voice of video [id], whose words were [said] at those
+  /// times (see [YoutubeVoicePage]). That closed, this page closes with it,
+  /// unless Anagnost's voice is to read on.
+  final ({String id, SaidTimes said})? videoVoice;
 
   /// The end of what is here was reached (a web novel whose next chapters
   /// are still on the site). [playing] says whether to carry on aloud;
@@ -852,7 +859,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       // A book whose memory is begun: what was added since, noted.
       if (_talkable) unawaited(MemoryService.instance.keepUp(_book.id));
     });
-    if (_reader.resumeAt >= 0) {
+    if (widget.videoVoice case final video?) {
+      _reader.said = video.said;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (_hyphenKey case final key? when _type.justify) await HyphenationPatterns.load(key);
+        if (mounted) await _tryVideoVoice(video.id, fromPage: true);
+      });
+    } else if (_reader.resumeAt >= 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_player.play(_cursor.value));
       });
@@ -3934,7 +3947,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return video == null ? null : youtubeVideoOf(video.url);
   }
 
-  Future<void> _tryVideoVoice(String id) async {
+  /// Video [id] in its own voice, from the place; [fromPage], asked for on the
+  /// video's own page, which is gone back to after it.
+  Future<void> _tryVideoVoice(String id, {bool fromPage = false}) async {
     final said = _reader.said;
     if (said == null) return;
     // The name of a part of the video is written, not said.
@@ -3970,6 +3985,11 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       ),
     );
     if (!mounted) return;
+    if (fromPage && !(result?.useVoice ?? false)) {
+      unawaited(_reader.persist());
+      await Navigator.of(context).maybePop();
+      return;
+    }
     if (result?.useVoice ?? false) {
       _snack(result!.failed
           ? 'The video would not play on. Anagnost’s voice reads from here.'

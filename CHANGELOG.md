@@ -9,6 +9,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 
 - **Share an article.** Its page has a Share button, and the menu while you read a Share line: its title
   and link go to any other app.
+- **A video in its own voice, from its page.** "Listen in the video's voice" is beside "Watch on
+  YouTube", no longer only in the menu while you read. When it cannot be used, the button says what it
+  needs: a wider screen, the original in place of a translation, or its words got again, for a video saved
+  before their times were kept. Getting a video's words again goes straight to them, and those you have
+  stay when no others come.
 - **Started in the groups of To read.** Short, Essays, Papers, Videos and Books, the last read first in
   each, in place of what you are reading now and what you left off. "Change its group…" works for what you
   have started too.

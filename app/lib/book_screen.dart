@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
@@ -54,11 +55,12 @@ import 'shared_text.dart' show lookForRecording;
 import 'speakers.dart' show Character;
 import 'speech_service.dart';
 import 'text_chapters_sheet.dart';
+import 'transcript.dart' show SaidTimes;
 import 'stats.dart';
 import 'theme.dart';
 import 'translated_text.dart' show languageOf, translationLanguages;
 import 'ui.dart';
-import 'video.dart' show SavedVideo, videoLength;
+import 'video.dart' show SavedVideo, videoLength, youtubeVideoOf;
 import 'voice_offers.dart';
 import 'voice_sheet.dart';
 import 'voices.dart';
@@ -92,6 +94,10 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
   ReadingLayout? _layout;
   ReadingCursor _cursor = ReadingCursor.zero;
   Object? _error;
+
+  /// When the words of a video are said in it; null when it has none, or was
+  /// saved before their times were kept.
+  SaidTimes? _said;
   bool _blurbOpen = false;
 
   /// Read from a page, or pasted. What a book's page says of a book (its
@@ -177,6 +183,14 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
   /// The page it was read from.
   String? get _address => _layout == null ? null : addressOf(_layout!.book);
 
+  static Future<SaidTimes?> _saidIn(LibraryEntry e) async {
+    try {
+      return await SaidTimes.kept(e.sourcePath);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<void> _load() async {
     try {
       await takeArticleParts(_store, _entry.id);
@@ -186,12 +200,14 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
       final layout = await _store.loadLayout(_entry.id);
       final cursor = await _store.cursorFor(_entry.id);
       final idx = await _store.index();
+      final said = _entry.video?.words ?? false ? await _saidIn(_entry) : null;
       // The chapters and the description open in once the page is in place,
       // not in the frames of its arrival.
       await arrived();
       if (!mounted) return;
       setState(() {
         _layout = layout;
+        _said = said;
         _article = isArticleBook(layout.book) || _store.isPasted(_entry);
         _remembered = File(MemoryDb.pathIn(_store.bookDir(_entry.id))).existsSync();
         _headings = _headingsOf(layout, _entry);
@@ -315,6 +331,19 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     }
   }
 
+  /// Read in the own voice of video [id], from the place; one that is
+  /// finished, from its first words.
+  Future<void> _listenToVideo(String id, SaidTimes said) async {
+    final l = _layout;
+    if (l == null || _opening) return;
+    _opening = true;
+    try {
+      await _open(l, play: false, videoVoice: (id: id, said: said));
+    } finally {
+      _opening = false;
+    }
+  }
+
   /// Opened at [at] (a place Talk cited, from the memory graph): back to
   /// this page first, then the book looking at it.
   void _readAt(ReadingCursor at) {
@@ -326,7 +355,12 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
   }
 
   Future<void> _open(ReadingLayout l,
-      {required bool play, int? chapter, int? unit, ReadingCursor? at, bool go = false}) async {
+      {required bool play,
+      int? chapter,
+      int? unit,
+      ReadingCursor? at,
+      bool go = false,
+      ({String id, SaidTimes said})? videoVoice}) async {
     // A comic: its pages, in its own reader, at its page.
     if (_entry.source == SourceKind.comic) {
       await openComic(context, _store, _entry, autoplay: play);
@@ -362,11 +396,12 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
             : ReaderScreen(
                 layout: l,
                 store: _store,
-                initialCursor: cursor,
+                initialCursor: videoVoice != null && _entry.finished ? startOfText(l) ?? cursor : cursor,
                 lookAt: look,
                 viewSection: at == null && unit == null && chapter != null && !l.isEmpty ? l.chapters[chapter] : null,
                 goThere: look != null && !_entry.finished && (go || (chapter != null && isArticleBook(l.book))),
                 autoplay: play,
+                videoVoice: videoVoice,
                 bookDir: _store.bookDir(_entry.id),
                 sourcePath: _entry.sourcePath,
                 scanned: _entry.scan || _entry.ocr != null,
@@ -827,7 +862,11 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                   menuLine(
                     'again',
                     Icons.refresh_rounded,
-                    _entry.onlyWatched && _entry.video!.wordsAt != null ? 'Get its words' : 'Get it again from the site',
+                    _entry.video?.wordsAt == null
+                        ? 'Get it again from the site'
+                        : _entry.onlyWatched
+                            ? 'Get its words'
+                            : 'Get its words again',
                   ),
                 if (_layout?.isEmpty == false && !_comic) menuLine('passage', Icons.manage_search_rounded, 'Find a passage'),
                 if (_article && _layout?.isEmpty == false && !_entry.onlyWatched)
@@ -1258,13 +1297,39 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     );
   }
 
-  /// What else can be done with a video: watched where it plays, once its
-  /// words are what the big button reads; its words had, when it has captions;
+  /// The words of a YouTube video, heard in its own voice; or what that
+  /// needs first, on the same button.
+  Widget? _videoVoice(BuildContext context, SavedVideo video) {
+    final id = youtubeVideoOf(video.url);
+    if (!video.words || id == null || _layout == null || defaultTargetPlatform != TargetPlatform.android) return null;
+    if (directionOfLanguage(_language) != TextDirection.ltr) return null;
+    final said = _said;
+    if (said == null && video.wordsAt == null) return null;
+    final (String label, VoidCallback? act) = said == null
+        ? ('Get its words again for the video’s voice', _replacing ? null : () => unawaited(_getAgain(video.url)))
+        : _store.translationOf(_entry.id)?.shown ?? false
+            ? ('Show the original for the video’s voice', () => unawaited(readTranslated(_store, _entry.id, false)))
+            : MediaQuery.sizeOf(context).width < 600
+                ? ('The video’s voice needs a wider screen', null)
+                : ('Listen in the video’s voice', () => unawaited(_listenToVideo(id, said)));
+    return TextButton.icon(
+      onPressed: act,
+      // Said to be read, not greyed out.
+      style: TextButton.styleFrom(disabledForegroundColor: Skin.inkSoftOn(context), disabledIconColor: Skin.inkSoftOn(context)),
+      icon: const Icon(Icons.headphones_rounded, size: 18),
+      label: Text(label),
+    );
+  }
+
+  /// What else can be done with a video: heard in its own voice, or watched
+  /// where it plays, once its words are what the big button reads; its words
+  /// had, when it has captions;
   /// and said to be finished, as watching it elsewhere tells the app nothing.
   Widget _videoActions(BuildContext context, SavedVideo video) {
     final e = _entry;
     final long = videoLength(video.seconds);
     final some = [
+      if (_videoVoice(context, video) case final voice?) voice,
       if (video.words)
         TextButton.icon(
           onPressed: () => unawaited(watchVideo(context, _store, e)),

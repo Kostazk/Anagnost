@@ -84,8 +84,10 @@ and then too. When it does, a plain picture with the same button stands there, a
 
 ### A video in its own voice
 
-On a screen as wide as an unfolded phone's, the menu of a YouTube video whose words have been saved with
-times has the line Try the video’s voice ([`youtube_voice.dart`](../app/lib/youtube_voice.dart)). The
+On a screen as wide as an unfolded phone's, the page of a YouTube video whose words have been saved with
+times has the button Listen in the video’s voice, and the menu while reading it the line Try the video’s
+voice ([`youtube_voice.dart`](../app/lib/youtube_voice.dart)). When it cannot be used, the button says what
+is needed first. The
 words are on the reader's own pages ([`paged_view.dart`](../app/lib/paged_view.dart)), set as Reading
 settings set them. Only the top corner differs: YouTube's embedded player is there, and the lines go round
 it as it is when tucked half away. A tab slides it out whole and back: then it covers the ends of a few

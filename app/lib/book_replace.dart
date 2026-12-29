@@ -164,9 +164,10 @@ Future<LibraryEntry?> getArticleAgain(BuildContext context, LibraryStore store, 
     final before = await store.loadLayout(old.id);
     final place = await store.cursorFor(old.id);
     if (context.mounted) showSnack(context, 'Fetching the page…');
-    // “Get its words”, of a video: its page at once, and the words once they
-    // are here, with nothing to say yes to before or after.
-    final forWords = old.onlyWatched && old.video!.wordsAt != null;
+    // “Get its words”, of a video, the first time or again: its page at once,
+    // and the words once they are here, with nothing to say yes to before or
+    // after. Those it has stay when no others came.
+    final forWords = old.video?.wordsAt != null;
     var opened = false;
     final got = await readAgain(
       store,
@@ -182,6 +183,7 @@ Future<LibraryEntry?> getArticleAgain(BuildContext context, LibraryStore store, 
             return ArticleAction.browser;
           }
         }
+        if (forWords && !old.onlyWatched && problem != null) throw ArticleProblem(problem);
         return context.mounted ? await showArticlePreview(context, article, problem, at) : ArticleAction.cancel;
       },
       browser: openArticleBrowser,
@@ -198,7 +200,7 @@ Future<LibraryEntry?> getArticleAgain(BuildContext context, LibraryStore store, 
       showSnack(
           context,
           got.note ??
-              (forWords && !now.onlyWatched
+              (old.onlyWatched && !now.onlyWatched
                   ? 'Its words are here: Listen reads them.'
                   : 'It is as the site has it now. Your place and notes came with it.'),
           long: got.note != null);
