@@ -491,6 +491,13 @@ void main() {
       }
     });
 
+    testWidgets('a chapter with no label has the line alone, from where its text begins', (tester) async {
+      screen(tester);
+      await pump(tester, look(16), corner: const Size(244, 206), chapterLabel: (c) => '');
+      final line = find.byWidgetPredicate((w) => w is Container && w.constraints?.maxHeight == 1);
+      expect(tester.getRect(line.first).left, slices(tester).first.$2.left);
+    });
+
     testWidgets('the player tucked away keeps the page at its sentence', (tester) async {
       screen(tester);
       await pump(tester, look(16), corner: const Size(244, 206));

@@ -1627,8 +1627,9 @@ class _PagedBookState extends State<PagedBook> {
             padding: const EdgeInsets.only(top: 8, bottom: 12),
             child: Row(
               children: [
-                Text(label, style: look.label),
-                const SizedBox(width: Gap.m),
+                // Without one (the title has its own number), the line is as
+                // long as the text's.
+                if (label.isNotEmpty) ...[Text(label, style: look.label), const SizedBox(width: Gap.m)],
                 Expanded(child: Container(height: 1, color: look.accent.withValues(alpha: 0.35))),
               ],
             ),
