@@ -19,7 +19,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   voice is at are highlighted on the page itself, by day and on a dark page, and in the Lit look the rest of the page
   dims. Your saved highlights are there in their colours. The page goes with the voice: down a page taller than the
   screen, over to the next in the middle of a sentence, and zoomed in, along the column, unless you are looking at
-  another part of it. Hold a sentence on the page for what holding it in the text offers. A scan, and most formulas, have
+  another part of it. Hold a sentence on the page for what holding it in the text offers. A quote, a search hit or a
+  bookmark opened on the pages comes up where its words are, not at the top of the page. A scan, and most formulas, have
   no letters to light.
 - **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone

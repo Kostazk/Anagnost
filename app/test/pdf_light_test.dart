@@ -280,7 +280,8 @@ void main() {
       marked.value = unit;
     }
 
-    Future<void> open(WidgetTester tester, {Size size = const Size(400, 560), PageTurn? turn, int unit = 0}) async {
+    Future<void> open(WidgetTester tester,
+        {Size size = const Size(400, 560), PageTurn? turn, int unit = 0, int? look, PdfPagesController? controller}) async {
       tester.view.physicalSize = size * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
@@ -288,7 +289,7 @@ void main() {
       cursor = ValueNotifier(unit);
       marked = ValueNotifier(unit);
       word = ValueNotifier(WordMark.none);
-      detached = ValueNotifier(false);
+      detached = ValueNotifier(look != null);
       quotes = ValueNotifier(const {});
       held.clear();
       await tester.pumpWidget(MaterialApp(
@@ -300,6 +301,8 @@ void main() {
             detached: detached,
             turn: turn,
             tapToTurn: false,
+            startUnit: look,
+            controller: controller,
             onTapPage: (_) {},
             onHoldPage: held.add,
             onHoldWord: (unit, word) => held.add((unit, word)),
@@ -461,6 +464,31 @@ void main() {
       await tester.longPressAt(tester.getCenter(find.byType(PdfPageLight)) - const Offset(0, 120));
       await tester.pumpAndSettle();
       expect(held, [0]);
+      await finish(tester);
+    });
+
+    testWidgets('opened at a quote, or shown one: its own words in sight, not its page\'s top', (tester) async {
+      // In the lower half of its page; on the page after the one its paragraph began on.
+      for (final look in [3, 5]) {
+        await open(tester, size: const Size(400, 260), look: look);
+        expect(inSight(tester, look), isTrue, reason: 'sentence $look');
+        await tester.pumpWidget(const SizedBox());
+      }
+      final pages = PdfPagesController();
+      await open(tester, size: const Size(400, 260), controller: pages);
+      for (final look in [5, 7, 3, 6]) {
+        detached.value = true;
+        pages.show(look);
+        await tester.pumpAndSettle();
+        expect(inSight(tester, look), isTrue, reason: 'sentence $look');
+      }
+      // And back to the voice, which has read on.
+      read(2);
+      await tester.pumpAndSettle();
+      expect(inSight(tester, 6), isTrue);
+      detached.value = false;
+      await tester.pumpAndSettle();
+      expect(inSight(tester, 2), isTrue);
       await finish(tester);
     });
 

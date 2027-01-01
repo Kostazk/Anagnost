@@ -221,6 +221,12 @@ class _PdfPagesViewState extends State<PdfPagesView> {
   int? _start;
   int? _showWhenOpen;
 
+  /// A sentence opened at or asked for (a quote, a search hit), still to be
+  /// brought into sight on its scrolled page: where on the page it is comes
+  /// to be known only once the page is there. [now]: the book is opening at
+  /// it, and is not seen to scroll there.
+  ({int unit, bool now})? _look;
+
   static ListeningPrefs get _prefs => ListeningPrefs.loaded ?? ListeningPrefs.memory;
 
   /// How the book's margins go, as the reader's settings have it: whole,
@@ -319,11 +325,12 @@ class _PdfPagesViewState extends State<PdfPagesView> {
       final plan = await _planOf(cut, info);
       if (_cut == cut) _plan = plan;
     }
-    // Left in a paragraph that runs over a page: which of the two it is on is
-    // asked first, rather than opened on one and turned to the other. Not for
-    // long.
-    final places = _places, unit = widget.cursor.value;
+    // Left, or opened, in a paragraph that runs over a page: which of the two
+    // it is on is asked first, rather than opened on one and turned to the
+    // other. Not for long.
+    final places = _places, at = widget.startUnit ?? -1, unit = at < 0 ? widget.cursor.value : at;
     if (places != null && widget.layout.hasPages && unit < widget.layout.units.length) {
+      if (at >= 0) _look = (unit: at, now: true);
       for (var i = 0; i < 3 && !_gone && places.pageOf(unit) == null; i++) {
         final (first, last) = places.spanOf(unit);
         final page = [for (var p = first; p <= last; p++) p].where((p) => places.of(p) == null).firstOrNull;
@@ -572,6 +579,11 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     if (!mounted || _pageCount == 0) return;
     final page = _pageOf(widget.cursor.value);
     final together = !widget.detached.value;
+    if (together) {
+      _look = null;
+    } else {
+      _bringLook();
+    }
     if (page != _current) {
       final close = together ? _zooms[_current]?.withVoice : null;
       setState(() => _current = page);
@@ -596,17 +608,50 @@ class _PdfPagesViewState extends State<PdfPagesView> {
 
   /// A page's light has come on screen.
   void _onLight(int page) {
-    if (!mounted || page != _current) return;
+    if (!mounted) return;
+    _bringLook();
+    if (page != _current) return;
     _lookAhead();
     if (!widget.detached.value) _keepInSight();
   }
 
+  /// Brings the sentence looked for ([_look]) into sight on its page, once
+  /// where it is there is known.
+  void _bringLook() {
+    final look = _look, places = _places;
+    if (look == null || places == null || _moving) return;
+    if (widget.turn != null || !widget.layout.hasPages || look.unit >= widget.layout.units.length) {
+      _look = null;
+      return;
+    }
+    if (!_scroll.isAttached) return;
+    final page = places.pageOf(look.unit);
+    if (page == null) return;
+    final on = places.of(page);
+    if (on == null) {
+      unawaited(places.want(page));
+      return;
+    }
+    // Told again as the page comes on screen ([_onLight]), or back to its
+    // whole size.
+    if (_zoomed.isNotEmpty) return;
+    if (_lights[page] == null) {
+      // Not the page it was thought to be on.
+      if (!_positions.itemPositions.value.any((p) => p.index == page)) _moveTo(page, _pageTop, now: look.now);
+      return;
+    }
+    _look = null;
+    final at = on.has(look.unit) ? _alignment(page, look: look.unit) : null;
+    if (at != null) _moveTo(page, at, now: look.now);
+  }
+
   /// The sentence being read where it is lit on page [_current], and as much
   /// of it as is to be in sight: all of it when it fits in [room], or else
-  /// the line being said. Null when it is not lit there.
-  ({Rect sentence, Rect need})? _lit(Size room) {
-    final light = _lights[_current], unit = widget.cursor.value;
-    if (light == null || widget.light?.marked.value != unit) return null;
+  /// the line being said. Null when it is not lit there. [look]: another
+  /// sentence, on page [page], lit or not.
+  ({Rect sentence, Rect need})? _lit(Size room, {int? look, int? page}) {
+    final light = _lights[page ?? _current], unit = look ?? widget.cursor.value;
+    if (light == null || look == null && widget.light?.marked.value != unit) return null;
     final sentence = light.boundsOf(unit);
     if (sentence == null) return null;
     if (sentence.height <= room.height && sentence.width <= room.width) return (sentence: sentence, need: sentence);
@@ -644,14 +689,15 @@ class _PdfPagesViewState extends State<PdfPagesView> {
 
   /// Where the scrolled page [page] is put for its sentence to be in sight;
   /// null when it is, or is not known. [turned]: the page is being gone to,
-  /// and stands at its top if the sentence is in sight so.
-  double? _alignment(int page, {bool turned = false}) {
+  /// and stands at its top if the sentence is in sight so. [look]: for
+  /// another sentence than the one being read.
+  double? _alignment(int page, {bool turned = false, int? look}) {
     final light = _lights[page];
     final list = context.findRenderObject();
-    if (light == null || page != _current || list is! RenderBox || !list.hasSize) return null;
+    if (light == null || look == null && page != _current || list is! RenderBox || !list.hasSize) return null;
     final height = list.size.height;
     final low = widget.inset.top + 4, high = height - widget.inset.bottom - 20;
-    final on = high - low < 80 ? null : _lit(Size(double.infinity, high - low));
+    final on = high - low < 80 ? null : _lit(Size(double.infinity, high - low), look: look, page: page);
     final shown = on == null ? null : light.onScreen(on.need);
     final whole = light.onScreen(Offset.zero & (light.context.size ?? Size.zero));
     if (on == null || shown == null || whole == null) return null;
@@ -661,8 +707,10 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     final need = shown.top - whole.top;
     if (now + need >= low && now + need + shown.height <= high) return null;
     final line = (widget.cursor.value, need.round());
-    if (!turned && line == _brought) return null;
-    _brought = line;
+    if (look == null) {
+      if (!turned && line == _brought) return null;
+      _brought = line;
+    }
     return (low + math.min((high - low) * 0.25, high - low - shown.height) - need - 3) / height;
   }
 
@@ -679,12 +727,15 @@ class _PdfPagesViewState extends State<PdfPagesView> {
       return;
     }
     final page = _pageOf(unit);
+    _look = unit < 0 ? null : (unit: unit, now: false);
     _reveal(page, force: true);
     // In a paragraph that runs over a page, it may be on the next.
     final places = _places;
     if (places == null || !widget.layout.hasPages || unit < 0 || unit >= widget.layout.units.length) return;
+    if (places.of(page) == null) unawaited(places.want(page));
     final (first, last) = places.spanOf(unit);
-    if (first == last || places.pageOf(unit) != null) return;
+    // Scrolled, _bringLook goes on from there.
+    if (widget.turn == null || first == last || places.pageOf(unit) != null) return;
     unawaited(Future.wait([for (var p = first; p <= last; p++) places.want(p)]).then((_) {
       if (!mounted) return;
       final found = _pageOf(unit);
@@ -697,7 +748,9 @@ class _PdfPagesViewState extends State<PdfPagesView> {
   int get _per => widget.spread ? 2 : 1;
 
   void _onDetached() {
-    if (!widget.detached.value) _reveal(_current, force: true);
+    if (widget.detached.value) return;
+    _look = null;
+    _reveal(_current, force: true);
   }
 
   /// A page zoomed in, or back to its whole size: the book turns by hand
@@ -712,6 +765,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     if (mounted && _zoomed.isNotEmpty != was) {
       setState(() {});
       widget.onZoomed?.call(_zoomed.isNotEmpty);
+      _bringLook();
     }
   }
 
@@ -744,12 +798,13 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     _moveTo(page, _alignment(page, turned: true) ?? _pageTop);
   }
 
-  /// Scrolls page [page] to stand with its top at [alignment], in screens.
-  void _moveTo(int page, double alignment) {
+  /// Scrolls page [page] to stand with its top at [alignment], in screens;
+  /// [now]: without being seen to.
+  void _moveTo(int page, double alignment, {bool now = false}) {
     _programmatic = true;
     // Far away or motion turned down: straight there, without the list's
     // cross-fade of two copies of the pages.
-    if (!_positions.itemPositions.value.any((p) => p.index == page) || Motion.reduced(context)) {
+    if (now || !_positions.itemPositions.value.any((p) => p.index == page) || Motion.reduced(context)) {
       _scroll.jumpTo(index: page, alignment: alignment);
       _programmatic = false;
       _moved();
@@ -774,7 +829,12 @@ class _PdfPagesViewState extends State<PdfPagesView> {
   void _moved() {
     _moving = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !widget.detached.value) _keepInSight();
+      if (!mounted) return;
+      if (widget.detached.value) {
+        _bringLook();
+      } else {
+        _keepInSight();
+      }
     });
   }
 
@@ -905,6 +965,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
                 if (n is ScrollStartNotification && n.dragDetails != null && !_programmatic) {
+                  _look = null;
                   widget.detached.value = true;
                 }
                 return false;
