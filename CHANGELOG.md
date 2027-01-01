@@ -24,8 +24,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   asking only when both give the same DOI, one is a short text that is nearly all in the other, and nothing you
   highlighted would be lost. Anything less certain is only offered: "You may already have it" shows the two side by
   side, to merge or to keep, and what you keep is not asked about again. Or choose two in the library and press Merge.
-  A merge can be undone for 30 days, from the menu of what it became. What you had before this is not touched: the View
-  menu's Find duplicates lists it.
+  A merge can be undone for 30 days, from the menu of what it became. Only what you add is compared as it comes: two
+  copies you have already, or that Instapaper or a reading list brought, are in the View menu's Find duplicates.
 - **Report a problem says more.** With the errors, it lists what an AI service answered or why it did not, and the books
   read again after an update, for you to copy or share. No title, text or key is in it, and nothing is sent from the app.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
