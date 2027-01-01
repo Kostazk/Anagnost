@@ -13,6 +13,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   not read, and not counted in how long a paper is or how far you are. Formulas and signs some papers hid from the app
   ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. The
   PDFs you have are read again the next time you open them.
+- **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
+  a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
+  phone feels for a shake only while Anagnost is on the screen, and nothing is sent.
 - **Tap a number to see its note, in papers too.** "[12]" shows that entry of the references, and a PDF's raised number
   the note at the foot of its page, over the page you are on; an address in it opens. Whether the voice reads the notes
   can be chosen for one article or book, under Aa. The references are never read with them.

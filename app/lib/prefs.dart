@@ -176,6 +176,7 @@ class ListeningPrefs implements PageType {
     this.pageTurn = 'curl',
     this.pageTone = 'app',
     this.litWords = false,
+    this.shakeToNote = false,
     this.tapToTurn = true,
     this.volumeKeys = false,
     this.swipeLeft = 'nothing',
@@ -654,6 +655,10 @@ class ListeningPrefs implements PageType {
   /// and word are lit, as on the Now screen, and not washed (lit_words.dart).
   bool litWords;
 
+  /// Shaking the phone opens a window to note something about the app in
+  /// (problem_notes.dart).
+  bool shakeToNote;
+
   /// A tap near the left or right edge turns the page.
   bool tapToTurn;
 
@@ -1036,6 +1041,7 @@ class ListeningPrefs implements PageType {
         'pageTurn': pageTurn,
         'pageTone': pageTone,
         'litWords': litWords,
+        if (shakeToNote) 'shakeToNote': true,
         'tapToTurn': tapToTurn,
         'volumeKeys': volumeKeys,
         'swipeLeft': swipeLeft,
@@ -1223,6 +1229,7 @@ class ListeningPrefs implements PageType {
         pageTurn: json['pageTurn'] as String? ?? 'curl',
         pageTone: json['pageTone'] as String? ?? 'app',
         litWords: json['litWords'] == true,
+        shakeToNote: json['shakeToNote'] == true,
         tapToTurn: json['tapToTurn'] != false,
         volumeKeys: json['volumeKeys'] == true,
         swipeLeft: json['swipeLeft'] is String ? json['swipeLeft'] as String : 'nothing',

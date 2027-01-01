@@ -46,5 +46,8 @@ GitHub, Hugging Face and the sites above see your phone's internet address, as e
 
 ## Problems
 
+Notes on the app, which you write yourself (by shaking the phone, if you turn that on), stay in the app's own folder with
+a picture of the page each was written on, until you copy their words out or delete them. Nothing of a secret shelf goes in.
+
 A problem report is a file you share yourself, with whom you like. It has the app's errors with titles
 and personal details taken out, your phone's model and its Android version.

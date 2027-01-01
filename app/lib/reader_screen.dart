@@ -63,6 +63,7 @@ import 'page_tone.dart';
 import 'paged_view.dart';
 import 'pages_view.dart';
 import 'prefs.dart';
+import 'problem_notes.dart';
 import 'quote_sheet.dart';
 import 'reader_chrome.dart';
 import 'reader_controller.dart';
@@ -821,6 +822,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     StatsStore.instance.goalMet.addListener(_goalMet);
+    ProblemNotes.instance.reading(this, _readingNow);
     // The place and the voice: this book's reading in the background taken
     // back if it reads on there, else a voice of its own.
     _reader = ReaderController(
@@ -1406,6 +1408,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   void dispose() {
     widget.store?.readerClosed(_book.id);
+    ProblemNotes.instance.closed(this);
     // The next reader on the same page may have taken the link already.
     final link = widget.link;
     if (link != null && link._keep == _keepPlace) link._keep = null;
@@ -1666,6 +1669,14 @@ class _ReaderScreenState extends State<ReaderScreen>
         b.$2.role == BlockRole.footnote && !(lists[s.$1] != null && b.$1 >= lists[s.$1]!.from && b.$1 < lists[s.$1]!.to)));
   }();
   bool get _notesHere => widget.reopen != null && widget.store != null && !_scan && _hasNotes;
+
+  /// What is read here and where, for a note on the app written over it.
+  String _readingNow() {
+    final title = _book.metadata.title;
+    if (_l.isEmpty) return title;
+    final words = _l.units[_reader.cursor.value.clamp(0, _l.units.length - 1)].text.split(' ');
+    return '$title, at "${words.take(8).join(' ')}${words.length > 8 ? '…' : ''}"';
+  }
 
   /// The notes read aloud, or not, from now on in this book: the reader is
   /// built anew on it so laid out, at the same place, and reads on if it was

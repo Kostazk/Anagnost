@@ -48,6 +48,7 @@ import 'neural_voices.dart';
 import 'own_fonts.dart';
 import 'prefs.dart';
 import 'premium_store.dart';
+import 'problem_notes.dart';
 import 'quote_files.dart';
 import 'reader_screen.dart';
 import 'reading_lists.dart';
@@ -145,6 +146,8 @@ Future<OpenLibrary> _openAll(String dir, Completer<OpenShelf> shelf) async {
   // Steady 60 Hz is put on before the first frame from Android's own copy;
   // sent again so a restored setting holds.
   unawaited(const SpeechService().steadyRate(prefs.steady60));
+  unawaited(ProblemNotes.instance.attach(Directory(dir)));
+  if (prefs.shakeToNote) unawaited(ProblemNotes.instance.listen(true));
   // The Play build lists more natural voices only when asked to.
   NeuralCatalog.wide = prefs.moreVoices;
   // The reader's own font, if it is the page's, before a book opens.

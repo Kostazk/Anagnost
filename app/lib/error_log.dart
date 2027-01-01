@@ -114,6 +114,8 @@ class ErrorLog {
   /// Oldest first.
   List<ErrorEntry> get entries => _entries;
 
+  String get version => _version;
+
   /// The app's version, given to this run's errors met before it was known.
   set version(String version) {
     if (version.isEmpty || version == _version) return;

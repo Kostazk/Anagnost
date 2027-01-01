@@ -39,6 +39,7 @@ import 'download_queue.dart' show DownloadPace;
 import 'play_update.dart';
 import 'premium.dart';
 import 'prefs.dart';
+import 'problem_notes_screen.dart';
 import 'problem_report.dart';
 import 'quote_files_sheet.dart';
 import 'reading_lists_screen.dart';
@@ -2266,6 +2267,14 @@ class _AboutScreenState extends State<AboutScreen> {
                             ? 'See every word it would say, then send it yourself by email'
                             : 'See every word it would say, then share it yourself',
                         onTap: () => unawaited(showProblemReport(context)),
+                      ),
+                      _Link(
+                        icon: Icons.edit_note_rounded,
+                        title: 'App notes',
+                        subtitle: 'Write down what you notice as you notice it, by shaking the phone',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const ProblemNotesScreen()),
+                        ),
                       ),
                       _Link(
                         icon: Icons.graphic_eq_rounded,

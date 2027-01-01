@@ -237,6 +237,9 @@ class TapLog extends NoteLog {
     super.reset();
   }
 
+  /// The page or sheet on top now, by name.
+  String get screen => screenName(_top);
+
   /// What [route] shows, by the name of the screen or sheet it builds
   /// ("BookScreen", "VoiceLogSheet"), or what kind of thing it is.
   static String screenName(Route<dynamic>? route) {

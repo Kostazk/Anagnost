@@ -54,6 +54,7 @@ class MainActivity : FlutterActivity() {
 
     /** Play's in-app updates in the Play build; a stand-in in the GitHub one. */
     private var playUpdates: PlayUpdates? = null
+    private var shake: Shake? = null
 
     /** Ads in the Play build (Ads.kt from android_overlay_ads); a stand-in with none in the GitHub one. */
     private var ads: Ads? = null
@@ -203,6 +204,8 @@ class MainActivity : FlutterActivity() {
         dictation = Dictation(this, flutterEngine)
         playUpdates?.close()
         playUpdates = PlayUpdates(this, flutterEngine)
+        shake?.close()
+        shake = Shake(this, flutterEngine)
         ads?.close()
         ads = Ads(this, flutterEngine)
         billing?.close()
@@ -1924,8 +1927,14 @@ class MainActivity : FlutterActivity() {
         if (hasFocus && readerFullScreen) applyReaderFullScreen()
     }
 
+    override fun onPause() {
+        super.onPause()
+        shake?.front(false)
+    }
+
     override fun onResume() {
         super.onResume()
+        shake?.front(true)
         startingOwn = false
         if (readerFullScreen) window.decorView.post { applyReaderFullScreen() }
     }
@@ -1976,6 +1985,8 @@ class MainActivity : FlutterActivity() {
         dictation = null
         playUpdates?.close()
         playUpdates = null
+        shake?.close()
+        shake = null
         ads?.close()
         ads = null
         billing?.close()

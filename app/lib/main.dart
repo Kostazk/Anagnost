@@ -17,6 +17,8 @@ import 'listening_session.dart';
 import 'own_colours.dart';
 import 'prefs.dart';
 import 'premium_store.dart';
+import 'problem_notes.dart';
+import 'problem_notes_screen.dart' show writeProblemNote;
 import 'reader_screen.dart';
 import 'scene.dart' show Scene, thermalFollow;
 import 'secret_shelf.dart';
@@ -107,6 +109,11 @@ void _show() {
   ));
   if (_built) return;
   _built = true;
+  // The phone shaken, with that turned on: a note on the app, over whatever
+  // is shown.
+  ProblemNotes.instance.onShake = () {
+    if (SecretShelf.navigator.currentContext case final context?) unawaited(writeProblemNote(context));
+  };
   runApp(const SpikeApp());
   // The library opened at once, not after the first frames and the launch's
   // extras were asked for (see _ModeGate): the shelf, once built, finds it
@@ -248,7 +255,10 @@ class SpikeApp extends StatelessWidget {
                   disableAnimations:
                       MediaQuery.of(context).disableAnimations || !(ListeningPrefs.loaded?.animations ?? true)),
               // Every finger, to the tap log (which notes nothing while off).
-              child: TapRecorder(child: ScreenWatcher(child: child!)),
+              child: RepaintBoundary(
+                key: ProblemNotes.frame,
+                child: TapRecorder(child: ScreenWatcher(child: child!)),
+              ),
             ),
           )),
           home: const _ModeGate(),
