@@ -1616,9 +1616,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _router.about = entry.title;
       // Put on a secret shelf while its tags were chosen: not sent.
       _sent = _sent && _mayGoOnline(entry.id);
-      final session = _sent ? OnlineArticleSession(_router, maySend: () => _mayGoOnline(entry.id)) : await _open(LocalArticleModel.summaries);
       writer = _sent ? 'service' : 'phone';
-      final session = _sent ? OnlineArticleSession(_router) : await _open(LocalArticleModel.summaries);
+      final session = _sent ? OnlineArticleSession(_router, maySend: () => _mayGoOnline(entry.id)) : await _open(LocalArticleModel.summaries);
       _session = session;
       if (_cancelled) return;
       final code = articleLanguage(
