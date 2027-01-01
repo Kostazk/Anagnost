@@ -7,6 +7,7 @@ import '../segment.dart';
 import 'text.dart';
 
 part 'pdf_apart.dart';
+part 'pdf_paper.dart';
 
 /// Paragraph mark the platform extractor puts at the start of each paragraph
 /// it detects (U+2029 PARAGRAPH SEPARATOR). Lines inside a paragraph are
@@ -38,8 +39,10 @@ const pdfParagraphMark = '\u2029';
 /// its text, nor each column's notes run into the other's, a heading set
 /// large is one, and a list of references has an entry to a paragraph
 /// (pdf_apart.dart); letters a formula's font names are not lost, nor narrow
-/// spaces (PdfText.kt)).
-const pdfParserVersion = 11;
+/// spaces (PdfText.kt); 12: a paper's numbered headings, equations, chart
+/// labels, contents and lines about the journal are known for what they are,
+/// and its references without a heading over them (pdf_paper.dart)).
+const pdfParserVersion = 12;
 
 /// How a PDF's lines are put in reading order where they sit side by side:
 /// as TomeVoice finds the page laid out, or as the book's reader said (its
@@ -274,18 +277,26 @@ Book bookFromPdfText({
   final textChars = pages.fold<int>(0, (n, p) => n + p.trim().length);
   if (pages.isEmpty || textChars == 0) throw scanned;
 
+  var stamped = false;
+  List<_Line> unstamped(List<_Line> page) {
+    final without = _withoutStamp(page);
+    stamped = stamped || without.length < page.length;
+    return without;
+  }
+
   final drawn = [
     for (var p = 0; p < pages.length; p++)
-      _linesOf(
+      (p < _frontPages ? unstamped : (List<_Line> page) => page)(_linesOf(
         pages[p],
         layout != null && p < layout.length ? layout[p] : null,
         raised != null && p < raised.length ? raised[p] : null,
         gaps != null && p < gaps.length ? gaps[p] : null,
-      ),
+      )),
   ];
   final body = _bodySize(drawn);
+  final paper = stamped || _isPaper(drawn.take(_frontPages), pages: pages.length);
   final lines = [
-    for (var p = 0; p < pages.length; p++) _readingOrder(drawn[p], columns: columns, body: body, front: p < _frontPages),
+    for (var p = 0; p < pages.length; p++) _readingOrder(drawn[p], columns: columns, body: body, front: p < _frontPages, paper: paper),
   ];
   final furniture = _furniture(lines, body);
   final coverage = _coverage(lines, furniture, pages);
@@ -308,11 +319,28 @@ Book bookFromPdfText({
   }
   final join = _joinerFor(lines);
   final listed = _referenceLines(lines, body);
-  final paper = _isPaper(lines.take(_frontPages));
+  // The first line of each list of references that nothing heads.
+  final unheaded = Set<_Line>.identity();
+  if (paper && listed.isEmpty) {
+    for (final list in _unheadedLists(lines)) {
+      listed.addAll(list);
+      unheaded.add(list.first);
+    }
+  }
+  final contentsLines = paper ? _contentsLines(lines) : Set<_Line>.identity();
+  final heads = paper ? _headLines(lines, body, listed: listed, contents: contentsLines) : Map<_Line, _Head>.identity();
+  // What comes after a heading that the list of references ran into is not
+  // in it.
+  var past = false;
+  for (final l in [for (final p in lines) ...p]) {
+    if (heads.containsKey(l) && listed.contains(l)) past = true;
+    if (past) listed.remove(l);
+  }
+  final printed = paper ? _printedTitle(lines, body, join) : null;
   final laid = <_Page>[];
   _Note? last;
   for (var p = 0; p < lines.length; p++) {
-    final page = _setApart(lines[p], p, body, listed: listed, paper: paper, before: last, join: join);
+    final page = _setApart(lines[p], p, body, listed: listed, heads: heads, contents: contentsLines, paper: paper, ending: p >= lines.length - 3, before: last, join: join);
     // A number raised in the text is a note's mark for certain where the
     // page has the note it numbers.
     final numbers = {
@@ -320,13 +348,24 @@ Book bookFromPdfText({
         if (n.number case final k?) k,
     };
     last = page.notes.lastOrNull ?? (last != null && last.page == p - 1 && page.text.isEmpty ? last : null);
-    lines[p] = [for (final l in page.text) listed.contains(l) ? l : l.withNotes(numbers)];
+    lines[p] = [
+      for (final l in page.text)
+        if (listed.contains(l) || heads.containsKey(l) || contentsLines.contains(l)) l else l.withNotes(numbers),
+    ];
     laid.add(page);
+  }
+
+  int? printedOn(PdfOutlineEntry o) {
+    if (!paper || !headsReferences(o.title)) return null;
+    final on = [for (var p = o.page; p < lines.length; p++) if (lines[p].any((l) => headsReferences(l.text))) p];
+    return on.isEmpty ? null : on.first;
   }
 
   final valid = [
     for (final o in outline)
-      if (o.page >= 0 && o.page < pages.length && o.title.trim().isNotEmpty) o,
+      if (o.page >= 0 && o.page < pages.length && o.title.trim().isNotEmpty)
+        // A journal's bookmark for the references may lead to the first page.
+        if (printedOn(o) case final p? when p > o.page) (title: o.title, page: p) else o,
   ];
   // In page order; bookmarks sharing a page keep theirs.
   final order = [for (var i = 0; i < valid.length; i++) i]..sort((a, b) {
@@ -355,7 +394,10 @@ Book bookFromPdfText({
   // to the next page.
   var waiting = <_Para>[];
   void close() {
-    if (open case final o?) paras.add(_Para(o.page, join(o.marked), large: o.isHeading(body)));
+    if (open case final o?) {
+      final text = join(o.marked);
+      paras.add(_Para(o.page, text, large: o.isHeading(body), role: paper && _isCredits(text) ? BlockRole.footnote : null));
+    }
     open = null;
     paras.addAll(waiting);
     waiting = [];
@@ -372,14 +414,42 @@ Book bookFromPdfText({
     // What stood among the lines comes after the paragraph it stood in.
     void setDown(int line) {
       while (apart.isNotEmpty && apart.first.at <= line) {
+        // An equation stands where it is: what it says is part of the
+        // sentence, which goes on under it.
+        if (apart.first.para.role == BlockRole.math) close();
         (open == null ? paras : waiting).add(apart.removeAt(0).para);
       }
     }
 
-    for (final (:at, lines: group, :starts) in _paragraphs(lines[p], listed: listed, lineByLine: contents)) {
+    for (final (:at, lines: group, :starts) in _paragraphs(
+      lines[p],
+      listed: listed,
+      heads: heads,
+      contents: contentsLines,
+      breaks: {
+        for (final a in apart)
+          if (a.para.role == BlockRole.math) a.at,
+      },
+      paper: paper,
+      lineByLine: contents,
+    )) {
       setDown(at);
+      if (unheaded.contains(group.first)) {
+        close();
+        paras.add(_Para(p, 'References', large: true, top: true));
+      }
       final text = join([for (final l in group) l.text]);
       if (text.isEmpty) continue;
+      if (heads[group.first] case final h?) {
+        close();
+        paras.add(_Para(p, text, large: true, top: h.top));
+        continue;
+      }
+      if (contentsLines.contains(group.first)) {
+        close();
+        paras.add(_Para(p, text.replaceAll(_leaders, ' … '), role: BlockRole.paragraph, unsaid: true));
+        continue;
+      }
       // A bookmarked chapter's printed title starts a paragraph of its own.
       final opensChapter = titlesOn[p]?.any((t) => _isTitle(text, t)) ?? false;
       final current = open;
@@ -389,7 +459,7 @@ Book bookFromPdfText({
       }
       close();
       if (contents) {
-        paras.add(_Para(p, join([for (final l in group) l.marked]), role: BlockRole.paragraph));
+        paras.add(_Para(p, join([for (final l in group) l.marked]), role: BlockRole.paragraph, unsaid: paper));
       } else {
         open = _Open(p)..add(group);
       }
@@ -405,7 +475,8 @@ Book bookFromPdfText({
   final chapters = usable.length >= 2 && !_marksPages(usable, paras, pageCount) ? usable : const <PdfOutlineEntry>[];
   // A scan can be titled with its first picture's name, as its bookmarks
   // are; a PDF printed from a document, with the document's file name.
-  final named = title == null ? null : _bookmarkTitle(collapseWhitespace(title));
+  final given = title == null ? null : _bookmarkTitle(collapseWhitespace(title));
+  final named = printed != null && (given == null || given.isEmpty || _madeUpTitle.hasMatch(given)) ? printed : given;
   return assembleBook(
     id: id,
     metadata: BookMetadata(
@@ -571,17 +642,30 @@ class _Line {
   }
 
   /// Whether it opens as a note at a page's foot does.
-  bool get opensNote => opensRaised != null || _noteMark.hasMatch(text);
+  bool get opensNote {
+    final mark = opensRaised;
+    // "…as is known / ³⁹, and then": a citation the line before ran out of
+    // room for.
+    return mark == null ? _noteMark.hasMatch(text) : !_afterCitation.hasMatch(text.substring(mark.length));
+  }
 }
+
+final _afterCitation = RegExp(r'^\s?(?:[,;)]|\.\s)');
 
 /// A paragraph of the reflowed text and the page it starts on.
 class _Para {
-  const _Para(this.page, this.text, {this.role, this.large = false, this.cells = const [], this.heads = 0});
+  const _Para(this.page, this.text, {this.role, this.large = false, this.top = false, this.unsaid = false, this.cells = const [], this.heads = 0});
   final int page;
   final String text;
 
   /// Set larger than the text, and short: a heading.
   final bool large;
+
+  /// Heads a section of a paper (see [_headLines]).
+  final bool top;
+
+  /// Shown and not read: an equation, a line of a paper's contents.
+  final bool unsaid;
 
   /// A table's rows, and how many of them are its heading.
   final List<List<String>> cells;
@@ -804,6 +888,7 @@ List<_Line> _readingOrder(
   PdfColumns columns = PdfColumns.auto,
   double body = 0,
   bool front = false,
+  bool paper = false,
 }) {
   final forced = columns == PdfColumns.two;
   if (columns == PdfColumns.one || lines.length < 2 || lines.any((l) => l.box == null)) {
@@ -845,7 +930,7 @@ List<_Line> _readingOrder(
   final rights = lines.where(onRight).toList();
   if (forced) {
     if (lefts.isEmpty || rights.isEmpty) return lines;
-    return _byColumns(lines, onLeft, onRight, body: body, front: front);
+    return _byColumns(lines, onLeft, onRight, body: body, front: front, paper: paper);
   }
   if (lefts.length < 3 || rights.length < 3) return lines;
   int chars(Iterable<_Line> ls) => ls.fold(0, (n, l) => n + l.text.length);
@@ -863,7 +948,13 @@ List<_Line> _readingOrder(
   final shared = math.min(bottom(lefts), bottom(rights)) - math.max(top(lefts), top(rights));
   final shorter = math.min(bottom(lefts) - top(lefts), bottom(rights) - top(rights));
   if (shared < shorter * 0.5) return lines;
-  return _byColumns(lines, onLeft, onRight, body: body, front: front);
+  // A table alone on its page is not two columns: no line fills either.
+  if (paper &&
+      lines.any((l) => _tableWord.hasMatch(l.text) && _caption.hasMatch(l.text)) &&
+      (lefts.where((l) => l.box!.w >= width * 0.35).length < 3 || rights.where((l) => l.box!.w >= width * 0.35).length < 3)) {
+    return lines;
+  }
+  return _byColumns(lines, onLeft, onRight, body: body, front: front, paper: paper);
 }
 
 /// [lines] with each row drawn across a narrow gutter split into its left
@@ -991,13 +1082,14 @@ List<_Line> _byColumns(
   bool Function(_Line) onRight, {
   required double body,
   required bool front,
+  required bool paper,
 }) {
   lines = [for (final l in lines) onLeft(l) ? l.on(0) : onRight(l) ? l.on(1) : l];
   final width = [
     for (final l in lines)
       if (l.side != null && body > 0 && (l.box!.size - body).abs() <= body * 0.05) l.box!.w,
   ].fold(0.0, math.max);
-  final wide = width <= 0 ? const <int>{} : _acrossBoth(lines, body, width);
+  final wide = width <= 0 ? const <int>{} : _acrossBoth(lines, body, width, paper: paper);
   lines = [for (final (i, l) in lines.indexed) wide.contains(i) ? l.on(null) : l];
   var top = front && width > 0 && lines.any((l) => _affiliation.hasMatch(l.text)) ? _textTop(lines, body) : null;
   final out = <_Line>[];
@@ -1041,6 +1133,10 @@ final _noteMark = RegExp(
 List<({int at, List<_Line> lines, bool? starts})> _paragraphs(
   List<_Line> lines, {
   required Set<_Line> listed,
+  required Map<_Line, _Head> heads,
+  required Set<_Line> contents,
+  required Set<int> breaks,
+  required bool paper,
   required bool lineByLine,
 }) {
   final entries = Map<_Line, bool>.identity();
@@ -1056,7 +1152,25 @@ List<({int at, List<_Line> lines, bool? starts})> _paragraphs(
   final out = <({int at, List<_Line> lines, bool? starts})>[];
   for (var i = 0; i < lines.length; i++) {
     final entry = entries[lines[i]];
+    if (i > 0 && !lineByLine && !breaks.contains(i)) {
+      // A heading's lines are a paragraph of their own, and so is each row of
+      // a paper's contents, its page's number with it.
+      final head = heads[lines[i]], over = heads[lines[i - 1]];
+      final row = contents.contains(lines[i]), rowOver = contents.contains(lines[i - 1]);
+      if (head != null || over != null || row || rowOver) {
+        final on = head != null && !head.starts ||
+            row && rowOver && ((lines[i].box!.y - lines[i - 1].box!.y).abs() <= 1 || !_pageRef.hasMatch(' ${lines[i - 1].text}'));
+        if (!on) out.add((at: i, lines: [], starts: true));
+        out.last.lines.add(lines[i]);
+        continue;
+      }
+      if (paper && entry == null && _sameLine(lines[i - 1], lines[i])) {
+        out.last.lines.add(lines[i]);
+        continue;
+      }
+    }
     if (i == 0 ||
+        breaks.contains(i) ||
         (entry ??
             (lineByLine ||
                 lines[i].para != lines[i - 1].para ||
@@ -1210,6 +1324,18 @@ List<Set<int>> _furniture(List<List<_Line>> pages, double body) {
     }
   }
 
+  // An article's number with the page's after it ("061102-6").
+  final articles = <String, int>{};
+  String? article(int p, int i) => _articlePage.firstMatch(pages[p][i].text)?.group(1);
+  for (var p = 0; p < pages.length; p++) {
+    for (final a in {for (final i in edges[p]) article(p, i)}.nonNulls) {
+      articles[a] = (articles[a] ?? 0) + 1;
+    }
+  }
+  for (var p = 0; p < pages.length; p++) {
+    out[p].addAll(edges[p].where((i) => (articles[article(p, i)] ?? 0) >= 3));
+  }
+
   // Running heads and feet: the same words at the edge of many pages, or of
   // a few pages close together (a story's title over its own pages, too few
   // to count book-wide).
@@ -1273,11 +1399,25 @@ List<int> _edges(List<_Line> page) {
   final n = page.length;
   if (n <= 4) return [for (var i = 0; i < n; i++) i];
   if (page.any((l) => l.box == null)) return [0, 1, n - 2, n - 1];
+  // Lines nearly level with each other are one: a journal's name, the volume
+  // and the date, set side by side and not quite on one baseline. More than
+  // five are a table's row, whose cells are no running head.
   final down = _topToBottom(page);
-  return [down[0], down[1], down[n - 2], down[n - 1]];
+  double y(int k) => page[down[k]].box!.y;
+  var top = 1, bottom = n - 2;
+  while (top + 1 < n && y(top + 1) - y(top) <= 5) {
+    top++;
+  }
+  while (bottom > 0 && y(bottom) - y(bottom - 1) <= 5) {
+    bottom--;
+  }
+  if (top > 4) top = 1;
+  if (n - bottom > 5) bottom = n - 2;
+  return {...down.take(top + 1), ...down.skip(bottom)}.toList();
 }
 
 final _digit = RegExp(r'\p{Nd}', unicode: true);
+final _articlePage = RegExp(r'^([a-z]?\d{4,})[-–]\d{1,3}$', caseSensitive: false);
 
 /// Whether a line carries a number of its own, such as a running head's page
 /// number; a chapter line's number is part of its name.
@@ -1507,13 +1647,14 @@ Block _block(_Para p, {bool heading = false}) {
       look: BlockLook(cells: p.cells, heads: p.heads),
     );
   }
-  return makeBlock(
+  final block = makeBlock(
     role: heading
         ? BlockRole.heading
         : p.role ?? (p.large || _looksLikeHeading(p.text) ? BlockRole.heading : BlockRole.paragraph),
     text: p.text,
     anchor: PageAnchor(p.page),
   );
+  return p.unsaid ? block.unsaid() : block;
 }
 
 /// Chapters from the outline. A chapter starts at its title when the title is
@@ -1545,7 +1686,16 @@ List<DraftSection> _sectionsFromOutline(List<_Para> paras, List<PdfOutlineEntry>
     final end = i + 1 < outline.length ? starts[i + 1] : paras.length;
     // Its place taken by the next bookmark on the same page.
     if (end <= starts[i]) continue;
-    out.add((title: collapseWhitespace(outline[i].title), blocks: blocks(starts[i], end)));
+    // A paper's list of references is a section, whether bookmarked or not.
+    final cuts = [
+      for (var k = starts[i] + 1; k < end; k++)
+        if (paras[k].top && headsReferences(paras[k].text)) k,
+    ];
+    final first = cuts.isEmpty ? end : cuts.first;
+    out.add((title: collapseWhitespace(outline[i].title), blocks: blocks(starts[i], first)));
+    for (final (k, cut) in cuts.indexed) {
+      out.add((title: tidyHeading(paras[cut].text), blocks: blocks(cut, k + 1 < cuts.length ? cuts[k + 1] : end)));
+    }
   }
   return out;
 }
@@ -1563,10 +1713,18 @@ List<DraftSection> sectionsWithoutOutline(List<({int page, String text})> paras)
 /// pages. Ten pages that begin with the contents read as front matter, and
 /// were skipped when the book was opened, first chapter and all.
 List<DraftSection> _sectionsFromHeadings(List<_Para> paras, {int front = 0}) {
-  final heads = [
+  // A paper's own sections, when it has them.
+  final tops = [
     for (var i = 0; i < paras.length; i++)
-      if (paras[i].role == null && _isChapterHeading(paras[i].text)) i,
+      if (paras[i].top) i,
   ];
+  final sections = tops.length >= 3;
+  final heads = sections
+      ? tops
+      : [
+          for (var i = 0; i < paras.length; i++)
+            if (paras[i].role == null && _isChapterHeading(paras[i].text)) i,
+        ];
   if (heads.length >= 3) {
     final out = <DraftSection>[];
     if (heads.first > 0) {
@@ -1579,7 +1737,7 @@ List<DraftSection> _sectionsFromHeadings(List<_Para> paras, {int front = 0}) {
       final start = heads[h];
       final end = h + 1 < heads.length ? heads[h + 1] : paras.length;
       var title = tidyHeading(paras[start].text);
-      if (start + 1 < end && paras[start + 1].role == null) {
+      if (!sections && start + 1 < end && paras[start + 1].role == null) {
         final sub = paras[start + 1].text;
         if (sub.length <= 60 && !RegExp(r'[.!?,;]$').hasMatch(sub)) {
           title = '$title: ${tidyHeading(sub)}';

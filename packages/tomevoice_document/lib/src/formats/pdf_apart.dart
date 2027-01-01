@@ -68,7 +68,7 @@ class _Row {
 /// The lines of a page that are read one under another: a column's, those
 /// across both, or all of a page set in one.
 class _Scope {
-  _Scope(this.page, List<int> own, this.body, {double? full}) {
+  _Scope(this.page, List<int> own, this.body, {double? full, this.paper = false}) {
     for (final i in own) {
       final b = page[i].box!;
       final last = rows.lastOrNull;
@@ -90,6 +90,9 @@ class _Scope {
 
   final List<_Line> page;
   final double body;
+
+  /// Whether the PDF is a paper (see [_isPaper]).
+  final bool paper;
   final rows = <_Row>[];
 
   /// How wide its full lines are.
@@ -145,7 +148,14 @@ class _Scope {
 
   /// The rows of the table that the caption [c] names, over or under it, and
   /// any small print under the table; null when neither side has one.
-  ({int from, int to, int notes})? tableBy(_Caption c) => _tableAt(c.to, 1) ?? _tableAt(c.from - 1, -1);
+  ({int from, int to, int notes})? tableBy(_Caption c, [bool Function(int from, int to)? free]) {
+    // One over it that no caption before has taken is its own: where captions
+    // stand under their tables, the table under this one is the next one's.
+    if (!paper) return _tableAt(c.to, 1) ?? _tableAt(c.from - 1, -1);
+    final over = _tableAt(c.from - 1, -1);
+    if (over != null && (free?.call(over.from, over.to) ?? false)) return over;
+    return _tableAt(c.to, 1) ?? over;
+  }
 
   ({int from, int to, int notes})? _tableAt(int start, int step) {
     var multi = 0, far = start, near = -1;
@@ -161,6 +171,12 @@ class _Scope {
       }
     }
     if (multi < 2) return null;
+    // Columns of text side by side are not a table's.
+    final cells = [
+      for (final r in step > 0 ? rows.getRange(start, far + 1) : rows.getRange(far, start + 1))
+        if (r.cells) ...r.lines,
+    ];
+    if (paper && cells.where((i) => _wordsIn.allMatches(page[i].text).length >= 5).length * 2 > cells.length) return null;
     final from = step > 0 ? near : far, to = (step > 0 ? far : near) + 1;
     return (from: from, to: to, notes: _under(to, rows[from].size));
   }
@@ -188,7 +204,7 @@ class _Scope {
       if (rows[up].cells ? prose(up) : rows[up].size >= body * 0.95) break;
       // A quotation in smaller type, with the picture between.
       final wide = !rows[up].cells && first(up).box!.w >= full * 0.6;
-      if (between > body * (wide ? 3 : 12)) break;
+      if (between > body * (wide ? 3 : rows[up].cells && paper ? 24 : 12)) break;
       if (caption(up) != null) break;
       from = up;
     }
@@ -213,7 +229,7 @@ final _dotted = RegExp(r'\.{4,}|(?:\. ){4,}');
 
 /// Each scope of [page]: what runs across both columns, the left, the right;
 /// or the whole of a page set in one.
-List<_Scope> _scopes(List<_Line> page, double body) {
+List<_Scope> _scopes(List<_Line> page, double body, {bool paper = false}) {
   final down = _topToBottom(page);
   return [
     for (final side in const [null, 0, 1])
@@ -222,17 +238,17 @@ List<_Scope> _scopes(List<_Line> page, double body) {
           if (page[i].side == side) i,
       ]
           case final own when own.isNotEmpty)
-        _Scope(page, own, body),
+        _Scope(page, own, body, paper: paper),
   ];
 }
 
 /// The lines of [lines], set in two columns [width] wide, that belong to a
 /// table or a figure as wide as the page, by the caption across it: read from
 /// one side of it to the other, not as the two columns' text.
-Set<int> _acrossBoth(List<_Line> lines, double body, double width) {
+Set<int> _acrossBoth(List<_Line> lines, double body, double width, {required bool paper}) {
   final out = <int>{};
   if (body <= 0) return out;
-  final all = _Scope(lines, _topToBottom(lines), body, full: width);
+  final all = _Scope(lines, _topToBottom(lines), body, full: width, paper: paper);
   for (var r = 0; r < all.rows.length; r++) {
     if (all.first(r).side != null) continue;
     final c = all.caption(r);
@@ -298,8 +314,11 @@ final _rights = RegExp(
 
 /// Whether the [pages] at the front of a PDF are a paper's: an abstract, and
 /// something only a paper's first page has.
-bool _isPaper(Iterable<List<_Line>> pages) {
-  for (final page in pages) {
+bool _isPaper(Iterable<List<_Line>> front, {required int pages}) {
+  for (final page in front) {
+    // Or the paper's identifier, with when it came in or on what terms, in
+    // something no longer than a paper.
+    if (pages <= 100 && page.any((l) => _doi.hasMatch(l.text)) && page.any((l) => _history.hasMatch(l.text))) return true;
     if (page.any((l) => _abstract.hasMatch(l.text)) &&
         page.any((l) => _filing.hasMatch(l.text) || _rights.hasMatch(l.text) || _affiliation.hasMatch(l.text))) {
       return true;
@@ -317,7 +336,10 @@ _Page _setApart(
   int p,
   double body, {
   required Set<_Line> listed,
+  required Map<_Line, _Head> heads,
+  required Set<_Line> contents,
   required bool paper,
+  required bool ending,
   required _Note? before,
   required _Joiner join,
 }) {
@@ -333,14 +355,24 @@ _Page _setApart(
       between.isEmpty ? join([for (final i in which) lines[i].marked]) : [for (final i in which) lines[i].text].join(between);
 
   if (paper && p < _frontPages) {
-    _frontMatter(lines, body, (which, between) {
-      take(which, _Para(p, said(which, between), role: BlockRole.footnote));
+    _frontMatter(lines, body, first: p == 0, (which, between) {
+      final left = [for (final i in which) if (!gone.contains(i) && !heads.containsKey(lines[i]) && !contents.contains(lines[i])) i];
+      if (left.isNotEmpty) take(left, _Para(p, said(left, between), role: BlockRole.footnote));
     });
+  }
+  // Some journals print when a paper came in, and its terms, at its end.
+  if (paper && p >= _frontPages && ending) {
+    _journalMatter(lines, over: null, take: (which, between) {
+      if (which.every((i) => !listed.contains(lines[i]) && !heads.containsKey(lines[i]))) take(which, _Para(p, said(which, between), role: BlockRole.footnote));
+    });
+  }
+  if (paper) {
+    gone.addAll([for (var i = 0; i < lines.length; i++) if (_nothingSaid.hasMatch(lines[i].text)) i]);
   }
 
   if (!_isContentsPage(lines)) {
-    for (final s in _scopes(lines, body)) {
-      bool free(int from, int to) => s.rows.getRange(from, to).every((r) => r.lines.every((i) => !gone.contains(i) && !listed.contains(lines[i])));
+    for (final s in _scopes(lines, body, paper: paper)) {
+      bool free(int from, int to) => s.rows.getRange(from, to).every((r) => r.lines.every((i) => !gone.contains(i) && !listed.contains(lines[i]) && !heads.containsKey(lines[i]) && !contents.contains(lines[i])));
       Iterable<int> within(int from, int to) => s.rows.getRange(from, to).expand((r) => r.lines);
       void grid(int from, int to) {
         final t = _gridOf(lines, s.rows.sublist(from, to));
@@ -351,7 +383,7 @@ _Page _setApart(
         final c = s.caption(r);
         if (c == null || !free(c.from, c.to)) continue;
         if (c.table) {
-          final t = s.tableBy(c);
+          final t = s.tableBy(c, free);
           if (t != null && free(t.from, t.to)) {
             grid(t.from, t.to);
             if (t.notes > t.to && !(t.to <= c.from && t.notes > c.from) && free(t.to, t.notes)) {
@@ -392,6 +424,16 @@ _Page _setApart(
         if (t != null && t.cells.first.length >= 3 && _mostlyNumbers(t.cells)) grid(r, end);
         r = end - 1;
       }
+
+      if (paper) {
+        for (final e in _equations(s, free)) {
+          final rows = s.rows.sublist(e.from, e.to);
+          take(
+            within(e.from, e.to),
+            _Para(p, [for (final r in rows) for (final i in r.lines) lines[i].text].join(' '), role: BlockRole.math, unsaid: true),
+          );
+        }
+      }
     }
   }
 
@@ -402,6 +444,7 @@ _Page _setApart(
     }
   }
   gone.addAll(notes.carried);
+  if (paper) gone.addAll(_labels(lines, body, gone: gone, listed: listed));
 
   // Where each stood, counted in the lines that are left.
   final left = <int>[];
@@ -425,11 +468,12 @@ final _spaces = RegExp(r'\s+');
 /// Takes, off a paper's first page, who wrote it and where they work (known
 /// to the library already, and read out it was e-mail addresses), and the
 /// small print on how it is filed and cited.
-void _frontMatter(List<_Line> page, double body, void Function(List<int> lines, String between) take) {
+void _frontMatter(List<_Line> page, double body, void Function(List<int> lines, String between) take, {required bool first}) {
   final top = _textTop(page, body);
   final down = _topToBottom(page);
-  final largest = page.map((l) => l.box!.size).reduce(math.max);
-  if (top != null && largest >= body * 1.25) {
+  final titled = _titleLines(page);
+  final largest = titled.isEmpty ? 0.0 : page[titled.first].box!.size;
+  if (top != null && largest >= body * 1.15) {
     final title = down.lastWhere((i) => page[i].box!.size >= largest * 0.95 && page[i].box!.y < top, orElse: () => -1);
     if (title >= 0) {
       final under = [
@@ -450,9 +494,17 @@ void _frontMatter(List<_Line> page, double body, void Function(List<int> lines, 
           one.add(i);
         }
         take(one, ' · ');
+      } else {
+        // Names one after another: what stands with them is where they work.
+        final many = under.where((i) => _name.hasMatch(page[i].text)).length >= 4;
+        for (final i in under) {
+          if (page[i].box!.size < largest * 0.95 && (many || _byline.hasMatch(page[i].text))) take([i], '');
+        }
       }
     }
   }
+  final over = first && top != null && largest >= body * 1.15 && page[titled.first].box!.y < top ? page[titled.first].box!.y : null;
+  _journalMatter(page, over: over, take: take);
 
   for (var i = 0; i < page.length; i++) {
     final head = page[i];
@@ -521,6 +573,10 @@ void _frontMatter(List<_Line> page, double body, void Function(List<int> lines, 
       final others = [for (final i in down) if (page[i].side != side) i];
       if (others.isEmpty || others.where((i) => y(i) < y(foot.first)).length * 2 < others.length) continue;
     }
+
+    // Small print that is most of the page, under a line or two of the text,
+    // is an appendix with a numbered list in it, not notes: no mark is raised.
+    if (foot.length >= 8 && own.length - foot.length <= 2 && !foot.any((i) => page[i].opensRaised != null)) continue;
 
     final from = foot.indexWhere((i) => page[i].opensNote);
     final lead = from < 0 ? foot : foot.sublist(0, from);
@@ -689,6 +745,9 @@ Set<_Line> _referenceLines(List<List<_Line>> pages, double body) {
 }
 
 final _entryMark = RegExp(r'^\[\d{1,3}\]\s?\S');
+
+/// "[12]", "[Ch-Co]", "12."
+final _entryKey = RegExp(r'^(?:\[[^\]]{1,12}\]\s?\S|\d{1,3}\.\s+\p{Lu})', unicode: true);
 final _year = RegExp(r'(?<!\d)(?:1[5-9]|20)\d\d(?!\d)');
 
 /// Which of [lines], all in a list of references, start an entry, by how the
@@ -696,6 +755,12 @@ final _year = RegExp(r'(?<!\d)(?:1[5-9]|20)\d\d(?!\d)');
 /// set in, or each with its number. Null when it is set in neither way.
 Map<_Line, bool>? _entriesOf(List<_Line> lines) {
   if (lines.length < 2) return null;
+  // Each entry's first line set in, and the rest of it at the edge, known by
+  // its mark.
+  final keyed = lines.where((l) => _entryKey.hasMatch(l.text)).length;
+  if (keyed >= 3 && keyed * 8 >= lines.length) {
+    return Map.identity()..addAll({for (final l in lines) l: _entryKey.hasMatch(l.text)});
+  }
   final margin = lines.map((l) => l.box!.x).reduce(math.min);
   final em = lines.first.box!.size;
   final places = <int, int>{};

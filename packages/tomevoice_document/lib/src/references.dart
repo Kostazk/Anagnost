@@ -81,6 +81,14 @@ int _endOf(List<Block> blocks, int from) {
     }
     if (next >= blocks.length || !_dated.hasMatch(blocks[next].text)) return i;
   }
+  // Or, with no heading after it, where what is left cites next to nothing:
+  // the authors of a paper by a hundred people, an appendix.
+  for (var i = from + 1; i < blocks.length; i++) {
+    if (_dated.hasMatch(blocks[i].text) || blocks[i].text.length < 20) continue;
+    final rest = [for (final b in blocks.skip(i)) if (b.text.length >= 20) b];
+    if (rest.length < 5 || rest.take(5).any((b) => _dated.hasMatch(b.text))) continue;
+    if (rest.where((b) => _dated.hasMatch(b.text)).length * 10 < rest.length * 3) return i;
+  }
   return blocks.length;
 }
 

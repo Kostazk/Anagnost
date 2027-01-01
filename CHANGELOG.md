@@ -11,7 +11,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   foot of a column, authors and where they work, keywords, licences and how to cite. A table is shown as a table and
   a figure's own words with the figure, and neither is read aloud. A list of references is shown an entry at a time,
   not read, and not counted in how long a paper is or how far you are. Formulas and signs some papers hid from the app
-  ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. The
+  ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. A paper's
+  numbered headings are its chapters, equations on lines of their own and the labels of charts are not read aloud, lines
+  about the journal are out of the text, and a list of references is known without a heading over it. The
   PDFs you have are read again the next time you open them.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
   a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
