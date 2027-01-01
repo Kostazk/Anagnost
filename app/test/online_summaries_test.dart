@@ -508,10 +508,11 @@ void main() {
       ListeningPrefs.loaded!.summariesOnline = false;
       await ring.put(key(models: const {AiJob.builder: 'cheap-one'}));
     });
-    // What waits is read from the library first.
-    Future<void> online() async {
+    // What waits is read from the library first, and what comes after it
+    // needs real time too.
+    Future<void> tapAndWait(Finder what) async {
       await tester.runAsync(() async {
-        await tester.tap(find.text('Online').first);
+        await tester.tap(what);
         await Future<void>.delayed(const Duration(milliseconds: 500));
       });
       await tester.pumpAndSettle();
@@ -521,14 +522,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('no article is sent anywhere'), findsOneWidget);
     expect(find.text('Mine'), findsNothing);
-    await online();
+    await tapAndWait(find.text('Online').first);
     expect(find.textContaining('written by cheap-one, with your key "Mine"'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    await tapAndWait(find.text('Cancel'));
     expect(ListeningPrefs.loaded!.summariesOnline, isFalse);
-    await online();
-    await tester.tap(find.text('Write online'));
-    await tester.pumpAndSettle();
+    await tapAndWait(find.text('Online').first);
+    await tapAndWait(find.text('Write online'));
     expect(ListeningPrefs.loaded!.summariesOnline, isTrue);
     expect(find.textContaining('is sent to the next'), findsNothing);
     expect(find.text('Mine'), findsOneWidget);
