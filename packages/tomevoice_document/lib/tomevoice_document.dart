@@ -29,6 +29,7 @@ export 'src/model.dart';
 export 'src/narration.dart';
 export 'src/narration_plan.dart';
 export 'src/navigate.dart';
+export 'src/note_links.dart';
 export 'src/plain_text.dart';
 export 'src/reading_layout.dart';
 export 'src/references.dart';

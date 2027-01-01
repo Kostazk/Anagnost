@@ -434,11 +434,12 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
     }
 
     /**
-     * Adds to the page's the runs of this line's glyphs set at most four
-     * fifths of its [size] (x10) and raised above the baseline of the glyphs
-     * in its size by a sixth of that or more: notes' marks, and other
+     * Adds to the page's the runs of this line's glyphs set at most seventeen
+     * twentieths of its [size] (x10) and raised above the baseline of the
+     * glyphs in its size by a sixth of that or more: notes' marks, and other
      * superscripts (formats/pdf.dart tells which). [line] is the line's
-     * place among the page's.
+     * place among the page's. (At four fifths a paper whose marks are 7.3
+     * points to its text's 9 had none, and each was read out.)
      */
     private fun raisedRuns(line: Int, size: Int) {
         if (size <= 0) return
@@ -452,7 +453,7 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
         var to = -1
         for (k in glyphSize.indices) {
             val at = glyphAt[k]
-            val up = at >= 0 && glyphSize[k] > 0 && glyphSize[k] * 5 <= size * 4 && glyphBase[k] < base - rise
+            val up = at >= 0 && glyphSize[k] > 0 && glyphSize[k] * 20 <= size * 17 && glyphBase[k] < base - rise
             if (up && from >= 0 && at == to) {
                 to = at + glyphLength[k]
                 continue

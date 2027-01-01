@@ -175,7 +175,12 @@ sentence. Before the paragraphs are made, each page's lines are looked over for:
 `references.dart` does the last for every format: what follows a heading such as
 "References" or "Βιβλιογραφία" to the end of the book, or to an appendix, becomes notes when
 the reading is laid out (`withReferencesApart`), so it is shown, not read, and not counted
-(`wordCountOf`), unless **Footnotes and endnotes are read** is on.
+(`wordCountOf`), also where notes are read aloud.
+
+`note_links.dart`, at the same step, leads each number in the text to its note where the
+file itself says nothing of it: "[12]" to that entry of a numbered list of references, in
+any format, and a PDF's raised number to the note of that number at the foot of its page or
+the next. A tap on one shows the note over the page, as in a web page or an EPUB.
 
 Two faults were in the letters themselves, and are mended in Kotlin: fonts whose letters are
 named with five hex digits ("u1D436") have a ToUnicode table made for them (`PdfGlyphs.kt`),

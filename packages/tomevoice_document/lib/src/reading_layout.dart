@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'build.dart';
 import 'model.dart';
 import 'navigate.dart';
+import 'note_links.dart';
 import 'references.dart';
 import 'segment.dart';
 
@@ -355,9 +356,13 @@ class ReadingLayout {
   /// silent: those are stretches of the sentence they sit in.
   ///
   /// The list of what it cites is shown as notes are (see
-  /// [withReferencesApart]): neither read nor counted.
+  /// [withReferencesApart]): neither read nor counted. Numbers in the text
+  /// lead to their notes (see [withNotesLinked]).
   static ReadingLayout build(Book book, {bool displayOnly = false, Set<BlockRole> spoken = const {}}) {
-    book = withReferencesApart(book);
+    final lists = referencesOf(book);
+    book = withNotesLinked(book, lists);
+    book = withReferencesApart(book, lists: lists,
+        as: spoken.contains(BlockRole.footnote) ? BlockRole.caption : BlockRole.footnote);
     final skip = spoken.isEmpty ? defaultSkippedRoles : defaultSkippedRoles.difference(spoken);
     final raw = flattenSpeakable(book, skip: skip);
     final chapters = raw.isEmpty

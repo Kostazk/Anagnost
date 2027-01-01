@@ -96,9 +96,11 @@ bool _isList(List<Block> blocks, int from, int to) {
 
 /// [book] with its lists of references shown and not read: each entry a note,
 /// and the first block of each list, which keeps its place among the
-/// chapters, passed over by the voice.
-Book withReferencesApart(Book book) {
-  final lists = referencesOf(book);
+/// chapters, passed over by the voice. [lists]: where they are, when that is known;
+/// [as]: what an entry is, for a reader who has the notes read aloud, and not
+/// these with them.
+Book withReferencesApart(Book book, {Map<int, ({int from, int to})>? lists, BlockRole as = BlockRole.footnote}) {
+  lists ??= referencesOf(book);
   if (lists.isEmpty) return book;
   return book.copyWith(sections: [
     for (final (s, section) in book.sections.indexed)
@@ -115,7 +117,7 @@ Book withReferencesApart(Book book) {
               else if (i == r.from)
                 b.unsaid()
               else
-                b.withRole(BlockRole.footnote),
+                b.withRole(as),
           ],
         )
       else

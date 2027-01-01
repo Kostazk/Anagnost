@@ -44,8 +44,9 @@ void main() {
     expect(ReadingLayout.build(list).units, isNotEmpty);
   });
 
-  test('a reader who has notes read hears the list too', () {
-    final said = ReadingLayout.build(_book(_paper()), spoken: const {BlockRole.footnote}).units.map((u) => u.text).join(' ');
-    expect(said, contains('Strand Press'));
+  test('a reader who has notes read does not hear the list with them, and it is shown', () {
+    final layout = ReadingLayout.build(_book(_paper()), displayOnly: true, spoken: const {BlockRole.footnote});
+    expect(layout.units.map((u) => u.text).join(' '), isNot(contains('Strand Press')));
+    expect(layout.items.where((i) => i.displayOnly), hasLength(3));
   });
 }
