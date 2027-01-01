@@ -9,8 +9,10 @@ import 'highlights.dart';
 import 'lit_words.dart';
 import 'marks.dart';
 import 'page_crop.dart';
+import 'error_log.dart' show scrubLine;
 import 'scheduler.dart';
 import 'speech_service.dart';
+import 'work_log.dart';
 
 // The sentence being read, and the saved quotes, lit on a PDF's own pages.
 // The pages are pictures; where a sentence is on one is found from the page's
@@ -83,8 +85,9 @@ class PdfPlaces extends ChangeNotifier {
       if (!_closed) {
         try {
           words = await _svc.pdfWords(_path, page);
-        } on Object {
+        } on Object catch (e) {
           _closed = true;
+          WorkLog.instance.note('pdf page', {'page': page + 1, 'result': 'not read', 'said': scrubLine('$e', max: 300)});
         }
       }
       if (_gone) break;

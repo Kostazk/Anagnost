@@ -33,8 +33,11 @@ object PdfWords {
 
     @Synchronized
     fun of(ctx: Context, path: String, index: Int): Map<String, Any> {
-        val stripper = WordStripper()
+        // The file first: PDFBox finds its lists of letters only once open()
+        // has shown it the app's assets. A stripper made before that, in an
+        // app just started, failed, and every PDF after it until the next start.
         val d = open(ctx, path)
+        val stripper = WordStripper()
         if (index in 0 until d.numberOfPages) {
             stripper.startPage = index + 1
             stripper.endPage = index + 1

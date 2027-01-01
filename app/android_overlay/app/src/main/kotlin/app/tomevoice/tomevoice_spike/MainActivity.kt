@@ -334,7 +334,10 @@ class MainActivity : FlutterActivity() {
                             val found = PdfWords.of(this, path, index)
                             main.post { result.success(found) }
                         } catch (e: Throwable) {
-                            main.post { result.error("PDF_WORDS", e.message ?: "Cannot read the page", null) }
+                            android.util.Log.w(LOG_TAG, "pdfWords", e)
+                            // What began it: what is thrown here may only say that a class would not load.
+                            val first = generateSequence(e) { it.cause }.take(8).last()
+                            main.post { result.error("PDF_WORDS", "${first.javaClass.simpleName}: ${first.message}", null) }
                         }
                     }
                 }

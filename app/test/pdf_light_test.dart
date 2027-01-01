@@ -19,6 +19,7 @@ import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/scheduler.dart' show WordMark;
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/work_log.dart';
 
 const _channel = MethodChannel('tomevoice/tts');
 
@@ -237,7 +238,10 @@ void main() {
     });
   });
 
-  test('a page is looked at once, and none once the file cannot be read', () async {
+  test('a page is looked at once, and none once the file cannot be read, which is noted', () async {
+    final work = WorkLog.instance;
+    addTearDown(work.reset);
+    await work.attach(_tmp);
     final places = PdfPlaces('${_tmp.path}/b.pdf', _layout());
     await Future.wait([places.want(0), places.want(0), places.want(1)]);
     await places.want(0);
@@ -249,14 +253,16 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, (call) async {
       _calls.add(call);
-      throw PlatformException(code: 'PDF_WORDS');
+      throw PlatformException(code: 'PDF_WORDS', message: 'IOException: no list of letters');
     });
     _calls.clear();
+    expect(work.events, isEmpty);
     final none = PdfPlaces('${_tmp.path}/c.pdf', _layout());
     await none.want(0);
     await none.want(1);
     expect(_askedFor(), [0]);
     expect(none.of(0)?.units, isEmpty);
+    expect([for (final e in work.events) (e.kind, e.s('said').contains('no list of letters'))], [('pdf page', true)]);
     none.dispose();
   });
 
