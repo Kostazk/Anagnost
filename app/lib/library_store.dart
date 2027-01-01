@@ -1843,11 +1843,14 @@ class LibraryStore {
   ///
   /// A book the reader renamed has that name in its layout's book too, so
   /// the reader, the card and an audio file made of it go by it.
-  Future<ReadingLayout> loadLayout(String id, {int? around, Set<int>? chapters}) async {
+  ///
+  /// One read again as it opens has its bookmarks, quotes and journal follow
+  /// their words; not with [settle] false, whose caller sees to them itself.
+  Future<ReadingLayout> loadLayout(String id, {int? around, Set<int>? chapters, bool settle = true}) async {
     // Being laid out ahead (see [layOutAhead]): that, not a second making.
     final ahead = _ahead;
     if (ahead != null && ahead.id == id && around == null && chapters == null) await ahead.done.future;
-    final layout = await _layoutOf(id, around: around, chapters: chapters);
+    final layout = await _layoutOf(id, around: around, chapters: chapters, settle: settle);
     final entry = (await list()).where((e) => e.id == id).firstOrNull;
     return entry == null ? layout : namedLayout(layout, entry);
   }
@@ -1881,7 +1884,7 @@ class LibraryStore {
   /// Each named layout's own: the layout it was named from.
   final _ownLayout = Expando<ReadingLayout>('own layout');
 
-  Future<ReadingLayout> _layoutOf(String id, {int? around, Set<int>? chapters}) async {
+  Future<ReadingLayout> _layoutOf(String id, {int? around, Set<int>? chapters, bool settle = true}) async {
     final entries = await list();
     final entry = entries.where((e) => e.id == id).firstOrNull;
     final notes = entry?.notesAloud ?? ListeningPrefs.loaded?.notesAloud ?? false;
@@ -1940,21 +1943,38 @@ class LibraryStore {
         // Kept as it was; tried again next time.
       }
     }
+    // Where its journal was written, to be found again with its place.
+    final written = settle ? [for (final e in JournalStore.instance.forBook(id)) e.stamp.at] : const <ReadingCursor>[];
     final job = (
       booksDir: _booksDir.path,
       id: id,
       sourcePath: entry?.sourcePath,
+      places: written,
       pdf: pdf,
       token: RootIsolateToken.instance,
       notes: notes,
       chapters: rule,
       columns: entry?.pdfColumns ?? PdfColumns.auto,
     );
-    final (:layout, :remade) = await _runLoad(job);
+    final (:layout, :remade, :moved) = await _runLoad(job);
     // Made again as it opened: a layout loaded before is the old making's.
     if (remade) _remade[id] = (_remade[id] ?? 0) + 1;
     _madeAt[layout] = _remade[id] ?? 0;
     if (entry != null && rule != null) await _keepLayout(id, notes, rule, layout, epoch);
+    if (remade && settle) {
+      Future<void> follow() async {
+        await MarkStore.instance.settle(id, layout);
+        if (moved.length == written.length) await _moveJournal(id, layout, written, moved);
+      }
+
+      // Not waited for while the marks are still being read from the phone:
+      // the page washes them where they are as soon as they are moved.
+      if (isAttached) {
+        await follow();
+      } else {
+        unawaited(attached.then((_) => follow()));
+      }
+    }
     // A book with its own narration plays its audio from its EPUB.
     if (layout.book.narration != null && entry != null) BookNarrationReader.files[id] = entry.sourcePath;
     // A book read again carried its place across in cursor.json (see
@@ -1998,6 +2018,21 @@ class LibraryStore {
     return layout;
   }
 
+  /// Book [id]'s journal follows: what was written at each of [from] is now
+  /// at the one of [to] in the same place.
+  Future<void> _moveJournal(String id, ReadingLayout layout, List<ReadingCursor> from, List<ReadingCursor> to) async {
+    ReadingCursor place(ReadingCursor at) {
+      for (final (i, was) in from.indexed) {
+        if (_samePlace(was, at)) return to[i];
+      }
+      return at;
+    }
+
+    if (from.every((at) => _samePlace(place(at), at))) return;
+    await JournalStore.instance.rebook(id, id, place,
+        chapterOf: (at) => layout.chapterOfUnit(layout.unitForCursor(at, saved: true)));
+  }
+
   /// TXT book [id] cut into chapters by [rule] from now on (its page's
   /// Chapters). Its text is cut again at once, as a book is parsed anew when
   /// it opens (see _loadLayout): its place is carried across by its words,
@@ -2014,7 +2049,7 @@ class LibraryStore {
     await keep(rule);
     final ReadingLayout after;
     try {
-      after = await loadLayout(id);
+      after = await loadLayout(id, settle: false);
     } on Object {
       // Not split: the book keeps the chapters it has.
       await keep(entry.textChapters);
@@ -2290,7 +2325,7 @@ class LibraryStore {
       jsonEncode({'used': true, 'parts': [for (final p in kept.parts) p.toJson()]}),
     );
     _forgetLayout(id);
-    final after = await loadLayout(id);
+    final after = await loadLayout(id, settle: false);
     await attached;
     await MarkStore.instance.refile(id, before, after);
     if (after.isEmpty) return;
@@ -2335,7 +2370,7 @@ class LibraryStore {
     await keep(columns, 0);
     ReadingLayout after;
     try {
-      after = await loadLayout(id);
+      after = await loadLayout(id, settle: false);
       // Not read again after all (the platform could not open the file):
       // the book has its old text, so it keeps its old columns.
       final now = (await list()).where((e) => e.id == id).firstOrNull;
@@ -2379,7 +2414,7 @@ class LibraryStore {
     final ReadingLayout after;
     try {
       await keep((e) => e.copyWith(pdfParser: 0, clearOcr: true));
-      after = await loadLayout(id);
+      after = await loadLayout(id, settle: false);
       final now = (await list()).where((e) => e.id == id).firstOrNull;
       if (now == null || now.pdfParser < pdfParserVersion) {
         throw const ParseException('The PDF could not be read again.');
@@ -3146,7 +3181,8 @@ Future<_Imported> _runComicImport(_ComicJob job) => Isolate.run(() => _comicImpo
 Future<ComicContainer?> _comicContainerOff(String path, String? name, String? mime) =>
     Isolate.run(() => comicContainerOfFile(path, name: name, mime: mime));
 
-Future<({ReadingLayout layout, bool remade})> _runLoad(_LoadJob job) => Isolate.run(() => _loadLayout(job));
+Future<({ReadingLayout layout, bool remade, List<ReadingCursor> moved})> _runLoad(_LoadJob job) =>
+    Isolate.run(() => _loadLayout(job));
 
 Future<ReadingLayout> _runLoadWeb(String dir, String id, int? around, Set<int>? chapters, bool notes) =>
     Isolate.run(() => _loadWebSync(dir, id, around: around, chapters: chapters, notes: notes));
@@ -3589,6 +3625,7 @@ typedef _LoadJob = ({
   String booksDir,
   String id,
   String? sourcePath,
+  List<ReadingCursor> places,
   Map<String, Object?>? pdf,
   RootIsolateToken? token,
   bool notes,
@@ -4334,7 +4371,7 @@ ReadingLayout _loadWebSync(
 
 /// The book's layout, and whether the book was made again for it (parsed
 /// anew, its place carried across).
-Future<({ReadingLayout layout, bool remade})> _loadLayout(_LoadJob job) async {
+Future<({ReadingLayout layout, bool remade, List<ReadingCursor> moved})> _loadLayout(_LoadJob job) async {
   final dir = '${job.booksDir}/${job.id}';
   final parsed = File('$dir/parsed.json');
   Book? book;
@@ -4476,12 +4513,33 @@ Future<({ReadingLayout layout, bool remade})> _loadLayout(_LoadJob job) async {
   final read = (other?.shown ?? false) ? other!.over(book) : book;
   final layout = ReadingLayout.build(read, displayOnly: true, spoken: _spoken(job.notes));
   var remade = false;
+  var moved = const <ReadingCursor>[];
   if (before != null && !identical(before, book)) {
     remade = true;
     // Found again by its words, which are the article's own.
-    _carryCursor(dir, before, identical(read, book) ? layout : ReadingLayout.build(book, displayOnly: true, spoken: _spoken(job.notes)));
+    final own = identical(read, book) ? layout : ReadingLayout.build(book, displayOnly: true, spoken: _spoken(job.notes));
+    _carryCursor(dir, before, own);
+    moved = _carryPlaces(before, own, job.places);
   }
-  return (layout: layout, remade: remade);
+  return (layout: layout, remade: remade, moved: moved);
+}
+
+/// Where each of [places] in [before] is in [after], found as a saved place
+/// is (see relocateCursor); none when they cannot be.
+List<ReadingCursor> _carryPlaces(Book before, ReadingLayout after, List<ReadingCursor> places) {
+  if (places.isEmpty || after.units.isEmpty) return const [];
+  try {
+    final was = ReadingLayout.build(before, displayOnly: true);
+    if (was.isEmpty) return const [];
+    return [
+      for (final at in places)
+        cursorOf(after.units[
+            relocateCursor(was.units, at, after, pages: was.unitPage).clamp(0, after.units.length - 1)]),
+    ];
+  } on Object {
+    // As with the reading place: the book opens all the same.
+    return const [];
+  }
 }
 
 /// A layout [LibraryStore.loadLayout] made, and what it was made from.

@@ -94,4 +94,31 @@ void main() {
         book(['A preface that was missed before.', 'First paragraph here.', 'The line I loved most of all.']));
     expect(after.units[unitOfMark(after, mark)].text, startsWith('The line I loved'));
   });
+
+  test('a quote is found by its words wherever the sentences around it are cut now', () {
+    ReadingLayout laid(List<String> paras) =>
+        ReadingLayout.build(ingestString(paras.join(String.fromCharCodes([10, 10])), title: 'B'));
+    Mark quote(String text, {int span = 1}) => Mark(
+        id: 'm', bookId: 'b', bookTitle: 'B', kind: MarkKind.quote, at: const ReadingCursor(blockIndex: 9), span: span,
+        text: text, created: DateTime(2026));
+    // It was a sentence of its own, its words cut from the ones before by
+    // the reading of the time; now they go on from them, and over two.
+    final now = laid([
+      'The ferry was late that day.',
+      'Whatever the timetable says, a ferry is a promise made by people who have seen the tide. It is kept with care.',
+      'Nobody minded the wait very much.',
+    ]);
+    final m = quote('a ferry is a promise made by people who have seen the tide It is kept with care.');
+    final found = wordsOfMark(now, m, 0)!;
+    expect(now.units[found.unit].text, startsWith('Whatever the timetable'));
+    expect(found.span, 2);
+    expect(unitOfMark(now, m), found.unit);
+    // Begun at the end of one sentence and gone on with in the next.
+    final over = wordsOfMark(now, quote('that day. Whatever the timetable says, a ferry is a promise'), 3)!;
+    expect(now.units[over.unit].text, startsWith('The ferry was late'));
+    expect(over.span, 2);
+    // Words that are not there are not found, nor one in many a sentence.
+    expect(wordsOfMark(now, quote('The bridge is a promise made by engineers'), 0), isNull);
+    expect(wordsOfMark(now, quote('the tide'), 0), isNull);
+  });
 }

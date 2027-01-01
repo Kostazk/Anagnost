@@ -89,6 +89,7 @@ class Mark {
 
   Mark _with({
     ReadingCursor? at,
+    int? span,
     String? chapter,
     String? note,
     bool clearNote = false,
@@ -105,7 +106,7 @@ class Mark {
         at: at ?? this.at,
         text: text,
         created: created,
-        span: span,
+        span: span ?? this.span,
         chapter: chapter ?? this.chapter,
         note: clearNote ? null : (note ?? this.note),
         colour: colour ?? this.colour,
@@ -125,8 +126,9 @@ class Mark {
   /// The same quote underlined ([on]) or washed.
   Mark withUnderline(bool on) => _with(underline: on, edited: DateTime.now().toUtc());
 
-  /// The same mark at [place], in the chapter named [chapter] when given.
-  Mark movedTo(ReadingCursor place, {String? chapter}) => _with(at: place, chapter: chapter);
+  /// The same mark at [place], over [span] sentences and in the chapter
+  /// named [chapter] when given.
+  Mark movedTo(ReadingCursor place, {int? span, String? chapter}) => _with(at: place, span: span, chapter: chapter);
 
   /// The same mark, its book taken out of the library from an open shelf.
   Mark leftAt(DateTime when) => _with(left: when);
@@ -420,6 +422,37 @@ class MarkStore {
     await _save();
   }
 
+  /// Book [bookId] was read again as it opened (by a newer reader of PDFs,
+  /// say): each of its marks goes to where its words are in [layout],
+  /// however its sentences are cut now. One whose words are gone stays
+  /// where it was. One write.
+  Future<void> settle(String bookId, ReadingLayout layout) async {
+    if (layout.isEmpty) return;
+    var moved = false;
+    final next = <Mark>[];
+    for (final m in _all) {
+      final found = m.bookId != bookId
+          ? null
+          : wordsOfMark(layout, m, unitAtCursor(layout.units, m.at), within: layout.units.length);
+      if (found == null) {
+        next.add(m);
+        continue;
+      }
+      final at = cursorOf(layout.units[found.unit]);
+      final chapter = m.chapter == null ? null : layout.chapterTitle(layout.chapterOfUnit(found.unit));
+      final same = at.sectionIndex == m.at.sectionIndex &&
+          at.blockIndex == m.at.blockIndex &&
+          at.sentenceIndex == m.at.sentenceIndex &&
+          found.span == m.span &&
+          chapter == m.chapter;
+      moved |= !same;
+      next.add(same ? m : m.movedTo(at, span: found.span, chapter: chapter));
+    }
+    if (!moved) return;
+    _all = next;
+    await _save();
+  }
+
   /// Book [from]'s marks are book [to]'s now (a web novel moved to another
   /// source), each at its chapter there, [chapter]. One write.
   Future<void> moveBook(String from, String to, int Function(int chapter) chapter) =>
@@ -536,5 +569,53 @@ int unitOfMark(ReadingLayout layout, Mark m) {
     if (holds(u - d)) return u - d;
     if (holds(u + d)) return u + d;
   }
-  return u;
+  return wordsOfMark(layout, m, u)?.unit ?? u;
+}
+
+final _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+/// [text]'s words, lowercase, one space apart: what it says, whatever
+/// quotes and spacing another reading gave it.
+String _plain(String text) => text.toLowerCase().replaceAll(_notWord, ' ').trim();
+
+/// The sentence of [layout] that [m]'s words begin in, and how many they go
+/// on over, looked for from sentence [near] outwards and no further than
+/// [within] from it; null when they are not there. A text read again may
+/// have its sentences cut elsewhere: words that were a sentence of their
+/// own may begin in the middle of one now, or at its end.
+({int unit, int span})? wordsOfMark(ReadingLayout layout, Mark m, int near, {int within = 400}) {
+  final units = layout.units;
+  final said = _plain(m.text);
+  if (said.isEmpty || units.isEmpty) return null;
+  final words = said.split(' ');
+  final opening = ' ${words.take(6).join(' ')} ';
+  bool begins(int i) {
+    if (i < 0 || i >= units.length) return false;
+    final own = _plain(units[i].text);
+    if (own.isEmpty) return false;
+    // A word or two are in many a sentence that is not theirs.
+    if (words.length < 4) return own == said;
+    if (' $own '.contains(opening)) return true;
+    if (i + 1 >= units.length) return false;
+    final at = ' $own ${_plain(units[i + 1].text)} '.indexOf(opening);
+    return at >= 0 && at < own.length;
+  }
+
+  int? first;
+  for (var d = 0; d <= within && first == null; d++) {
+    if (near - d < 0 && near + d >= units.length) break;
+    first = begins(near - d)
+        ? near - d
+        : begins(near + d)
+            ? near + d
+            : null;
+  }
+  if (first == null) return null;
+  var joined = '';
+  for (var n = 1; n <= m.span + 6 && first + n <= units.length; n++) {
+    joined = '$joined ${_plain(units[first + n - 1].text)}'.trimRight();
+    if ('$joined '.contains(' $said ')) return (unit: first, span: n);
+  }
+  // Not to their end as they were: as many sentences as before.
+  return (unit: first, span: m.span);
 }

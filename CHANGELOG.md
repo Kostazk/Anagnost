@@ -14,7 +14,7 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. A paper's
   numbered headings are its chapters, equations on lines of their own and the labels of charts are not read aloud, lines
   about the journal are out of the text, and a list of references is known without a heading over it. The
-  PDFs you have are read again the next time you open them.
+  PDFs you have are read again the next time you open them, and what you highlighted or wrote in them stays with its words.
 - **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
   writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret

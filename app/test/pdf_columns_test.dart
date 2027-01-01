@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
+import 'package:tomevoice_spike/journal.dart';
 import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/pdf_look_sheet.dart';
@@ -70,6 +71,7 @@ void main() {
 
   setUp(() {
     MarkStore.instance.reset();
+    JournalStore.instance.reset();
     ListeningPrefs.reset();
     SpeechService.resetQueue();
     calls.clear();
@@ -92,6 +94,7 @@ void main() {
 
   tearDown(() {
     MarkStore.instance.reset();
+    JournalStore.instance.reset();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
     try {
       tmp.deleteSync(recursive: true);
@@ -172,6 +175,45 @@ void main() {
     expect(auto.units[auto.unitForCursor(await again.cursorFor(entry.id), saved: true)].text,
         startsWith('Right line 3'));
     expect((await again.list()).firstWhere((e) => e.id == entry.id).pdfColumns, PdfColumns.auto);
+  });
+
+  test('read again as it opens, by a newer reader of PDFs: quotes and the journal go with their words', () async {
+    await MarkStore.instance.attach(tmp);
+    await JournalStore.instance.attach(tmp);
+    final (store, entry) = await imported();
+    final before = await store.loadLayout(entry.id);
+    final quoted = unitOf(before, 'Left line 5'), written = unitOf(before, 'Right line 2');
+    await MarkStore.instance.add(
+      bookId: entry.id,
+      bookTitle: entry.title,
+      kind: MarkKind.quote,
+      at: cursorOf(before.units[quoted]),
+      text: before.units[quoted].text,
+    );
+    await JournalStore.instance.put(JournalEntry(
+      id: 'j1',
+      bookId: entry.id,
+      bookTitle: entry.title,
+      created: DateTime.utc(2026, 12, 30),
+      stamp: JournalStamp(at: cursorOf(before.units[written]), chapter: 0),
+    ));
+
+    // As one an older reader of PDFs read: the next opening reads the file
+    // again, and its lines come in another order.
+    final index = File('${tmp.path}/library.json');
+    final raw = jsonDecode(index.readAsStringSync()) as Map;
+    (raw['books'] as List).cast<Map>().firstWhere((b) => b['id'] == entry.id)
+      ..['pdfParser'] = pdfParserVersion - 1
+      ..['columns'] = 'one';
+    index.writeAsStringSync(jsonEncode(raw));
+    final read = extractions();
+    final after = await LibraryStore(tmp).loadLayout(entry.id);
+    expect(extractions(), read + 1);
+    expect(unitOf(after, 'Left line 5'), isNot(quoted));
+    final quote = MarkStore.instance.forBook(entry.id).single;
+    expect(after.units[unitAtCursor(after.units, quote.at)].text, startsWith('Left line 5'));
+    final note = JournalStore.instance.forBook(entry.id).single;
+    expect(after.units[unitAtCursor(after.units, note.stamp.at)].text, startsWith('Right line 2'));
   });
 
   test('columns can be changed for a PDF whose text is its own, not for a scan nor one OCR read', () async {
