@@ -160,7 +160,15 @@ class _SummariesPanelState extends State<SummariesPanel> {
                     ],
                     if (!_waits(book.id)) ...[
                       const SizedBox(height: Gap.xs),
-                      Text(now ? _jobs.phase : (_jobs.paused ? 'Stopped' : 'Waiting'), style: _faint(context)),
+                      Text(
+                          now
+                              ? _jobs.phase
+                              : _jobs.paused
+                                  ? 'Stopped'
+                                  : _jobs.forService(book.id)
+                                      ? 'Waiting for the online service'
+                                      : 'Waiting',
+                          style: _faint(context)),
                     ],
                   ],
                 ),

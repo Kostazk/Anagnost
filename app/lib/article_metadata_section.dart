@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'ai/ai_screen.dart' show wakeTime;
 import 'article_metadata.dart';
 import 'article_models_screen.dart';
 import 'library_store.dart';
@@ -160,7 +161,7 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
                   onSelected: (v) => v == 'edit' ? unawaited(_edit()) : _generate(),
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    if (_writer.ready && !working && !waiting)
+                    if (_jobs.canWrite(id) && !working && !waiting)
                       const PopupMenuItem(value: 'again', child: Text('Write again')),
                   ],
                 ),
@@ -190,14 +191,20 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
             quiet('Cancel', _leaveOut),
           ] else if (waiting) ...[
             const SizedBox(height: Gap.xs),
-            Text(_jobs.forCharger(id) ? 'It will be written while the phone charges.' : 'Waiting for its turn.',
+            Text(
+                _jobs.forCharger(id)
+                    ? 'It will be written while the phone charges.'
+                    : _jobs.forService(id)
+                        ? 'The online service cannot write it just now.'
+                            '${_jobs.serviceBack == null ? '' : ' It is asked again at ${wakeTime(_jobs.serviceBack!)}.'}'
+                        : 'Waiting for its turn.',
                 style: faint),
             Wrap(children: [
               if (_jobs.forCharger(id)) TextButton(onPressed: _generate, child: const Text('Summarise now')),
               TextButton(onPressed: _leaveOut, child: const Text('Cancel')),
             ]),
           ] else if (!written && _initialised && (wanted || problem != null))
-            _writer.ready
+            _jobs.canWrite(id)
                 ? quiet('Summarise', _generate)
                 : quiet(
                     'Set up summaries',

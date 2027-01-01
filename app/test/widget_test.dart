@@ -788,6 +788,7 @@ void main() {
       final sheet = find.byType(BottomSheet);
       expect(find.descendant(of: sheet, matching: find.textContaining('part 2', findRichText: true)), findsWidgets);
       expect(find.descendant(of: sheet, matching: find.textContaining('part 3', findRichText: true)), findsNothing);
+      expect(find.descendant(of: sheet, matching: find.textContaining('[2]', findRichText: true)), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });

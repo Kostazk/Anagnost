@@ -903,7 +903,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 if (_article) ...[
                   if (_entry.source == SourceKind.text && !_splitting)
                     menuLine('chapters', Icons.toc_rounded, 'Chapters…'),
-                  if (localArticleBuild && LocalArticleModel.summaries.ready && !_summarised)
+                  if (localArticleBuild && ArticleMetadataJobs.instance.canWrite(_entry.id) && !_summarised)
                     menuLine('summarise', Icons.short_text_rounded, 'Summarise'),
                   if (_written != null && !ArticleTranslations.instance.isTranslating(_entry.id))
                     for (final to in translationLanguages)
