@@ -80,6 +80,17 @@ void main() {
       expect(_split('Он ушёл. — сказала она тихо.'), ['Он ушёл.', '— сказала она тихо.']);
     });
 
+    test('a long sentence is not cut inside what it cites', () {
+      // Its only commas near the limit are between the numbers cited.
+      final clause = 'the lamp that stood at the end of the wall ' * 6;
+      for (var pad = 0; pad < 40; pad++) {
+        final text = 'So $clause${'x' * pad} was lit [11, 12, 69, 70, 74, 113, 146] and ${clause}put out again.';
+        for (final piece in _split(text)) {
+          expect('['.allMatches(piece).length, ']'.allMatches(piece).length, reason: piece);
+        }
+      }
+    });
+
     test('a long Chinese sentence is cut at its commas, not mid-word', () {
       // Clauses of 18 characters (so the 280-character limit falls inside
       // one) joined by fullwidth commas, no spaces at all.

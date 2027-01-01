@@ -68,7 +68,12 @@ final _domain = RegExp(
   r'\b[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.(?:com|org|net|edu|gov|io|co|uk|de|fr|ru|in|info|me|app|dev|ai|ly|tv)'
   r'\b(?:/[^\s<>"]*)?',
 );
-final _citation = RegExp(r'\[\d{1,4}(?:\s*[-–—,]\s*\d{1,4})*\]');
+/// "[12]", "[3-6, 11]", "[e.g. 110, 133]", "[p. 7]", "[12, pp. 4–9]".
+final _citation = () {
+  const see = r'(?:(?:see|see also|cf\.?|e\.\s?g\.?,?|i\.\s?e\.?,?|βλ\.?)\s+)?';
+  const one = r'(?:(?:pp?|chs?|chap|sec|fig|σελ?|κεφ)\.\s*|§+\s*)?\d{1,4}[a-z]?';
+  return RegExp('\\[$see$one(?:\\s*[-–—,;]\\s*$see$one)*\\]', caseSensitive: false, unicode: true);
+}();
 final _sayable = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
 /// Stretches of [text] a voice may want to say differently: URLs, email

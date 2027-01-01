@@ -188,12 +188,24 @@ List<Sentence> segmentSentences(
   return out;
 }
 
+/// What is in brackets, no longer than a clause.
+final _bracketed = RegExp(r'\[[^\[\]]{1,160}\]|\([^()]{1,120}\)');
+
 /// Break an over-long range at clause punctuation, else at a space, never
-/// inside a [silent] stretch. A poem's is cut where one of its [lines] ends,
-/// if there is one to cut at.
+/// inside a [silent] stretch, nor inside brackets a clause long or shorter:
+/// "[11, 12, 69]" cut at a comma was two halves, neither of them known for
+/// what it cites, and its numbers were read out. A poem's is cut where one
+/// of its [lines] ends, if there is one to cut at.
 List<({int start, int end})> _splitLong(
     String text, int start, int end, List<TextStretch> silent, Set<int> lines) {
-  bool inside(int i) => silent.any((r) => i > r.start && i < r.end);
+  final kept = end - start <= maxSentenceChars
+      ? silent
+      : [
+          ...silent,
+          for (final m in _bracketed.allMatches(text, start))
+            if (m.end <= end) (start: m.start, end: m.end),
+        ];
+  bool inside(int i) => kept.any((r) => i > r.start && i < r.end);
   final out = <({int start, int end})>[];
   var s = start;
   while (end - s > maxSentenceChars) {
@@ -242,7 +254,7 @@ List<({int start, int end})> _splitLong(
     }
     if (cut < 0) {
       cut = limit;
-      for (final r in silent) {
+      for (final r in kept) {
         if (cut > r.start && cut < r.end) cut = r.start > s ? r.start : r.end;
       }
     }

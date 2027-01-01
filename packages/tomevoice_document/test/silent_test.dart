@@ -135,6 +135,12 @@ void main() {
         (SpeechHintKind.citation, '[1, 3]'),
         (SpeechHintKind.citation, '[4-6]'),
       ]);
+      expect(hints('So it is [e.g. 110, 133], he wrote [p.7], and she [12, pp. 4${dash}9; see also 15].'), [
+        (SpeechHintKind.citation, '[e.g. 110, 133]'),
+        (SpeechHintKind.citation, '[p.7]'),
+        (SpeechHintKind.citation, '[12, pp. 4${dash}9; see also 15]'),
+      ]);
+      expect(speechHints('Then [the 3 boats] left, [sic] and [12 of them] came back.'), isEmpty);
     });
 
     test('lines of symbols only', () {

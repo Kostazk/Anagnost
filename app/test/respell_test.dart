@@ -42,11 +42,12 @@ void main() {
     expect(said.toOriginal(said.text.indexOf('tonight')), text.indexOf('tonight'));
   });
 
-  test('a citation is not said; a sentence that is only one is left as it is', () {
+  test('a citation is not said, nor a sentence that is no more than one', () {
     expect(respellUnit(unit('As shown before [12], it holds.'), const []).text, 'As shown before, it holds.');
-    // Nothing left to say: kept, for the reader's rule that passes such
-    // lines over.
-    expect(respellUnit(unit('[12]'), const []).text, '[12]');
+    expect(respellUnit(unit('So it does [e.g. 82, 110].'), const []).text, 'So it does.');
+    // It was given to the voice whole, and its number read out.
+    expect(respellUnit(unit('[12]'), const []).text, '');
+    expect(respellUnit(unit('[11, 12, 69].'), const []).text, '.');
   });
 
   test("the reader's own fixes still apply, and never over a silent stretch", () {

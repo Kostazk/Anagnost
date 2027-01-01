@@ -510,10 +510,9 @@ final _capital = RegExp(r'\p{Lu}', unicode: true);
 /// quietStretches), a web address said as its site while [presets] say so
 /// (spelled out, a link went on letter by letter), a bracketed citation
 /// and emoji left out, then the reader's own [rules]. Positions map back to the page
-/// as for [respell]. A sentence the presets leave with nothing to say is
-/// said as nothing, and so passed over; one left so by its marks and
-/// citations alone is left as it is, for the lines-with-nothing-to-say rule
-/// to pass over.
+/// as for [respell]. A sentence left with nothing to say, by the presets or
+/// as it is no more than marks and citations, is said as nothing, and so
+/// passed over.
 Respelled respellUnit(
   Speakable unit,
   List<SayRule> rules, {
@@ -522,9 +521,8 @@ Respelled respellUnit(
 }) {
   final text = unit.text;
   bool fits(TextStretch s) => s.start >= 0 && s.end <= text.length && s.start < s.end;
-  final left = quiet.where(fits).toList();
   final hits = <(int, int, String)>[
-    for (final s in mergeStretches([...unit.silent.where(fits), ...left])) (s.start, s.end, ''),
+    for (final s in mergeStretches([...unit.silent, ...quiet].where(fits))) (s.start, s.end, ''),
   ];
   for (final h in speechHints(text)) {
     // A citation left out takes the space before it ("before [12], it").
@@ -542,9 +540,7 @@ Respelled respellUnit(
     if (_overlaps(hits, m.start, m.end) || rules.any((r) => !r.regex && r.from.contains(_pictures))) continue;
     hits.add((m.start, m.end, ''));
   }
-  final said = _respell(text, hits, rules);
-  if (said.text.contains(_sayable) || left.isNotEmpty) return said;
-  return _respell(text, const [], rules);
+  return _respell(text, hits, rules);
 }
 
 /// Emoji and the like, with the space before them: some voices say their
@@ -589,7 +585,6 @@ List<TextStretch> skippedLine(Book book, Speakable unit, List<String> texts) {
 }
 
 /// Letters or digits in any script: something to say.
-final _sayable = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
 bool _overlaps(List<(int, int, String)> hits, int s, int e) => hits.any((h) => s < h.$2 && e > h.$1);
 
