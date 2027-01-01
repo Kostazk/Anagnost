@@ -47,7 +47,8 @@
     "Opening pages"
   ],
   "blocks": {
-    "paragraph": 40
+    "heading": 18,
+    "paragraph": 24
   },
   "displayOnly": [],
   "sentencesBeforeOpening": 0,

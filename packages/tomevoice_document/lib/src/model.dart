@@ -314,6 +314,29 @@ class Block {
 
   bool get isImage => image != null;
 
+  /// This block shown and not said: every sentence of it a silent stretch.
+  Block unsaid() => Block(
+        id: id,
+        role: role,
+        text: text,
+        sentences: [
+          for (final s in sentences)
+            Sentence(
+              startOffset: s.startOffset,
+              endOffset: s.endOffset,
+              words: s.words,
+              silent: [(start: s.startOffset, end: s.endOffset)],
+            ),
+        ],
+        anchor: anchor,
+        language: language,
+        image: image,
+        imageWidth: imageWidth,
+        imageHeight: imageHeight,
+        links: links,
+        look: look,
+      );
+
   /// This block as a [role] (a first line that repeats its chapter's title
   /// becomes that chapter's heading).
   Block withRole(BlockRole role) => _with(role: role);

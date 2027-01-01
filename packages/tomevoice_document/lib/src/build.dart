@@ -1,5 +1,6 @@
 import 'lines.dart';
 import 'model.dart';
+import 'references.dart';
 import 'segment.dart';
 
 int _nextId = 0;
@@ -287,12 +288,16 @@ double progressFraction(List<Speakable> units, int index) {
   return ((index + 1) / units.length).clamp(0.0, 1.0);
 }
 
+/// The words there are to read: a table and a list of references are only
+/// looked at.
 int wordCountOf(Book book) {
+  final lists = referencesOf(book);
   var n = 0;
-  for (final s in book.sections) {
-    for (final b in s.blocks) {
-      // A table is looked at, not read.
-      if (b.role != BlockRole.grid) n += countWords(b.text);
+  for (final (s, section) in book.sections.indexed) {
+    final r = lists[s];
+    for (final (i, b) in section.blocks.indexed) {
+      if (b.role == BlockRole.grid || (r != null && i >= r.from && i < r.to)) continue;
+      n += countWords(b.text);
     }
   }
   return n;

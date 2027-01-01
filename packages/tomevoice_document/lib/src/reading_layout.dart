@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'build.dart';
 import 'model.dart';
 import 'navigate.dart';
+import 'references.dart';
 import 'segment.dart';
 
 /// Where a place saved in [before] (the units of the same book as an
@@ -352,7 +353,11 @@ class ReadingLayout {
   /// Their blocks become units and items like any paragraph (a section of
   /// notes alone becomes a chapter). The markers that point at them stay
   /// silent: those are stretches of the sentence they sit in.
+  ///
+  /// The list of what it cites is shown as notes are (see
+  /// [withReferencesApart]): neither read nor counted.
   static ReadingLayout build(Book book, {bool displayOnly = false, Set<BlockRole> spoken = const {}}) {
+    book = withReferencesApart(book);
     final skip = spoken.isEmpty ? defaultSkippedRoles : defaultSkippedRoles.difference(spoken);
     final raw = flattenSpeakable(book, skip: skip);
     final chapters = raw.isEmpty

@@ -2,8 +2,11 @@ import 'dart:math' as math;
 
 import '../build.dart';
 import '../model.dart';
+import '../references.dart';
 import '../segment.dart';
 import 'text.dart';
+
+part 'pdf_apart.dart';
 
 /// Paragraph mark the platform extractor puts at the start of each paragraph
 /// it detects (U+2029 PARAGRAPH SEPARATOR). Lines inside a paragraph are
@@ -30,8 +33,13 @@ const pdfParagraphMark = '\u2029';
 /// is not; 9: two columns with a gutter narrower than two ems, drawn row by
 /// row, are found from the gaps the platform notes on each line; 10: a
 /// Bengali or Hindi PDF's letters come in the order they are typed in, and
-/// its joined letters are no longer lost (pdf_indic.dart)).
-const pdfParserVersion = 10;
+/// its joined letters are no longer lost (pdf_indic.dart); 11: a paper's
+/// tables, captions, figures, authors and small print are no longer read as
+/// its text, nor each column's notes run into the other's, a heading set
+/// large is one, and a list of references has an entry to a paragraph
+/// (pdf_apart.dart); letters a formula's font names are not lost, nor narrow
+/// spaces (PdfText.kt)).
+const pdfParserVersion = 11;
 
 /// How a PDF's lines are put in reading order where they sit side by side:
 /// as TomeVoice finds the page laid out, or as the book's reader said (its
@@ -266,19 +274,19 @@ Book bookFromPdfText({
   final textChars = pages.fold<int>(0, (n, p) => n + p.trim().length);
   if (pages.isEmpty || textChars == 0) throw scanned;
 
-  final lines = [
+  final drawn = [
     for (var p = 0; p < pages.length; p++)
-      _readingOrder(
-        _linesOf(
-          pages[p],
-          layout != null && p < layout.length ? layout[p] : null,
-          raised != null && p < raised.length ? raised[p] : null,
-          gaps != null && p < gaps.length ? gaps[p] : null,
-        ),
-        columns: columns,
+      _linesOf(
+        pages[p],
+        layout != null && p < layout.length ? layout[p] : null,
+        raised != null && p < raised.length ? raised[p] : null,
+        gaps != null && p < gaps.length ? gaps[p] : null,
       ),
   ];
-  final body = _bodySize(lines);
+  final body = _bodySize(drawn);
+  final lines = [
+    for (var p = 0; p < pages.length; p++) _readingOrder(drawn[p], columns: columns, body: body, front: p < _frontPages),
+  ];
   final furniture = _furniture(lines, body);
   final coverage = _coverage(lines, furniture, pages);
   // No page with words of its own, a scan whose few typed lines come to
@@ -292,20 +300,28 @@ Book bookFromPdfText({
     throw scanned;
   }
   resetBlockIds();
-  final notes = <List<String>>[];
   for (var p = 0; p < lines.length; p++) {
-    final foot = _footnotes([
+    lines[p] = [
       for (var i = 0; i < lines[p].length; i++)
         if (!furniture[p].contains(i)) lines[p][i],
-    ], body);
+    ];
+  }
+  final join = _joinerFor(lines);
+  final listed = _referenceLines(lines, body);
+  final paper = _isPaper(lines.take(_frontPages));
+  final laid = <_Page>[];
+  _Note? last;
+  for (var p = 0; p < lines.length; p++) {
+    final page = _setApart(lines[p], p, body, listed: listed, paper: paper, before: last, join: join);
     // A number raised in the text is a note's mark for certain where the
     // page has the note it numbers.
     final numbers = {
-      for (final n in foot.notes)
-        if (_noteNumber(n) case final k?) k,
+      for (final n in page.notes)
+        if (n.number case final k?) k,
     };
-    lines[p] = [for (final l in foot.text) l.withNotes(numbers)];
-    notes.add(foot.notes);
+    last = page.notes.lastOrNull ?? (last != null && last.page == p - 1 && page.text.isEmpty ? last : null);
+    lines[p] = [for (final l in page.text) listed.contains(l) ? l : l.withNotes(numbers)];
+    laid.add(page);
   }
 
   final valid = [
@@ -339,7 +355,7 @@ Book bookFromPdfText({
   // to the next page.
   var waiting = <_Para>[];
   void close() {
-    if (open != null) paras.add(_Para(open!.page, joinWrappedLines(open!.marked)));
+    if (open case final o?) paras.add(_Para(o.page, join(o.marked), large: o.isHeading(body)));
     open = null;
     paras.addAll(waiting);
     waiting = [];
@@ -352,24 +368,34 @@ Book bookFromPdfText({
     // lines is a heading: they name chapters that come later.
     final contents = _isContentsPage(lines[p]);
     if (contents && p < 20) front = p + 1;
-    for (final group in _paragraphs(lines[p], lineByLine: contents)) {
-      final text = joinWrappedLines([for (final l in group) l.text]);
+    final apart = [...laid[p].apart];
+    // What stood among the lines comes after the paragraph it stood in.
+    void setDown(int line) {
+      while (apart.isNotEmpty && apart.first.at <= line) {
+        (open == null ? paras : waiting).add(apart.removeAt(0).para);
+      }
+    }
+
+    for (final (:at, lines: group, :starts) in _paragraphs(lines[p], listed: listed, lineByLine: contents)) {
+      setDown(at);
+      final text = join([for (final l in group) l.text]);
       if (text.isEmpty) continue;
       // A bookmarked chapter's printed title starts a paragraph of its own.
       final opensChapter = titlesOn[p]?.any((t) => _isTitle(text, t)) ?? false;
       final current = open;
-      if (!contents && !opensChapter && current != null && _continues(current, text)) {
+      if (!contents && !opensChapter && current != null && (starts == null ? _continues(current, group, text, body) : !starts)) {
         current.add(group);
         continue;
       }
       close();
       if (contents) {
-        paras.add(_Para(p, joinWrappedLines([for (final l in group) l.marked]), role: BlockRole.paragraph));
+        paras.add(_Para(p, join([for (final l in group) l.marked]), role: BlockRole.paragraph));
       } else {
         open = _Open(p)..add(group);
       }
     }
-    waiting.addAll([for (final n in notes[p]) _Para(p, n, role: BlockRole.footnote)]);
+    setDown(lines[p].length);
+    waiting.addAll([for (final n in laid[p].notes) _Para(p, n.text(join), role: BlockRole.footnote)]);
   }
   close();
 
@@ -499,12 +525,17 @@ typedef _Gap = ({int at, double end, double start});
 /// One line of a page, which of the extractor's paragraphs it is in, and
 /// where it sits when the platform said.
 class _Line {
-  const _Line(this.text, this.para, [this.box, this.raised = const [], String? raw, String? marked, this.gaps = const []])
+  const _Line(this.text, this.para,
+      [this.box, this.raised = const [], String? raw, String? marked, this.gaps = const [], this.side])
       : raw = raw ?? text,
         marked = marked ?? text;
   final String text;
   final int para;
   final _Box? box;
+
+  /// The column it is in, 0 for the left and 1 for the right; null for a line
+  /// across both, or on a page set in one.
+  final int? side;
 
   /// Its gaps wider than a word space (see [_narrowGutter]).
   final List<_Gap> gaps;
@@ -524,14 +555,37 @@ class _Line {
   /// page with the notes numbered [notes] at its foot.
   _Line withNotes(Set<int> notes) => raised.isEmpty
       ? this
-      : _Line(text, para, box, raised, raw, _readable(_withSilentMarks(raw, raised, notes)));
+      : _Line(text, para, box, raised, raw, _readable(_withSilentMarks(raw, raised, notes)), gaps, side);
+
+  /// This line in the column [side].
+  _Line on(int? side) => _Line(text, para, box, raised, raw, marked, gaps, side);
+
+  /// The mark of a note it opens with, raised; null for none.
+  String? get opensRaised {
+    for (final r in raised) {
+      if (r.start != 0 || r.end > raw.length) continue;
+      final mark = raw.substring(0, r.end).trim();
+      if (_raisedMark.hasMatch(mark) && text.startsWith(mark)) return mark;
+    }
+    return null;
+  }
+
+  /// Whether it opens as a note at a page's foot does.
+  bool get opensNote => opensRaised != null || _noteMark.hasMatch(text);
 }
 
 /// A paragraph of the reflowed text and the page it starts on.
 class _Para {
-  const _Para(this.page, this.text, {this.role});
+  const _Para(this.page, this.text, {this.role, this.large = false, this.cells = const [], this.heads = 0});
   final int page;
   final String text;
+
+  /// Set larger than the text, and short: a heading.
+  final bool large;
+
+  /// A table's rows, and how many of them are its heading.
+  final List<List<String>> cells;
+  final int heads;
 
   /// Set when the role is already known (a footnote, a line of a contents
   /// page); otherwise a chapter line is a heading.
@@ -603,8 +657,33 @@ List<_Line> _linesOf(String page, List<int>? layout, [List<int>? raised, List<in
 
 /// [line] without what is never text. Fonts without a proper Unicode map
 /// hand back control characters and private-use glyphs (a page number came
-/// out as U+0018).
-String _readable(String line) => line.replaceAll(_unreadable, '').trim();
+/// out as U+0018). The letters of a formula are the plain ones: no voice
+/// says the slanted C and O of CO₂, and no search finds them.
+String _readable(String line) =>
+    line.replaceAll(_unreadable, '').replaceAllMapped(_mathLetters, (m) => _plainLetter(m[0]!.runes.first)).trim();
+
+/// Unicode's letters and digits for formulas: bold, slanted, script, and so
+/// on, each alphabet after the other.
+final _mathLetters = RegExp('[\u{1D400}-\u{1D7FF}]', unicode: true);
+
+/// A formula's letter as the plain one it is: fifty-two Latin letters to a
+/// style, fifty-eight Greek ones (the capitals, the small ones, and a few
+/// shapes of those), ten digits.
+String _plainLetter(int rune) {
+  final n = rune - 0x1D400;
+  if (n < 0x2A4) {
+    final k = n % 52;
+    return String.fromCharCode(k < 26 ? 0x41 + k : 0x61 + k - 26);
+  }
+  if (n < 0x2A6) return n == 0x2A4 ? 'ı' : 'ȷ';
+  if (n >= 0x3CE) return String.fromCharCode(0x30 + (n - 0x3CE) % 10);
+  final k = (n - 0x2A8) % 58;
+  if (k == 17) return 'Θ';
+  if (k < 25) return String.fromCharCode(0x391 + k);
+  if (k == 25) return '∇';
+  if (k < 51) return String.fromCharCode(0x3B1 + k - 26);
+  return const ['∂', 'ε', 'θ', 'κ', 'φ', 'ρ', 'π'][k - 51];
+}
 
 /// [line] with the [runs] set raised in it that are notes' marks shown and
 /// not said ("before Michaelmas,¹ and"), on a page with the notes numbered
@@ -669,7 +748,7 @@ bool _inSum(String line, int word, int end, {required bool unit}) {
 }
 
 /// What a note's mark says: "1", "12", "*", "†".
-final _raisedMark = RegExp(r'^(\p{Nd}{1,3}|[*†‡§¶]{1,3})$', unicode: true);
+final _raisedMark = RegExp(r'^(\p{Nd}{1,3}|[*∗†‡§¶]{1,3})$', unicode: true);
 final _spaceOrDigit = RegExp(r'[\s\p{Nd}]', unicode: true);
 final _letter = RegExp(r'[\p{L}\p{M}]', unicode: true);
 final _space = RegExp(r'\s');
@@ -680,14 +759,6 @@ final _closing = RegExp('[.,;:!?)\\]’”"\']');
 
 /// The signs of a sum ("-" and "·" are left out: prose has them too).
 final _operator = RegExp('[=+−×÷/^<>≤≥±∙]');
-
-/// The number a note at a page's foot opens with ("12. See…" is 12), or
-/// null for one marked with a symbol.
-int? _noteNumber(String note) {
-  final mark = _noteMark.firstMatch(note)?.group(1);
-  final digits = mark == null ? null : RegExp(r'\d+').firstMatch(mark)?.group(0);
-  return digits == null ? null : int.parse(digits);
-}
 
 /// The text's font size: the one most of the book's characters are set in.
 /// 0 when nothing says.
@@ -725,7 +796,15 @@ List<int> _topToBottom(List<_Line> page) => [for (var i = 0; i < page.length; i+
 /// the lines as drawn; [PdfColumns.two] reads the page by its gutter with
 /// none of the checks that it has two columns, so long as a line lies
 /// either side of it.
-List<_Line> _readingOrder(List<_Line> lines, {PdfColumns columns = PdfColumns.auto}) {
+///
+/// [body] is the text's font size. On a page at the [front], who wrote a
+/// paper is set in columns of its own over the text's.
+List<_Line> _readingOrder(
+  List<_Line> lines, {
+  PdfColumns columns = PdfColumns.auto,
+  double body = 0,
+  bool front = false,
+}) {
   final forced = columns == PdfColumns.two;
   if (columns == PdfColumns.one || lines.length < 2 || lines.any((l) => l.box == null)) {
     return lines;
@@ -766,7 +845,7 @@ List<_Line> _readingOrder(List<_Line> lines, {PdfColumns columns = PdfColumns.au
   final rights = lines.where(onRight).toList();
   if (forced) {
     if (lefts.isEmpty || rights.isEmpty) return lines;
-    return _byColumns(lines, onLeft, onRight);
+    return _byColumns(lines, onLeft, onRight, body: body, front: front);
   }
   if (lefts.length < 3 || rights.length < 3) return lines;
   int chars(Iterable<_Line> ls) => ls.fold(0, (n, l) => n + l.text.length);
@@ -784,7 +863,7 @@ List<_Line> _readingOrder(List<_Line> lines, {PdfColumns columns = PdfColumns.au
   final shared = math.min(bottom(lefts), bottom(rights)) - math.max(top(lefts), top(rights));
   final shorter = math.min(bottom(lefts) - top(lefts), bottom(rights) - top(rights));
   if (shared < shorter * 0.5) return lines;
-  return _byColumns(lines, onLeft, onRight);
+  return _byColumns(lines, onLeft, onRight, body: body, front: front);
 }
 
 /// [lines] with each row drawn across a narrow gutter split into its left
@@ -902,8 +981,25 @@ List<_Line> _splitAt(_Line line, _Gap gap) {
 }
 
 /// [lines] top to bottom in bands, each band's [onLeft] lines and then its
-/// [onRight] ones; a line on neither side (across the gutter) ends a band.
-List<_Line> _byColumns(List<_Line> lines, bool Function(_Line) onLeft, bool Function(_Line) onRight) {
+/// [onRight] ones; a line on neither side (across the gutter) ends a band, as
+/// does a table or a figure as wide as the page, and, on a page at the
+/// [front] that says where its authors work, the top of the text. Each line
+/// is told its column.
+List<_Line> _byColumns(
+  List<_Line> lines,
+  bool Function(_Line) onLeft,
+  bool Function(_Line) onRight, {
+  required double body,
+  required bool front,
+}) {
+  lines = [for (final l in lines) onLeft(l) ? l.on(0) : onRight(l) ? l.on(1) : l];
+  final width = [
+    for (final l in lines)
+      if (l.side != null && body > 0 && (l.box!.size - body).abs() <= body * 0.05) l.box!.w,
+  ].fold(0.0, math.max);
+  final wide = width <= 0 ? const <int>{} : _acrossBoth(lines, body, width);
+  lines = [for (final (i, l) in lines.indexed) wide.contains(i) ? l.on(null) : l];
+  var top = front && width > 0 && lines.any((l) => _affiliation.hasMatch(l.text)) ? _textTop(lines, body) : null;
   final out = <_Line>[];
   final band = (left: <int>[], right: <int>[]);
   void flush() {
@@ -914,9 +1010,13 @@ List<_Line> _byColumns(List<_Line> lines, bool Function(_Line) onLeft, bool Func
   }
 
   for (final i in _topToBottom(lines)) {
-    if (onLeft(lines[i])) {
+    if (top != null && lines[i].box!.y >= top - 1) {
+      flush();
+      top = null;
+    }
+    if (lines[i].side == 0) {
       band.left.add(i);
-    } else if (onRight(lines[i])) {
+    } else if (lines[i].side == 1) {
       band.right.add(i);
     } else {
       flush();
@@ -929,61 +1029,42 @@ List<_Line> _byColumns(List<_Line> lines, bool Function(_Line) onLeft, bool Func
 
 /// A footnote's mark: "1", "12.", "(3)", "[3]", "*", "†".
 final _noteMark = RegExp(
-  r'^(\d{1,3}|\(\d{1,3}\)|\[\d{1,3}\]|[*†‡§¶]{1,3})(?=[\s.)\]]|\p{L})',
+  r'^(\d{1,3}|\(\d{1,3}\)|\[\d{1,3}\]|[*∗†‡§¶]{1,3})(?=[\s.)\]]|\p{L})',
   unicode: true,
 );
 
-/// Notes at the foot of a page: its lowest lines, set smaller than the text,
-/// the first starting with its mark ("1 See the minutes…"). They leave the
-/// flow, so a sentence that runs on to the next page is not broken by them
-/// ("had come to an 1 See the minutes…"), and become footnote blocks. Small
-/// print with no mark stays where it is. Without the layout nothing moves.
-({List<_Line> text, List<String> notes}) _footnotes(List<_Line> page, double body) {
-  final none = (text: page, notes: const <String>[]);
-  if (body <= 0 || page.length < 2 || page.any((l) => l.box == null)) return none;
-  bool small(_Line l) => l.box!.size > 0 && l.box!.size < body * 0.92;
-  final down = _topToBottom(page);
-  final foot = <int>[];
-  for (final i in down.reversed) {
-    if (!small(page[i])) break;
-    foot.insert(0, i);
-  }
-  if (foot.isEmpty || foot.length == page.length || !_noteMark.hasMatch(page[foot.first].text)) {
-    return none;
-  }
-  final notes = <String>[];
-  var note = <String>[];
-  for (final i in foot) {
-    if (note.isNotEmpty && _noteMark.hasMatch(page[i].text)) {
-      notes.add(joinWrappedLines(note));
-      note = [];
-    }
-    note.add(page[i].text);
-  }
-  notes.add(joinWrappedLines(note));
-  final moved = foot.toSet();
-  return (
-    text: [
-      for (var i = 0; i < page.length; i++)
-        if (!moved.contains(i)) page[i],
-    ],
-    notes: notes,
-  );
-}
-
 /// The page's paragraphs as groups of lines: the lines of each of the
-/// extractor's paragraphs, or one line each when [lineByLine].
-List<List<_Line>> _paragraphs(List<_Line> lines, {required bool lineByLine}) {
-  final out = <List<_Line>>[];
-  for (var i = 0; i < lines.length; i++) {
-    if (i == 0 ||
-        lineByLine ||
-        lines[i].para != lines[i - 1].para ||
-        _indentedStart(lines, i) ||
-        _sizeChanges(lines, i)) {
-      out.add([]);
+/// extractor's paragraphs, or one line each when [lineByLine]. Each with the
+/// index of its first line, and whether that starts a paragraph for certain,
+/// or carries one on: so much is known of the lines [listed], of a list of
+/// references (see [_entriesOf]).
+List<({int at, List<_Line> lines, bool? starts})> _paragraphs(
+  List<_Line> lines, {
+  required Set<_Line> listed,
+  required bool lineByLine,
+}) {
+  final entries = Map<_Line, bool>.identity();
+  if (!lineByLine && listed.isNotEmpty) {
+    for (final side in const [null, 0, 1]) {
+      entries.addAll(_entriesOf([
+            for (final l in lines)
+              if (l.side == side && listed.contains(l)) l,
+          ]) ??
+          const {});
     }
-    out.last.add(lines[i]);
+  }
+  final out = <({int at, List<_Line> lines, bool? starts})>[];
+  for (var i = 0; i < lines.length; i++) {
+    final entry = entries[lines[i]];
+    if (i == 0 ||
+        (entry ??
+            (lineByLine ||
+                lines[i].para != lines[i - 1].para ||
+                _indentedStart(lines, i) ||
+                _sizeChanges(lines, i)))) {
+      out.add((at: i, lines: [], starts: entry));
+    }
+    out.last.lines.add(lines[i]);
   }
   return out;
 }
@@ -1072,13 +1153,31 @@ class _Open {
   final marked = <String>[];
   var _length = -1;
 
+  /// The size of its smallest line, and of its last.
+  var smallest = double.infinity;
+  var size = 0.0;
+
   void add(List<_Line> group) {
     for (final l in group) {
       lines.add(l.text);
       marked.add(l.marked);
       _length += l.text.length + 1;
+      size = l.box?.size ?? 0;
+      smallest = math.min(smallest, size);
     }
   }
+
+  /// Whether it is set as a heading over a text of size [body]: larger, a
+  /// few lines at most, and no sentence.
+  bool isHeading(double body) =>
+      body > 0 &&
+      smallest >= body * 1.1 &&
+      smallest < double.infinity &&
+      lines.length <= 3 &&
+      _length <= 120 &&
+      _letters.hasMatch(lines.first) &&
+      !_lowerFirst.hasMatch(lines.first) &&
+      !RegExp(r'[.,;:।]$').hasMatch(lines.last);
 
   /// The length of its text: exact while it is short enough to matter.
   int get length => _length < 120 ? joinWrappedLines(lines).length : _length;
@@ -1357,10 +1456,23 @@ bool _isContentsPage(List<_Line> page) {
       (chapters >= 4 && chapters * 2 >= page.length);
 }
 
-/// Does [next] carry on the paragraph that [prev] started?
-bool _continues(_Open prev, String next) {
-  if (RegExp(r'[.!?।…"”’:;)\]]$').hasMatch(prev.lines.last)) return false;
+/// Does [next], the words of [group], carry on the paragraph that [prev]
+/// started?
+bool _continues(_Open prev, List<_Line> group, String next, double body) {
+  if (RegExp(r'[.!?।…"”’:;)\]]$').hasMatch(prev.lines.last)) {
+    // A bracket or a quotation that ends in the middle of a sentence, at the
+    // foot of a page: "(again, seemingly)" over "coherent in its own right".
+    return _lowerFirst.hasMatch(next) && RegExp(r'[^.!?।…:;]["”’)\]]$').hasMatch(prev.lines.last);
+  }
   final length = prev.length;
+  // A heading does not run on into the text under it, nor text in one size
+  // into a sentence in another. (A letter set large to open a chapter does,
+  // into the rest of its word.)
+  final size = group.first.box?.size ?? 0;
+  if (size > 0 && prev.size > 0 && (prev.size >= size * 1.1 || size >= prev.size * 1.1)) {
+    if (!_lowerFirst.hasMatch(next)) return false;
+    if (length > 12 && prev.size > size && prev.isHeading(body)) return false;
+  }
   // A chapter line is never longer than 90 characters.
   if (looksLikeChapterLine(next) ||
       (length <= 90 && looksLikeChapterLine(joinWrappedLines(prev.lines)))) {
@@ -1384,13 +1496,25 @@ bool _looksLikeHeading(String text) =>
     text.length <= 80 && !RegExp(r'[.!?,;:।]$').hasMatch(text) && looksLikeChapterLine(text);
 
 /// Blocks remember the page they start on, for the page view.
-Block _block(_Para p, {bool heading = false}) => makeBlock(
-      role: heading
-          ? BlockRole.heading
-          : p.role ?? (_looksLikeHeading(p.text) ? BlockRole.heading : BlockRole.paragraph),
-      text: p.text,
+Block _block(_Para p, {bool heading = false}) {
+  if (p.cells.isNotEmpty) {
+    return Block(
+      id: makeBlock(role: BlockRole.grid, text: '').id,
+      role: BlockRole.grid,
+      text: [for (final r in p.cells) r.where((c) => c.isNotEmpty).join(' · ')].join('\n'),
+      sentences: const [],
       anchor: PageAnchor(p.page),
+      look: BlockLook(cells: p.cells, heads: p.heads),
     );
+  }
+  return makeBlock(
+    role: heading
+        ? BlockRole.heading
+        : p.role ?? (p.large || _looksLikeHeading(p.text) ? BlockRole.heading : BlockRole.paragraph),
+    text: p.text,
+    anchor: PageAnchor(p.page),
+  );
+}
 
 /// Chapters from the outline. A chapter starts at its title when the title is
 /// printed on its page, so several chapters can share a page and one can

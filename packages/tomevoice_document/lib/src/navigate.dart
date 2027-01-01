@@ -1,5 +1,6 @@
 import 'build.dart';
 import 'model.dart';
+import 'references.dart';
 
 final _chapterTitle = RegExp(
   r'^(chapter|ch\.?\s*\d|part\s+\d|book\s+\d|prologue|epilogue|'
@@ -83,7 +84,9 @@ bool isReadingSection(
 
   final title = section.displayTitle.trim();
   final lower = title.toLowerCase();
-  if (_chapterTitle.hasMatch(lower)) return true;
+  // What is left of a list of references is its heading: its notes are seen
+  // there, and the contents lead to them.
+  if (_chapterTitle.hasMatch(lower) || headsReferences(lower)) return true;
   if (RegExp(r'^●+$').hasMatch(title)) return false;
   if (nearEdge) {
     if (_contentsTitles.contains(lower)) return false;

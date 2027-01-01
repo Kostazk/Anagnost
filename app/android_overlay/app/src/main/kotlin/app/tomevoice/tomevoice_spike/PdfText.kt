@@ -282,10 +282,7 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
                 pageGaps.add(Math.round(first.getXDirAdj()))
             }
         }
-        super.writeString(clean, textPositions)
-        val start = lineLength
-        lineLength += clean.length
-        // Where each glyph's text is in the line's: a character each, or, when
+        // Where each glyph's text is in the word's: a character each, or, when
         // the stripper spelled a glyph out ("ﬁ" as "fi"), counted back from
         // the word's end for as long as the glyphs' own text agrees. A note's
         // mark ends its word.
@@ -293,16 +290,32 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
         val at = IntArray(positions.size) { -1 }
         val length = IntArray(positions.size) { 1 }
         if (oneEach) {
-            for (j in positions.indices) at[j] = start + j
+            for (j in positions.indices) at[j] = j
         } else {
             var end = clean.length
             for (j in positions.indices.reversed()) {
                 val u = positions[j].getUnicode() ?: ""
                 if (u.isEmpty() || u.length > end || !clean.regionMatches(end - u.length, u, 0, u.length)) break
                 end -= u.length
-                at[j] = start + end
+                at[j] = end
                 length[j] = u.length
             }
+        }
+        val apart = lostSpaces(clean, positions, at)
+        val said = if (apart.isEmpty()) {
+            clean
+        } else {
+            val out = StringBuilder(clean)
+            for (j in apart.asReversed()) out.insert(at[j], ' ')
+            out.toString()
+        }
+        super.writeString(said, textPositions)
+        val start = lineLength
+        lineLength += said.length
+        var moved = 0
+        for (j in positions.indices) {
+            if (moved < apart.size && apart[moved] == j) moved++
+            if (at[j] >= 0) at[j] += start + moved
         }
         for (j in positions.indices) {
             val p = positions[j]
@@ -328,6 +341,41 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
             glyphBase.add(y)
         }
     }
+
+    /**
+     * The glyphs of a word that PDFBox should have written a space before. It
+     * goes by how wide the letters about the gap are, and a PDF with narrow
+     * spaces (and none of them a character) lost the one before each wide
+     * letter: "the majority" came out as "themajority", "In this world — one"
+     * as "world— one". Here the gap is held against the others of the same
+     * word: it is a space when they are next to nothing and it is a seventh
+     * of the type's size or more. Letters set apart on purpose have gaps
+     * alike, and stay a word.
+     */
+    private fun lostSpaces(word: String, positions: List<TextPosition>, at: IntArray): List<Int> {
+        if (positions.size < 2) return emptyList()
+        val gaps = FloatArray(positions.size)
+        for (j in 1 until positions.size) {
+            val em = positions[j].getYScale()
+            if (em <= 0f) return emptyList()
+            val before = positions[j - 1]
+            gaps[j] = (positions[j].getXDirAdj() - before.getXDirAdj() - before.getWidthDirAdj()) / em
+        }
+        val wide = (1 until positions.size).filter { gaps[it] >= LOST_SPACE_EMS }
+        if (wide.isEmpty()) return emptyList()
+        // Written from left to right, in letters that stand one after another.
+        if (word.any { it.code in 0x0590..0x1FFF && it.code !in 0x1E00..0x1FFF || it.code >= 0x2E80 && !it.isSurrogate() }) {
+            return emptyList()
+        }
+        val narrow = (1 until positions.size).filter { gaps[it] < LOST_SPACE_EMS }.map { gaps[it] }.sorted()
+        val tight = if (narrow.isEmpty()) lastTight else narrow[narrow.size / 2] <= LOST_SPACE_EMS / 3
+        if (narrow.isNotEmpty()) lastTight = tight
+        if (!tight || wide.size > narrow.size + 1) return emptyList()
+        return wide.filter { at[it] > 0 && at[it - 1] >= 0 && word[at[it] - 1] != ' ' && word[at[it]] != ' ' }
+    }
+
+    /** Whether the letters of the last word long enough to tell were close. */
+    private var lastTight = false
 
     override fun writeWordSeparator() {
         super.writeWordSeparator()
@@ -442,6 +490,13 @@ private class LineStripper(private val onPage: (Int) -> Unit) : PDFTextStripper(
          * has one at the same place on line after line.
          */
         const val GUTTER_GAP_EMS = 0.75f
+
+        /**
+         * The narrowest gap inside what PDFBox took for one word that is a
+         * space (see lostSpaces): TeX sets a tight line's at a sixth of the
+         * type's size, and kerning opens hardly a twentieth.
+         */
+        const val LOST_SPACE_EMS = 0.14f
     }
 
     private fun resetLine() {

@@ -5,13 +5,19 @@ import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.cos.COSNumber
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.font.PDFontFactory
+import com.tom_roush.pdfbox.pdmodel.font.PDSimpleFont
 import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * The shapes of a Bengali or Hindi PDF that it gives no letters for.
+ * The shapes of a PDF that it gives no letters for.
+ *
+ * In a paper, the letters of a formula: see [formula]. In a Bengali or Hindi
+ * PDF, the joined ones.
  *
  * Such a PDF's table of what each shape stands for (ToUnicode) often has the
  * plain letters and none of the joined ones, and PDFBox leaves a shape with
@@ -66,7 +72,82 @@ internal class PdfGlyphs {
         }
     }
 
+    /**
+     * The letters of a formula set in a font of one byte a letter, whose PDF
+     * has no table of what they stand for. The font names each after its
+     * place in Unicode ("u1D436", the slanted C of a formula), which PDFBox
+     * reads only when that has four digits: it wrote the byte itself in its
+     * stead, and the CO of CO₂ came out as "$". They are given the table.
+     */
+    private fun formula(doc: PDDocument, font: COSDictionary) {
+        if (font.getDictionaryObject(COSName.TO_UNICODE) != null) return
+        val letters = java.util.TreeMap<Int, Int>()
+        fun named(code: Int, name: String?) {
+            if (code !in 0..0xFF || name == null) return
+            val at = FAR_NAME.matchEntire(name)?.groupValues?.get(1)?.toInt(16) ?: return
+            if (Character.isValidCodePoint(at)) letters[code] = at
+        }
+
+        val described = font.getDictionaryObject(COSName.FONT_DESC) as? COSDictionary
+        fun file(key: COSName) = (described?.getDictionaryObject(key) as? COSStream)
+            ?.createInputStream()?.use { it.readBytes() }
+
+        // By the font itself: a Type 1's is plain text up to its shapes, and
+        // a compact one keeps its names as plain text too, though not which
+        // byte is which.
+        val plain = file(COSName.FONT_FILE)?.toString(Charsets.ISO_8859_1)
+        if (plain != null) {
+            val head = plain.substringBefore("eexec")
+            for (m in PUT.findAll(head)) named(m.groupValues[1].toIntOrNull() ?: continue, m.groupValues[2])
+        } else {
+            val compact = file(COSName.FONT_FILE3)?.toString(Charsets.ISO_8859_1)
+            if (compact != null && FAR_LETTER.containsMatchIn(compact)) {
+                val encoding = (PDFontFactory.createFont(font) as? PDSimpleFont)?.getEncoding()
+                if (encoding != null) for (code in 0..0xFF) named(code, encoding.getName(code))
+            }
+        }
+        // And by the PDF, where it says otherwise.
+        val said = (font.getDictionaryObject(COSName.ENCODING) as? COSDictionary)
+            ?.getDictionaryObject(COSName.DIFFERENCES) as? COSArray
+        if (said != null) {
+            var code = 0
+            for (i in 0 until said.size()) {
+                when (val v = said.getObject(i)) {
+                    is COSNumber -> code = v.intValue()
+                    is COSName -> {
+                        letters.remove(code)
+                        named(code++, v.name)
+                    }
+                }
+            }
+        }
+        if (letters.isEmpty()) return
+
+        val out = StringBuilder(
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
+                "/CMapName /Formula def\n/CMapType 2 def\n" +
+                "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        )
+        for (block in letters.entries.chunked(100)) {
+            out.append(block.size).append(" beginbfchar\n")
+            for ((code, at) in block) {
+                out.append("<%02X> <".format(java.util.Locale.ROOT, code))
+                for (unit in Character.toChars(at)) out.append("%04X".format(java.util.Locale.ROOT, unit.code))
+                out.append(">\n")
+            }
+            out.append("endbfchar\n")
+        }
+        out.append("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
+        val table = doc.document.createCOSStream()
+        table.createOutputStream(COSName.FLATE_DECODE).use {
+            it.write(out.toString().toByteArray(Charsets.ISO_8859_1))
+        }
+        font.setItem(COSName.TO_UNICODE, table)
+    }
+
     private fun font(doc: PDDocument, font: COSDictionary) {
+        val kind = font.getCOSName(COSName.SUBTYPE)
+        if (kind == COSName.TYPE1 || kind == COSName.MM_TYPE1) return formula(doc, font)
         // Shapes written by their number in the font itself: any other way
         // of writing them, and the numbers here would mean other shapes.
         if (font.getCOSName(COSName.SUBTYPE) != COSName.TYPE0) return
@@ -129,6 +210,13 @@ internal class PdfGlyphs {
         private const val LAST_MARK = 0xEFFF
         private const val MAX_DEPTH = 4
         private const val NAMELESS = ".notdef"
+
+        /** A letter named after its place in Unicode past the first 65,536. */
+        private val FAR_NAME = Regex("u(1?[0-9A-F]{5})")
+        private val FAR_LETTER = Regex("u1D[4-7][0-9A-F]{2}")
+
+        /** A letter in a Type 1 font's table: "dup 36 /u1D442 put". */
+        private val PUT = Regex("dup\\s+(\\d{1,3})\\s*/(\\S+)\\s+put")
 
         /** A letter of these scripts (U+0900 to U+09FF) in a ToUnicode table. */
         private val INDIC = Regex("<09[0-9A-Fa-f]{2}")

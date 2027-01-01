@@ -516,13 +516,21 @@ List<String> _bySentences(String p, int size) {
 /// with lower case: Latin, Cyrillic, Greek. A soft hyphen (U+00AD) at a line
 /// end is where a word was broken, whatever follows it; anywhere else it is
 /// invisible, and goes.
-String joinWrappedLines(List<String> lines) {
+///
+/// [mend] is asked first how the text so far and the line after it are
+/// joined, where a book knows better (formats/pdf_apart.dart); null from it
+/// for the usual way.
+String joinWrappedLines(List<String> lines, {String? Function(String before, String after)? mend}) {
   final parts = <String>[];
   for (final raw in lines) {
     final l = raw.trim();
     if (l.isEmpty) continue;
     if (parts.isNotEmpty) {
       final prev = parts.last;
+      if (mend?.call(prev, l) case final one?) {
+        parts[parts.length - 1] = one;
+        continue;
+      }
       final end = prev.codeUnitAt(prev.length - 1);
       if (end == _softHyphen ||
           (prev.length >= 2 &&
