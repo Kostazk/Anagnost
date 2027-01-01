@@ -1,5 +1,4 @@
 import 'model.dart';
-import 'references.dart';
 
 // A number in the text led to its note only where the file says which note
 // that is: a web page, an EPUB. A PDF says nothing of the kind, and nor does

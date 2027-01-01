@@ -72,7 +72,7 @@ import 'reader_sheets.dart';
 import 'reader_text.dart';
 import 'reading_rules.dart';
 import 'recordings.dart';
-import 'relayout.dart' show pdfNotReadAgainSaid, pdfReadAgainSaid, readPdfAgain, takeArticleParts, takeTranslation;
+import 'relayout.dart' show pdfNotReadAgainSaid, pdfReadAgainSaid, readNotes, readPdfAgain, takeArticleParts, takeTranslation;
 import 'rules_screen.dart';
 import 'scroll_swipe.dart';
 import 'comic_reader.dart' show openComic;
@@ -343,6 +343,7 @@ class _BookLoaderState extends State<BookLoader> {
               sourcePath: e.sourcePath,
               scanned: e.scan || e.ocr != null,
               pdfColumns: e.columnsCanChange ? e.pdfColumns : null,
+              notesAloud: e.notesAloud,
               reopen: _reopen,
             )
           : _ReaderSkeleton(
@@ -461,6 +462,7 @@ class ReaderScreen extends StatefulWidget {
     this.link,
     this.scanned = false,
     this.pdfColumns,
+    this.notesAloud,
     this.reopen,
   });
 
@@ -474,6 +476,10 @@ class ReaderScreen extends StatefulWidget {
   /// How a PDF whose text is its own reads its lines side by side, offered
   /// under the Read settings as on its page; null for any other book.
   final PdfColumns? pdfColumns;
+
+  /// Whether its notes are read aloud, as chosen for this book alone (see
+  /// LibraryEntry.notesAloud).
+  final bool? notesAloud;
 
   /// Build the reader again on the book's layout as it is now (a PDF read
   /// again in other columns), reading on if [play] (see BookLoader).
@@ -1624,6 +1630,8 @@ class _ReaderScreenState extends State<ReaderScreen>
         scanned: widget.scanned,
         pdfColumns: _columnsHere ? widget.pdfColumns : null,
         onColumns: _columnsHere ? _readAgainIn : null,
+        notesAloud: _notesHere ? widget.notesAloud ?? _prefs.notesAloud : null,
+        onNotesAloud: _notesHere ? _readNotes : null,
         pagesAlways: _scan,
         narration: _l.book.narration != null,
         recording: Recordings.instance[_book.id],
@@ -1649,6 +1657,36 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// through BookLoader (from the library or from its page).
   bool get _columnsHere =>
       _isPdf && !widget.scanned && widget.pdfColumns != null && widget.reopen != null && widget.store != null;
+
+  /// It has notes, and whether they are read can be chosen here: a book (no
+  /// web novel, which comes a chapter at a time) opened through BookLoader.
+  late final _hasNotes = () {
+    final lists = referencesOf(_book);
+    return _book.sections.indexed.any((s) => s.$2.blocks.indexed.any((b) =>
+        b.$2.role == BlockRole.footnote && !(lists[s.$1] != null && b.$1 >= lists[s.$1]!.from && b.$1 < lists[s.$1]!.to)));
+  }();
+  bool get _notesHere => widget.reopen != null && widget.store != null && !_scan && _hasNotes;
+
+  /// The notes read aloud, or not, from now on in this book: the reader is
+  /// built anew on it so laid out, at the same place, and reads on if it was
+  /// reading.
+  Future<void> _readNotes(bool on) async {
+    final store = widget.store;
+    final reopen = widget.reopen;
+    if (store == null || reopen == null || _readingAgain) return;
+    _readingAgain = true;
+    final playing = _player.isPlaying;
+    _auto.stop();
+    try {
+      if (_player.state.value != PlayState.idle) await _player.stop();
+      await _reader.persist();
+      await readNotes(store, _book.id, on);
+      if (!mounted) return;
+      await reopen(play: playing);
+    } finally {
+      _readingAgain = false;
+    }
+  }
 
   /// Set while the book is read again.
   bool _readingAgain = false;
@@ -3365,11 +3403,15 @@ class _ReaderScreenState extends State<ReaderScreen>
       for (final it in items)
         for (final l in it.block?.links ?? const <TextLink>[]) noteOf(l),
     };
+    // Notes that begin with their number each begin one, also one that
+    // nothing leads to (an entry of the references nobody cites).
+    final numbered = noteNumber(items[from].block!.text) != null;
+    bool begins(Block b) => begun.contains(b.id) || (numbered && noteNumber(b.text) != null);
     var to = from + 1;
-    while (to < items.length && items[to].block?.role == BlockRole.footnote && !begun.contains(items[to].block!.id)) {
+    while (to < items.length && items[to].block?.role == BlockRole.footnote && !begins(items[to].block!)) {
       to++;
     }
-    final next = to < items.length && begun.contains(items[to].block?.id);
+    final next = to < items.length && items[to].block != null && begins(items[to].block!);
     return [for (final it in items.sublist(from, next ? to : from + 1)) it.block!];
   }
 

@@ -4,7 +4,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 const _prose = 'The lamp was lit each evening at dusk, and put out again at dawn, for as long as anyone could say. ';
 
 /// A paper whose text says [words], with a numbered list of [listed] works.
-Book _paper(String words, {int listed = 9, SourceKind? source}) => ingestString(
+Book _paper(String words, {int listed = 9}) => ingestString(
     '# The Lamp\n\n${_prose * 6}\n\n$words\n\n${_prose * 6}\n\n## References\n\n'
     '${[for (var i = 1; i <= listed; i++) '[$i] Quill, A. ${1990 + i}. On lamps, part $i. Strand Press.'].join('\n\n')}\n',
     filename: 'paper.md');

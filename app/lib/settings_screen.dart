@@ -774,7 +774,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                         SwitchRow(
                           title: 'Read notes aloud',
                           subtitle: 'Footnotes and endnotes are read where they stand in the book. '
-                              'The little numbers pointing at them stay silent',
+                              'The little numbers pointing at them stay silent. One book or article can have it its own way, under Aa',
                           value: _prefs.notesAloud,
                           padding: EdgeInsets.zero,
                           onChanged: (v) {

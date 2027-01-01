@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -764,6 +765,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Note 1'), findsOneWidget);
       expect(find.text('The parish book gives May.', findRichText: true), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a number in brackets shows its entry in the references, and not the next', (tester) async {
+      phone(tester);
+      final book = ingestString(
+        '# The mill\n\nIt burned [2] in the spring, and was built again.\n\n${'It stood by the river for years. ' * 30}\n\n## References\n\n'
+        '${[for (var i = 1; i < 7; i++) '[$i] Quill, A. ${1990 + i}. On mills, part $i. https://mills.example/$i.'].join('\n\n')}\n',
+        filename: 'mill.md',
+      );
+      await tester.pumpWidget(MaterialApp(home: ReaderScreen(layout: ReadingLayout.build(book, displayOnly: true))));
+      await tester.pump(const Duration(milliseconds: 600));
+      final words = find.textContaining('It burned [2]', findRichText: true).first;
+      final box = tester.renderObject<RenderBox>(words);
+      final text = box as RenderParagraph;
+      final at = text.getBoxesForSelection(const TextSelection(baseOffset: 10, extentOffset: 13)).first.toRect().center;
+      await tester.tapAt(text.localToGlobal(at));
+      await tester.pumpAndSettle();
+      expect(find.text('Note 2'), findsOneWidget);
+      final sheet = find.byType(BottomSheet);
+      expect(find.descendant(of: sheet, matching: find.textContaining('part 2', findRichText: true)), findsWidgets);
+      expect(find.descendant(of: sheet, matching: find.textContaining('part 3', findRichText: true)), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });

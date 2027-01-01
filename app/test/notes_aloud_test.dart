@@ -5,6 +5,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
@@ -12,6 +13,7 @@ import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/listening_session.dart';
 import 'package:tomevoice_spike/neural_voices.dart' show wavBytes;
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/relayout.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 
@@ -96,6 +98,49 @@ void main() {
     // Its marker is still silent.
     final marked = read.units.firstWhere((u) => u.text.startsWith('It was a house.'));
     expect(spokenText(marked.text, marked.silent).text, 'It was a house.');
+  });
+
+  test('one book has it its own way, whatever the settings say, also after a restart', () async {
+    final (store, e) = await imported();
+    ListeningPrefs.memory.notesAloud = false;
+    Future<Iterable<String>> read(LibraryStore s) async => (await s.loadLayout(e.id)).units.map((u) => u.text);
+    expect(await read(store), isNot(contains(_note)));
+    await store.setNotesAloud(e.id, true);
+    expect(await read(store), contains(_note));
+    final again = LibraryStore(tmp);
+    expect((await again.list()).single.notesAloud, isTrue);
+    expect(await read(again), contains(_note));
+    ListeningPrefs.memory.notesAloud = true;
+    await again.setNotesAloud(e.id, false);
+    expect(await read(again), isNot(contains(_note)));
+  });
+
+  testWidgets('chosen for a book that is open, its page is built again with them', (tester) async {
+    late LibraryStore store;
+    late LibraryEntry entry;
+    await tester.runAsync(() async {
+      (store, entry) = await imported();
+      await store.loadLayout(entry.id);
+    });
+    await tester.pumpWidget(MaterialApp(home: BookLoader(store: store, entry: entry)));
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 200 && !done(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(done(), isTrue);
+    }
+
+    ReaderScreen? reader() => tester.widgetList<ReaderScreen>(find.byType(ReaderScreen)).firstOrNull;
+    bool reads() => reader()?.layout.units.any((u) => u.text == _note) ?? false;
+    await until(() => reader() != null);
+    expect(reads(), isFalse);
+    await tester.runAsync(() => readNotes(store, entry.id, true));
+    await tester.runAsync(() => reader()!.reopen!(play: false));
+    await until(reads);
+    expect(reader()!.notesAloud, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a book reading on goes on in the new layout, at the same sentence', (tester) async {

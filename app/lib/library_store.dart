@@ -1882,9 +1882,9 @@ class LibraryStore {
   final _ownLayout = Expando<ReadingLayout>('own layout');
 
   Future<ReadingLayout> _layoutOf(String id, {int? around, Set<int>? chapters}) async {
-    final notes = ListeningPrefs.loaded?.notesAloud ?? false;
     final entries = await list();
     final entry = entries.where((e) => e.id == id).firstOrNull;
+    final notes = entry?.notesAloud ?? ListeningPrefs.loaded?.notesAloud ?? false;
     // An audiobook has no text to set out (audiobook.dart).
     if (entry != null && entry.isAudiobook) return audiobookLayout(entry);
     // Known from here on to what reads it (see [ArticleNarration]).
@@ -2299,6 +2299,17 @@ class LibraryStore {
     await _change((now) => [
           for (final e in now)
             if (e.id == id && e.where != null) e.copyWith(where: where) else e,
+        ]);
+  }
+
+  /// Book [id]'s notes read aloud where they stand from now on, or left on
+  /// the page, whatever Settings say for the others. Its place and its quotes
+  /// are by section and paragraph, which are the same either way.
+  Future<void> setNotesAloud(String id, bool on) async {
+    _dropLayout(id);
+    await _change((now) => [
+          for (final e in now)
+            if (e.id == id) e.copyWith(notesAloud: on) else e,
         ]);
   }
 
@@ -4662,6 +4673,7 @@ class LibraryEntry {
     this.textPrint,
     this.textChapters = const TextChapters.auto(),
     this.pdfColumns = PdfColumns.auto,
+    this.notesAloud,
     this.ownTitle,
     this.drawnFrom,
     this.site,
@@ -4812,6 +4824,10 @@ class LibraryEntry {
   /// (its page's Columns); TomeVoice's own finding otherwise.
   final PdfColumns pdfColumns;
 
+  /// Whether its footnotes and endnotes are read aloud where they stand,
+  /// when its reader chose for it alone; null as Settings have it.
+  final bool? notesAloud;
+
   /// A PDF whose text is its own, not a scan's that OCR read: its columns
   /// can be changed, on its page and in the reader's Read settings.
   bool get columnsCanChange => source == SourceKind.pdf && !scan && ocr == null;
@@ -4856,6 +4872,7 @@ class LibraryEntry {
         textPrint: textPrint ?? previous.textPrint,
         textChapters: previous.textChapters,
         pdfColumns: previous.pdfColumns,
+        notesAloud: previous.notesAloud,
         pdfParser: source == SourceKind.pdf && pdfColumns != previous.pdfColumns ? 0 : null,
         // Made again from what OCR read: it came as what it came as.
         drawnFrom: drawnFrom ?? previous.drawnFrom,
@@ -4930,6 +4947,7 @@ class LibraryEntry {
     String? textPrint,
     TextChapters? textChapters,
     PdfColumns? pdfColumns,
+    bool? notesAloud,
     String? ocr,
     int? ocrLeft,
     bool? ocrOver,
@@ -4982,6 +5000,7 @@ class LibraryEntry {
         textPrint: textPrint ?? this.textPrint,
         textChapters: textChapters ?? this.textChapters,
         pdfColumns: pdfColumns ?? this.pdfColumns,
+        notesAloud: notesAloud ?? this.notesAloud,
         drawnFrom: drawnFrom ?? this.drawnFrom,
         site: site ?? this.site,
         siteIcon: siteIcon ?? this.siteIcon,
@@ -5034,6 +5053,7 @@ class LibraryEntry {
         if (textPrint != null) 'print': textPrint,
         if (!textChapters.isAuto) 'chapters': textChapters.toJson(),
         if (pdfColumns != PdfColumns.auto) 'columns': pdfColumns.name,
+        if (notesAloud != null) 'notesAloud': notesAloud,
       };
 
   static LibraryEntry fromJson(Map<String, Object?> json) => LibraryEntry(
@@ -5100,6 +5120,7 @@ class LibraryEntry {
         textPrint: json['print'] as String?,
         textChapters: TextChapters.fromJson(json['chapters']),
         pdfColumns: PdfColumns.byName(json['columns'] as String?),
+        notesAloud: json['notesAloud'] as bool?,
       );
 
   /// The series an entry's title names, for a book that is a book: a web

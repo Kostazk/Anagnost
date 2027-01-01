@@ -26,10 +26,11 @@ Color linkLine(Color? ink) => (ink ?? const Color(0xFF808080)).withValues(alpha:
 /// there is none.
 TextLink? linkUnder(List<TextLink> links, Offset local, List<TextBox> Function(int start, int end) boxesOf) {
   // What is right under it, then what is near; the number of a note is small,
-  // and may be missed by more.
+  // and may be missed by more. (Not one in brackets, "[112]": a paper's page
+  // is full of them, and a tap between two is for the bars.)
   for (final (room, notes) in const [(0.0, false), (5.0, false), (12.0, true)]) {
     for (final l in links) {
-      if (l.end <= l.start || (notes && noteOf(l) == null)) continue;
+      if (l.end <= l.start || (notes && (noteOf(l) == null || l.end - l.start > 3))) continue;
       for (final b in boxesOf(l.start, l.end)) {
         if (b.toRect().inflate(room).contains(local)) return l;
       }
@@ -189,14 +190,21 @@ Iterable<(int start, int end, bool linked)> cutAtLinks(List<TextLink> links, int
   while (to > from && all.codeUnitAt(to - 1) == 0x20) {
     to--;
   }
+  final text = all.substring(from, to);
   return (
-    text: all.substring(from, to),
+    text: text,
     links: [
       for (final l in b.links)
         if (l.start >= from && l.end <= to && noteOf(l) == null) (start: l.start - from, end: l.end - from, href: l.href),
+      // A PDF's note is often an address and no more, and no link in the file.
+      if (b.links.every((l) => noteOf(l) != null))
+        for (final m in _addressInNote.allMatches(text)) (start: m.start, end: m.end, href: m[0]!),
     ],
   );
 }
+
+/// An address written out in a note, without the full stop after it.
+final _addressInNote = RegExp(r'https?://[^\s<>"“”]*[^\s<>"“”.,;:)\]]');
 
 final _numberInMark = RegExp(r'[\p{L}\p{N}]+', unicode: true);
 

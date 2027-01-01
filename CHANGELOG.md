@@ -13,6 +13,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   not read, and not counted in how long a paper is or how far you are. Formulas and signs some papers hid from the app
   ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. The
   PDFs you have are read again the next time you open them.
+- **Tap a number to see its note, in papers too.** "[12]" shows that entry of the references, and a PDF's raised number
+  the note at the foot of its page, over the page you are on; an address in it opens. Whether the voice reads the notes
+  can be chosen for one article or book, under Aa. The references are never read with them.
 - **Numbers in brackets are never read out**, also when there are several sets of them, page numbers or "e.g." among
   them, or the sentence is cut in two.
 - **Mark as finished** is a button you can see, is there for papers in PDF too, and stands where the text ends, over

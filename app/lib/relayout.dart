@@ -53,6 +53,11 @@ Future<ReadingLayout> splitTextBook(LibraryStore store, String id, TextChapters 
 Future<ReadingLayout> readPdfAgain(LibraryStore store, String id, PdfColumns columns) =>
     _quietly(store, id, () => store.setPdfColumns(id, columns));
 
+/// Book [id]'s notes read aloud from now on, or left on the page (see
+/// LibraryStore.setNotesAloud), the voice stopped and started as above.
+Future<void> readNotes(LibraryStore store, String id, bool on) =>
+    _quietly(store, id, () => store.setNotesAloud(id, on));
+
 /// PDF book [id] read by its own words again, not OCR's (see
 /// LibraryStore.useOwnWords), the voice stopped and started as above.
 Future<ReadingLayout> readOwnWords(LibraryStore store, String id) =>

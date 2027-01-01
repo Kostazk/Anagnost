@@ -57,6 +57,8 @@ class ListenController {
     this.scanned = false,
     this.pdfColumns,
     this.onColumns,
+    this.notesAloud,
+    this.onNotesAloud,
     this.pagesAlways = false,
     this.narration = false,
     this.recording,
@@ -126,6 +128,11 @@ class ListenController {
   /// offers Columns, for a PDF whose text is its own.
   final PdfColumns? pdfColumns;
   final Future<void> Function(PdfColumns columns)? onColumns;
+
+  /// Whether this book's footnotes and endnotes are read aloud, and the choice
+  /// made for it alone (the sheet closed first); null where it has none.
+  final bool? notesAloud;
+  final Future<void> Function(bool on)? onNotesAloud;
 
   /// Its pages are shown whatever Show the real pages says: a scan not read
   /// by OCR yet, which has no text to show instead. One read by OCR shows
@@ -1139,6 +1146,25 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
           const SectionTitle('Columns'),
           const SizedBox(height: Gap.m),
           _columnsCard(context),
+        ],
+        if (widget.controller.notesAloud case final aloud?) ...[
+          const SizedBox(height: Gap.xl),
+          const SectionTitle('Notes'),
+          const SizedBox(height: Gap.s),
+          SwitchRow(
+            title: 'Read the notes aloud',
+            subtitle: widget.controller.article
+                ? 'In this article, each where it stands. Off, a tap on its number shows it'
+                : 'In this book, each where it stands. Off, a tap on its number shows it',
+            value: aloud,
+            padding: EdgeInsets.zero,
+            onChanged: (v) {
+              final choose = widget.controller.onNotesAloud;
+              if (choose == null) return;
+              Navigator.pop(context);
+              unawaited(choose(v));
+            },
+          ),
         ],
       ];
 
