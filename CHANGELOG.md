@@ -15,12 +15,15 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   numbered headings are its chapters, equations on lines of their own and the labels of charts are not read aloud, lines
   about the journal are out of the text, and a list of references is known without a heading over it. The
   PDFs you have are read again the next time you open them.
+- **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
+  service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
+  writes them, as it does now. Tags stay on the phone, and so does anything on a secret shelf. Off until you choose it.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
   a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
   phone feels for a shake only while Anagnost is on the screen, and nothing is sent.
 - **Tap a number to see its note, in papers too.** "[12]" shows that entry of the references, and a PDF's raised number
   the note at the foot of its page, over the page you are on; an address in it opens. Whether the voice reads the notes
-  can be chosen for one article or book, under Aa. The references are never read with them.
+  can be chosen for one article or book, under Aa, Listen. The references are never read with them.
 - **Numbers in brackets are never read out**, also when there are several sets of them, page numbers or "e.g." among
   them, or the sentence is cut in two.
 - **Mark as finished** is a button you can see, is there for papers in PDF too, and stands where the text ends, over

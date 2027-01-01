@@ -574,6 +574,25 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
         _style(context),
         const SizedBox(height: Gap.l),
         _fineTuneSection(context),
+        if (widget.controller.notesAloud case final aloud?) ...[
+          const SizedBox(height: Gap.xl),
+          const SectionTitle('Notes'),
+          const SizedBox(height: Gap.s),
+          SwitchRow(
+            title: 'Read the notes aloud',
+            subtitle: widget.controller.article
+                ? 'In this article, each where it stands. Off, a tap on its number shows it'
+                : 'In this book, each where it stands. Off, a tap on its number shows it',
+            value: aloud,
+            padding: EdgeInsets.zero,
+            onChanged: (v) {
+              final choose = widget.controller.onNotesAloud;
+              if (choose == null) return;
+              Navigator.pop(context);
+              unawaited(choose(v));
+            },
+          ),
+        ],
         const SizedBox(height: Gap.xl),
         const SectionTitle('Skip buttons'),
         const SizedBox(height: Gap.m),
@@ -1146,25 +1165,6 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
           const SectionTitle('Columns'),
           const SizedBox(height: Gap.m),
           _columnsCard(context),
-        ],
-        if (widget.controller.notesAloud case final aloud?) ...[
-          const SizedBox(height: Gap.xl),
-          const SectionTitle('Notes'),
-          const SizedBox(height: Gap.s),
-          SwitchRow(
-            title: 'Read the notes aloud',
-            subtitle: widget.controller.article
-                ? 'In this article, each where it stands. Off, a tap on its number shows it'
-                : 'In this book, each where it stands. Off, a tap on its number shows it',
-            value: aloud,
-            padding: EdgeInsets.zero,
-            onChanged: (v) {
-              final choose = widget.controller.onNotesAloud;
-              if (choose == null) return;
-              Navigator.pop(context);
-              unawaited(choose(v));
-            },
-          ),
         ],
       ];
 

@@ -2,6 +2,7 @@
 // a PDF whose text is its own, said as its page says it, and the choice made
 // in the same Columns sheet closes the settings and reads the book again.
 // Not offered for a scan's text, nor where the reader cannot read it again.
+// And whether its notes are read, on the Listen page beside it.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,7 +26,13 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_channel, null);
   });
 
-  ListenController controller({PdfColumns? columns, Future<void> Function(PdfColumns)? onColumns}) => ListenController(
+  ListenController controller({
+    PdfColumns? columns,
+    Future<void> Function(PdfColumns)? onColumns,
+    bool? notes,
+    Future<void> Function(bool)? onNotes,
+  }) =>
+      ListenController(
         prefs: ListeningPrefs.memory,
         language: 'en',
         bookId: 'gazette',
@@ -33,6 +40,8 @@ void main() {
         isPdf: true,
         pdfColumns: columns,
         onColumns: onColumns,
+        notesAloud: notes,
+        onNotesAloud: onNotes,
         onChanged: ({required bool restart}) {},
       );
 
@@ -90,6 +99,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked, isEmpty);
     expect(find.byKey(const Key('reader-settings')), findsOneWidget);
+  });
+
+  testWidgets('whether the notes are read is on Listen, and choosing closes the settings', (tester) async {
+    final asked = <bool>[];
+    await openRead(tester, controller(notes: false, onNotes: (on) async => asked.add(on)));
+    expect(find.text('Read the notes aloud'), findsNothing, reason: 'it is about the voice, not the page');
+    await tester.tap(find.text('Listen'));
+    await tester.pumpAndSettle();
+    final row = find.text('Read the notes aloud');
+    await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(asked, [true]);
+    expect(find.byKey(const Key('reader-settings')), findsNothing);
   });
 
   testWidgets('not offered for a scan, nor where the book cannot be read again', (tester) async {

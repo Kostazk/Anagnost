@@ -981,8 +981,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                           const SizedBox(height: Gap.s),
                           SwitchRow(
                             title: 'Tag and summarise articles',
-                            subtitle: 'Tags for all, a summary and a second title for long ones, a title for pasted text: written on '
-                                'the phone, once its models are downloaded',
+                            subtitle: 'Tags for all, a summary and a second title for long ones, a title for pasted text: '
+                                '${_prefs.summariesOnline ? 'the tags on the phone, the rest online' : 'written on '
+                                    'the phone, once its models are downloaded'}',
                             value: _prefs.articleSummaries,
                             padding: EdgeInsets.zero,
                             onChanged: (v) => _change(() => _prefs.articleSummaries = v),
@@ -1002,7 +1003,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                             const SizedBox(height: Gap.s),
                             SwitchRow(
                               title: 'Summarise only while charging',
-                              subtitle: 'Tags come at once all the same, and so does a summary you ask for',
+                              subtitle: _prefs.summariesOnline
+                                  ? 'For those the phone writes itself; online ones come at once'
+                                  : 'Tags come at once all the same, and so does a summary you ask for',
                               value: _prefs.summariesOnCharger,
                               padding: EdgeInsets.zero,
                               onChanged: (v) {
@@ -1014,10 +1017,14 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                           _Link(
                             icon: Icons.memory_rounded,
                             title: 'Article models',
-                            subtitle: 'Download or remove what writes the tags and summaries',
-                            onTap: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
-                              builder: (_) => ArticleModelsScreen(store: widget.store),
-                            ))),
+                            subtitle: 'What writes the tags and summaries: on the phone, or online with a key of yours',
+                            onTap: () => unawaited(Navigator.of(context)
+                                .push(MaterialPageRoute<void>(
+                                  builder: (_) => ArticleModelsScreen(store: widget.store),
+                                ))
+                                .then((_) {
+                              if (mounted) setState(() {});
+                            })),
                           ),
                         ],
                         const SizedBox(height: Gap.s),

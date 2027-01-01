@@ -7,6 +7,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'ai/ai_keys.dart';
+import 'ai/ai_router.dart';
+import 'ai/memory/chapter_notes.dart' show NotesFormatException;
+import 'ai/memory/memory_service.dart' show MemoryService;
 import 'article.dart' show articleLanguage;
 import 'article_translations.dart' show readerReads;
 import 'book_search.dart' show foldForSearch;
@@ -14,6 +18,7 @@ import 'charger.dart';
 import 'keep_alive.dart';
 import 'library_store.dart';
 import 'local_article_model.dart';
+import 'online_article_model.dart';
 import 'organise.dart' show distinctTags, tagKey;
 import 'prefs.dart';
 import 'relayout.dart' show takeArticleParts;
@@ -563,9 +568,15 @@ class ArticleProgress {
 }
 
 /// About what one article takes, in words read: choosing its tags is quick
-/// and the same for all; its summary is by its length, a part at a time.
-int articleWork(int words, {required bool summary}) =>
-    _tagWork + (summary ? _loadWork + words + _writeWork * (words / _partWords).ceil() + (words > _partWords ? _joinWork : 0) : 0);
+/// and the same for all; its summary is by its length, a part at a time, or,
+/// written [online], as quick as they are.
+int articleWork(int words, {required bool summary, bool online = false}) =>
+    _tagWork +
+    (!summary
+        ? 0
+        : online
+            ? _loadWork + _writeWork
+            : _loadWork + words + _writeWork * (words / _partWords).ceil() + (words > _partWords ? _joinWork : 0));
 
 const _tagWork = 150;
 const _loadWork = 300;
@@ -581,9 +592,16 @@ const _partWords = 1800;
 /// A summary takes minutes of all the phone has, so one that comes by itself
 /// waits for the charger too, unless its reader has that off ([forCharger]).
 /// Its tags, which take seconds, come at once, as a summary asked for does.
+///
+/// A reader may have them written online instead, on a key of their own
+/// ([online]): in seconds, so at once. What its service cannot do for now,
+/// the phone does as before, or, without a model for it, waits
+/// ([forService]). Tags are always the phone's.
 class ArticleMetadataJobs extends ChangeNotifier {
   ArticleMetadataJobs._()
       : _stand = null,
+        _standWrites = true,
+        _router = AiRouter(),
         _keep = LongJobs.instance,
         _charger = Charger.instance {
     _charger.addListener(powerChanged);
@@ -591,9 +609,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
 
   /// One of a test's own, [_stand] opening what stands in for the models,
   /// [keep] showing the notification and [charger] put in and taken out.
+  /// Without [writes] the phone has no model for summaries; [router] asks
+  /// the services online.
   @visibleForTesting
-  ArticleMetadataJobs.forTests(this._stand, {LongJobs? keep, Charger? charger})
+  ArticleMetadataJobs.forTests(this._stand, {LongJobs? keep, Charger? charger, bool writes = true, AiRouter? router})
       : _keep = keep ?? LongJobs.instance,
+        _standWrites = writes,
+        _router = router ?? AiRouter(),
         _charger = charger ?? Charger(true) {
     _charger.addListener(powerChanged);
   }
@@ -601,6 +623,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
   static final instance = ArticleMetadataJobs._();
 
   final Future<ArticleModelSession> Function({required bool tags})? _stand;
+  final bool _standWrites;
+
+  /// One for them all: a service that cannot be reached is tried again after
+  /// a minute, then two, and it is this that counts.
+  final AiRouter _router;
   final LongJobs _keep;
   final Charger _charger;
   String? activeId;
@@ -642,8 +669,29 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// Taken off the charger: the one being written goes back to waiting.
   bool _unplugged = false;
 
+  /// Its summary is written online, and not on the phone.
+  bool _sent = false;
+
+  /// What writes it is to be another: it goes back to waiting, and is begun
+  /// again at once.
+  bool _moved = false;
+
+  /// Articles whose service gave no summary that could be used: the phone's
+  /// to write, for as long as they wait.
+  final _phoneOnly = <String>{};
+
+  /// Why the last of them was not written online, for their reader to put
+  /// right: the key refused, or a model it has not got.
+  String? serviceProblem;
+
+  /// Goes on when a key that rests is to be asked again.
+  Timer? _wakes;
+
   /// How long each of those that wait is, in words.
   final _words = <String, int>{};
+
+  /// Those of them that are to have a title, short or not.
+  final _nameless = <String>{};
 
   /// Their library, to go on with when the phone is put on its charger.
   LibraryStore? _library;
@@ -716,8 +764,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
   ({String title, String text, int percent}) get _where {
     final left = {
       for (final id in _waiting.keys)
-        // One with its tags has no more to come before the charger.
-        if (!(forCharger(id) && _tagsHad.contains(id))) id,
+        // One with its tags has no more to come for now.
+        if (!(_waits(id) && _tagsHad.contains(id))) id,
       ..._untagged,
       if (activeId case final id?) id,
     };
@@ -747,10 +795,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
     for (final e in entries) {
       if (!_waiting.containsKey(e.id)) continue;
       _words[e.id] = e.literature ? 0 : e.wordCount;
+      if (store.wantsTitle(e)) _nameless.add(e.id);
       if (_work.containsKey(e.id)) continue;
       final whole = _byHand.contains(e.id) || summarisedByItself(e);
-      _work[e.id] =
-          articleWork(e.wordCount, summary: _writes && !forCharger(e.id) && (whole || store.wantsTitle(e)));
+      _work[e.id] = articleWork(e.wordCount,
+          summary: canWrite(e.id) && !_waits(e.id) && (whole || _nameless.contains(e.id)), online: _goesOnline(e.id));
     }
   }
 
@@ -761,10 +810,66 @@ class ArticleMetadataJobs extends ChangeNotifier {
 
   /// Whether [id], which waits, is to have a summary by itself.
   bool _byItself(String id) =>
-      _writes && _waiting.containsKey(id) && !_byHand.contains(id) && (_words[id] ?? 0) >= summariesFrom;
+      canWrite(id) && _waiting.containsKey(id) && !_byHand.contains(id) && (_words[id] ?? 0) >= summariesFrom;
 
   /// Whether [id] waits for the charger, and not only for its turn.
-  bool forCharger(String id) => _held && _byItself(id);
+  bool forCharger(String id) => _held && _phoneWrites && _byItself(id) && _onPhone(id);
+
+  /// Whether [id] waits for the service that is to write it, which cannot be
+  /// asked before [serviceBack]; the phone has no model to do it instead.
+  bool forService(String id) =>
+      id != activeId &&
+      _waiting.containsKey(id) &&
+      !_phoneWrites &&
+      _mayGoOnline(id) &&
+      !_router.ring.ready(AiJob.summariser) &&
+      (_byHand.contains(id) || _nameless.contains(id) || _byItself(id));
+
+  DateTime? get serviceBack => _router.ring.wakesAt(AiJob.summariser);
+
+  /// Its summary is not to be written now, whosever turn it is.
+  bool _waits(String id) => forCharger(id) || forService(id);
+
+  /// Whether summaries are written online: its reader wants that, has agreed
+  /// to what is sent, and has a key for it.
+  bool get online =>
+      (ListeningPrefs.loaded?.summariesOnline ?? false) &&
+      _router.ring.consented &&
+      _router.ring.forJob(AiJob.summariser).isNotEmpty;
+
+  /// Never one from a secret shelf, or that its reader keeps from the AI.
+  bool _mayGoOnline(String id) =>
+      online &&
+      !_phoneOnly.contains(id) &&
+      !(_library?.isSecret(id) ?? true) &&
+      !MemoryService.instance.stateOf(id).value.private;
+
+  bool _goesOnline(String id) => _mayGoOnline(id) && _router.ring.ready(AiJob.summariser);
+
+  /// Whether the phone writes [id], as it is now: the one being written by
+  /// what it was begun with.
+  bool _onPhone(String id) => id == activeId && !_tagging ? !_sent : !_goesOnline(id);
+
+  /// Whether there is something to write a summary of [id].
+  bool canWrite(String id) => _phoneWrites || _mayGoOnline(id);
+
+  bool get _phoneWrites => _stand != null ? _standWrites : LocalArticleModel.summaries.ready;
+
+  /// Where summaries are written was changed, or the key for it. One that
+  /// the phone is minutes into is written online instead.
+  void placeChanged() {
+    _phoneOnly.clear();
+    serviceProblem = null;
+    _work.removeWhere((id, _) => id != activeId);
+    if (activeId case final id? when !_tagging && !_sent && _waiting.containsKey(id) && _goesOnline(id)) {
+      _moved = true;
+      cancel();
+    } else if (_library case final store? when !_stopped) {
+      unawaited(_pump(store));
+    }
+    unawaited(_tellAndroid());
+    notifyListeners();
+  }
 
   /// The charger was put in or taken out, or whether to wait for it was
   /// changed. Off it, the summary being written stops, and what is read of
@@ -796,7 +901,10 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// What it was last told; null when that may be over.
   bool? _told;
 
-  bool get _leftForCharger => (ListeningPrefs.loaded?.summariesOnCharger ?? true) && _waiting.keys.any(_byItself);
+  bool get _leftForCharger =>
+      (ListeningPrefs.loaded?.summariesOnCharger ?? true) &&
+      _phoneWrites &&
+      _waiting.keys.any((id) => _byItself(id) && _onPhone(id));
 
   /// Android has begun a run for them (SummaryWorker.kt), which keeps the
   /// phone from freezing the app meanwhile. Whether any are left when it is
@@ -847,10 +955,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// Whether [e], in that [line], is to have a summary, which takes minutes,
   /// and not its tags alone.
   bool writesFor(LibraryEntry e) =>
-      _writes &&
+      canWrite(e.id) &&
       (_byHand.contains(e.id) || summarisedByItself(e) || (e.id == activeId && _long));
-
-  bool get _writes => _stand != null || LocalArticleModel.summaries.ready;
 
   /// The one being worked on is long enough, by what was so when it began.
   bool _long = false;
@@ -972,7 +1078,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _stand?.call(tags: model == LocalArticleModel.tags) ?? model.open();
 
   Future<bool> _has(LocalArticleModel model) async {
-    if (_stand != null) return true;
+    if (_stand != null) return _standWrites || model == LocalArticleModel.tags;
     if (!localArticleBuild) return false;
     try {
       await model.initialise();
@@ -982,7 +1088,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
     }
   }
 
-  Future<bool> _modelReady() async => await _has(LocalArticleModel.tags) || await _has(LocalArticleModel.summaries);
+  Future<bool> _modelReady() async =>
+      online || await _has(LocalArticleModel.tags) || await _has(LocalArticleModel.summaries);
 
   /// The articles on [shelves] with no tags get some, unless their reader
   /// has that off; so do those whose tags came with a summary, from before
@@ -1038,6 +1145,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       ..[entry.id] = 0
       ..addAll(others);
     _byHand.add(entry.id);
+    _phoneOnly.remove(entry.id);
     if (activeId != entry.id) _work.remove(entry.id);
     _weigh(store, [entry]);
     _onHold = false;
@@ -1074,11 +1182,11 @@ class ArticleMetadataJobs extends ChangeNotifier {
   }
 
   /// The next of those that wait to be seen to, or null when what is left
-  /// waits for the charger and has its tags.
+  /// waits for the charger, or its service, and has its tags.
   Future<String?> _next(LibraryStore store, List<LibraryEntry> entries) async {
     final there = {for (final e in entries) e.id};
     for (final id in _waiting.keys.toList()) {
-      if (!forCharger(id) || !there.contains(id) || (_waiting[id] ?? 0) >= _tries) return id;
+      if (!_waits(id) || !there.contains(id) || (_waiting[id] ?? 0) >= _tries) return id;
       // Written already: only to be taken from the list.
       if ((await read(store, id))?.summary.isNotEmpty ?? false) return id;
     }
@@ -1088,9 +1196,10 @@ class ArticleMetadataJobs extends ChangeNotifier {
   Future<void> _writeAll(LibraryStore store) async {
     var stopped = 0;
     bool goesOn() => activeId == null && !_onHold && !_stopped && !store.readOnly && !RestoreGate.shut;
-    // Those that wait were gone through, and what is left is for the charger.
+    // Those that wait were gone through, and what is left is for later.
     var through = false;
-    bool more() => _waiting.keys.any((id) => !through || !forCharger(id) || _due(id));
+    bool more() => _waiting.keys.any((id) => !through || !_waits(id) || _due(id));
+    _wakes?.cancel();
     try {
       // Whether it is there says which of them are to have a summary.
       await _has(LocalArticleModel.summaries);
@@ -1104,7 +1213,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           final id = await _next(store, entries);
           if (id == null) {
             // One added, or the charger put in, while that was looked up.
-            if (_waiting.keys.any((id) => !forCharger(id) || _due(id))) continue;
+            if (_waiting.keys.any((id) => !_waits(id) || _due(id))) continue;
             through = true;
             break;
           }
@@ -1123,11 +1232,14 @@ class ArticleMetadataJobs extends ChangeNotifier {
           await _keepQueue(store);
           _gone = null;
           _unplugged = false;
+          _moved = false;
           try {
             final layout = await store.loadLayout(id);
+            // Whether its reader keeps it from the AI, as far as not known.
+            if (online) await MemoryService.instance.refresh(id);
             if (!_waiting.containsKey(id)) continue;
             // Taken off the charger while it was opened.
-            if (forCharger(id)) {
+            if (_waits(id)) {
               _unplugged = true;
             } else {
               await _generate(store, entry, layout, byHand: byHand);
@@ -1135,9 +1247,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
           } on Object {
             // Its text could not be read: nothing to summarise.
           }
-          if ((_onHold || _unplugged) && _waiting.containsKey(id)) {
+          if ((_onHold || _unplugged || _moved) && _waiting.containsKey(id)) {
             // Begun, but not its own fault it did not end.
             _waiting[id] = math.max(0, _waiting[id]! - 1);
+            if (_moved) {
+              _work.remove(id);
+              _partOf = null;
+            }
             await _keepQueue(store);
             if (_onHold) break;
             continue;
@@ -1181,6 +1297,12 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _work.clear();
       _part.value = 0;
       if (activeId == null) _letSleep();
+      // Its key rests: on again when that is over, by itself.
+      if (_waiting.isNotEmpty && online && !_router.ring.ready(AiJob.summariser)) {
+        if (serviceBack case final back?) {
+          _wakes = Timer(back.difference(DateTime.now()) + const Duration(seconds: 1), () => unawaited(_pump(store)));
+        }
+      }
       unawaited(_tellAndroid());
       notifyListeners();
     }
@@ -1192,8 +1314,12 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// comes before them. So has one alone whose summary waits for the
   /// charger. False when there were none to choose.
   Future<bool> _tagsFirst(LibraryStore store, bool Function() goesOn) async {
-    if (_waiting.length < 2 && !_held || _byHand.contains(_waiting.keys.first) || !_waiting.keys.any(_due)) return false;
-    if (!await _has(LocalArticleModel.tags) || !await _has(LocalArticleModel.summaries)) {
+    if (_waiting.length < 2 && !_held && !_waiting.keys.any(_waits) ||
+        _byHand.contains(_waiting.keys.first) ||
+        !_waiting.keys.any(_due)) {
+      return false;
+    }
+    if (!await _has(LocalArticleModel.tags) || !await _has(LocalArticleModel.summaries) && !online) {
       _tagsHad.addAll(_waiting.keys);
       return false;
     }
@@ -1223,7 +1349,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
         }
         // Stopped, or the model went: chosen when its turn comes.
         if (_gone != null || !goesOn()) break;
-        if (forCharger(id)) {
+        if (_waits(id)) {
           _count(id);
         } else if (more && _waiting.containsKey(id)) {
           // The rest of it is still to do.
@@ -1257,6 +1383,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
     _waiting.remove(id);
     _byHand.remove(id);
     _words.remove(id);
+    _nameless.remove(id);
+    _phoneOnly.remove(id);
     await _keepQueue(store);
   }
 
@@ -1311,6 +1439,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       File('${store.bookDir(id)}/article-metadata.json');
 
   Future<ArticleDraft?> read(LibraryStore store, String id) async {
+    // An article's page asks for this first, and then what can be done.
+    _library ??= store;
     try {
       final file = _file(store, id);
       if (!await file.exists()) return null;
@@ -1355,6 +1485,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
     if (_partOf != entry.id) _part.value = 0;
     _partOf = entry.id;
     if (tagsOnly && !first) _work[entry.id] = _tagWork;
+    _sent = !tagsOnly && _goesOnline(entry.id);
     phase = 'Loading the local model…';
     _keep.begin(_keepJob(store), hint: byHand);
     notifyListeners();
@@ -1375,7 +1506,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       // Its own, not one suggested before or given by its reader.
       final title = entry.ownTitle ?? entry.title;
       final choices = articleTagChoices(title, text, index.entries.expand((e) => e.tags));
-      final summarises = await _has(LocalArticleModel.summaries);
+      final onPhone = await _has(LocalArticleModel.summaries);
+      final summarises = onPhone || _mayGoOnline(entry.id);
       final pasted = store.wantsTitle(entry);
       final long = byHand || summarisedByItself(entry);
       _long = long && !tagsOnly;
@@ -1394,7 +1526,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
         _at(begun + (1 - begun) * (1 - joining) * before.summaries.length / before.readings);
       }
       final tagger = await _has(LocalArticleModel.tags);
-      if (tags == null && (tagger || !(summarises && long))) {
+      if (tags == null && (tagger || onPhone && !(summarises && long))) {
         final session = await _open(tagger ? LocalArticleModel.tags : LocalArticleModel.summaries);
         _session = session;
         if (_cancelled) return;
@@ -1414,11 +1546,14 @@ class ArticleMetadataJobs extends ChangeNotifier {
         }
       }
       if (tagsOnly || !summarises || !(long || pasted)) return;
-      phase = 'Loading the local model…';
+      phase = _sent ? 'Asking your service…' : 'Loading the local model…';
       notifyListeners();
       // Chosen already: not asked for again with the summary.
       final labels = tags == null ? choices : const <String>[];
-      final session = await _open(LocalArticleModel.summaries);
+      _router.about = entry.title;
+      // Put on a secret shelf while its tags were chosen: not sent.
+      _sent = _sent && _mayGoOnline(entry.id);
+      final session = _sent ? OnlineArticleSession(_router) : await _open(LocalArticleModel.summaries);
       _session = session;
       if (_cancelled) return;
       final code = articleLanguage(
@@ -1457,9 +1592,10 @@ class ArticleMetadataJobs extends ChangeNotifier {
         final heads = now.first == 0 ? 0 : now.last - now.first + 1;
         final quoted = mostlyQuoted(now.text);
         final asked = quoted ? articleMetadataPrompt(labels, language: language, english: english, quoted: true) : prompt;
+        final where = _sent ? ' online' : '';
         phase = readings.length == 1
-            ? (long ? 'Writing the summary…' : 'Finding a title…')
-            : 'Reading part ${i + 1} of ${readings.length}…';
+            ? (long ? 'Writing the summary$where…' : 'Finding a title$where…')
+            : 'Reading part ${i + 1} of ${readings.length}$where…';
         notifyListeners();
         draft = await _complete(
           session,
@@ -1521,6 +1657,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           ..addAll(next);
       }
       if (!_cancelled && draft != null) {
+        if (_sent) serviceProblem = null;
         // One that lost the names in the article's own is no better than it.
         // Short words get a title only: they say the rest themselves. A
         // title in place of the article's own is to keep its names; one
@@ -1543,7 +1680,23 @@ class ArticleMetadataJobs extends ChangeNotifier {
     } on LocalModelGone catch (e) {
       if (!_cancelled) _gone = e;
     } on Object catch (e) {
-      if (!_cancelled) {
+      if (_cancelled) {
+        // Nobody waits to hear of it.
+      } else if (_sent && (e is AiResting || e is FormatException || e is NotesFormatException)) {
+        // Every key rests: the phone's, or for when one wakes. Anything else
+        // would come out the same if it were asked again.
+        final later = e is AiResting && e.until != null;
+        if (!later) {
+          _phoneOnly.add(entry.id);
+          serviceProblem = e is AiResting ? '$e.' : 'The service gave no summary that could be used.';
+        }
+        if (later || _phoneWrites) {
+          _moved = true;
+        } else {
+          failedId = entry.id;
+          error = serviceProblem;
+        }
+      } else {
         failedId = entry.id;
         error = e.toString();
       }
@@ -1692,14 +1845,15 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// [parts] of an article, marked with their numbers, as many together as
   /// one reading takes; null when one alone is too long for it.
   Future<List<({String text, int first, int last})>?> _readings(ArticleModelSession session, List<String> parts) async {
+    final room = _room(session);
     final out = <({String text, int first, int last})>[];
     var held = 0;
     for (var i = 0; i < parts.length; i++) {
       if (_cancelled) return null;
       final text = '[Part ${i + 1}]\n${parts[i]}';
       final size = await session.tokens(text) + 2;
-      if (size > 2600) return null;
-      if (out.isEmpty || held + size > 2600) {
+      if (size > room) return null;
+      if (out.isEmpty || held + size > room) {
         out.add((text: text, first: i + 1, last: i + 1));
         held = size;
       } else {
@@ -1710,11 +1864,14 @@ class ArticleMetadataJobs extends ChangeNotifier {
     return out;
   }
 
+  /// How much of an article [session] reads at a time. The remainder of the
+  /// phone's 4096-token context is for the prompt and answer.
+  static int _room(ArticleModelSession session) => session is OnlineArticleSession ? OnlineArticleSession.room : 2600;
+
   /// Real token counts avoid silently truncating longer Greek articles.
-  /// The remainder of the 4096-token context is for the prompt and answer.
   Future<List<String>> _split(ArticleModelSession session, String text) async {
     if (_cancelled) return [];
-    if (await session.tokens(text) <= 2600) return [text];
+    if (await session.tokens(text) <= _room(session)) return [text];
     final middle = text.length ~/ 2;
     var at = text.lastIndexOf('\n', middle);
     if (at < middle ~/ 2) at = text.lastIndexOf(' ', middle);

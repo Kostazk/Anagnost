@@ -116,6 +116,9 @@ and a model for each **job** it does:
   and the theory checks. Many long calls, so a cheap, fast model.
 - **Talking** (`talker`): Talk, Explain this, Previously… and theories. The best model
   the reader has.
+- **Summaries** (`summariser`): the summaries of long articles, for a reader who has them
+  written online (Settings, Article models) and not by the model on the phone. A cheap,
+  fast model; the phone's takes over when no key can (`online_article_model.dart`).
 - **Meaning search** (`embedder`, optional): vectors for meaning search, only on a key
   whose provider has an embeddings endpoint.
 

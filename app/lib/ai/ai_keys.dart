@@ -99,6 +99,10 @@ enum AiJob {
   /// Talk, Explain, recaps, theories: the best model there is.
   talker('Talking', 'Talk, Explain, recaps and theories: the best model you have.'),
 
+  /// Summaries of long articles, for a reader who has them written online
+  /// and not on the phone (see ArticleMetadataJobs).
+  summariser('Summaries', 'Summaries of long articles, once you choose Online for them. A cheap, fast model does well.'),
+
   /// Vectors for meaning search; only some providers can.
   embedder('Meaning search', 'Finds a place by what it means, not only its words. Optional.');
 
@@ -525,6 +529,13 @@ class AiRing extends ChangeNotifier {
 
   /// How a rest for the daily limit is said, and known.
   static const dailyLimitReached = 'its daily limit of';
+
+  /// Whether a key of [job] could be asked now: one neither resting nor
+  /// refused.
+  bool ready(AiJob job, {DateTime? now}) {
+    final at = now ?? DateTime.now();
+    return forJob(job).any((k) => stateOf(k.id).refused == null && !stateOf(k.id).restingAt(at));
+  }
 
   /// The soonest a resting key of [job] wakes, if all of them rest; of
   /// those in [only], when only they may do it.

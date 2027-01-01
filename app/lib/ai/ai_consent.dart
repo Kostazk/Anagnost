@@ -37,6 +37,8 @@ const aiConsentText = 'With your own key, Anagnost sends text straight from this
     "To build a book's memory: the book's text, chapter by chapter.\n"
     'To answer a question: the passage you are at, the notes and parts of the book that bear on it, and journal '
     'entries that bear on it (you can turn that off).\n'
-    'To tidy what you said into the journal: those words, when you tap Tidy.\n\n'
+    'To tidy what you said into the journal: those words, when you tap Tidy.\n'
+    'To summarise articles, if you choose Online for that: the words and title of each long article you add, and of '
+    'text you paste.\n\n'
     'Books on a secret shelf, or kept away from the AI, are never sent. What the provider keeps, and whether it '
     'learns from it, is in its own terms. AI answers can be wrong: each can be reported from Talk.';

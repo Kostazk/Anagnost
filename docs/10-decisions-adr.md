@@ -944,6 +944,10 @@ reader, and the model download can be removed. The model stays outside backups.
 Since 2026-12-22 a new article is summarised and tagged by itself, in turn, when
 the model is on the phone (a setting turns it off); only a title cut from a long
 first line is replaced.
+Since 2027-01-01 the reader may have the summaries written online instead, by a model
+of their own choice on their own key (the AI companion's router, job `summariser`): the
+phone took twenty minutes over a long one. Off by default; tags stay on the phone; what
+is on a secret shelf is never sent; the phone writes what the service cannot.
 This experiment is excluded from Play builds and does not change the mainline
 AI decision.
 

@@ -208,6 +208,7 @@ class ListeningPrefs implements PageType {
     this.articleSummaries = true,
     this.summariesFrom = articleChapterWords,
     this.summariesOnCharger = true,
+    this.summariesOnline = false,
     this.screen,
     Map<ScreenKind, Map<String, Object?>>? looks,
     this.checkStartedOnly = false,
@@ -759,6 +760,10 @@ class ListeningPrefs implements PageType {
   /// Those summaries, minutes of work each, wait until the phone charges.
   bool summariesOnCharger;
 
+  /// Summaries are written by a service online, on a key of the reader's,
+  /// and by the phone only when that cannot be reached.
+  bool summariesOnline;
+
   /// Only the web novels already begun are checked for new chapters.
   bool checkStartedOnly;
 
@@ -1073,6 +1078,7 @@ class ListeningPrefs implements PageType {
         if (!articleSummaries) 'articleSummaries': false,
         if (summariesFrom != articleChapterWords) 'summariesFrom': summariesFrom,
         if (!summariesOnCharger) 'summariesOnCharger': false,
+        if (summariesOnline) 'summariesOnline': true,
         if (screen != null) 'screen': screen!.name,
         if (!greek.sameAs(defaultType)) 'greek': greek.typeJson(),
         if (looks.isNotEmpty) 'looks': {for (final e in looks.entries) e.key.name: e.value},
@@ -1285,6 +1291,7 @@ class ListeningPrefs implements PageType {
         articleSummaries: json['articleSummaries'] != false,
         summariesFrom: summarySteps.contains(json['summariesFrom']) ? json['summariesFrom'] as int : articleChapterWords,
         summariesOnCharger: json['summariesOnCharger'] != false,
+        summariesOnline: json['summariesOnline'] == true,
         screen: ScreenKind.values.asNameMap()[json['screen']],
         looks: {
           for (final e in (json['looks'] is Map ? json['looks'] as Map : const {}).entries)

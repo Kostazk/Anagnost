@@ -151,8 +151,10 @@ class _AiScreenState extends State<AiScreen> {
                       "Building a memory sends the book's text, chapter by chapter, for the AI to read and "
                       'note. A question sends what it needs: the passage you are at, the notes and the '
                       'parts of the text that bear on it, and journal entries that bear on it (Use my '
-                      'journal). What you say into the journal goes only when you tap Tidy. Books on a '
-                      'secret shelf, or kept away from the AI, are never sent. Your keys stay in this app '
+                      'journal). What you say into the journal goes only when you tap Tidy. With summaries '
+                      'set to Online (Settings, Article models), each long article you add goes, with its '
+                      'title, and so does text you paste. What is on a '
+                      'secret shelf, or kept away from the AI, is never sent. Your keys stay in this app '
                       "alone and never go into a backup, Android's own included.",
                     ),
                     if (keys.isNotEmpty) ...[
@@ -516,7 +518,11 @@ class _JobOrder extends StatelessWidget {
 /// A key added or changed: its provider, name, address and secret, then,
 /// checked, the model it uses for each job.
 class KeySheet extends StatefulWidget {
-  const KeySheet({super.key, required this.ring, this.editing, this.client});
+  const KeySheet({super.key, required this.ring, this.editing, this.client, this.only});
+
+  /// The one job it is opened for: the models of the others are not shown,
+  /// and stay as they are.
+  final AiJob? only;
 
   final AiRing ring;
   final AiKey? editing;
@@ -587,15 +593,17 @@ class _KeySheetState extends State<KeySheet> {
             ? 'The key works, but the provider lists no models: write the model names below.'
             : 'The key works: ${models.length} ${models.length == 1 ? 'model' : 'models'} to choose from.';
         for (final job in AiJob.values) {
+          if (widget.only != null && job != widget.only) continue;
           final c = _models[job]!;
           if (c.text.isEmpty) c.text = suggestModel(_provider, job, models) ?? '';
         }
       });
       // What Talk and the Builder need of the model: tools, and JSON.
-      final model = _models[AiJob.talker]!.text.trim();
+      final model = _models[widget.only ?? AiJob.talker]!.text.trim();
       if (model.isNotEmpty) {
         final can = await probeModel(_client,
-            AiEndpoint(baseUrl: _base.text.trim(), key: _secret.text.trim(), model: model, style: _provider.style));
+            AiEndpoint(baseUrl: _base.text.trim(), key: _secret.text.trim(), model: model, style: _provider.style),
+            forSummaries: widget.only == AiJob.summariser);
         if (mounted) setState(() => _checkNote = '${_checkNote ?? ''}\n$can');
       }
     } on AiError catch (e) {
@@ -686,7 +694,10 @@ class _KeySheetState extends State<KeySheet> {
     final soft = Skin.ui(size: 13.5, weight: FontWeight.w400, color: Skin.inkSoftOn(context)).copyWith(height: 1.45);
     final showModels = [
       for (final job in AiJob.values)
-        if (job != AiJob.embedder || _provider.embeds || _provider == AiProvider.custom) job,
+        if (widget.only == null
+            ? job != AiJob.embedder || _provider.embeds || _provider == AiProvider.custom
+            : job == widget.only)
+          job,
     ];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -769,7 +780,7 @@ class _KeySheetState extends State<KeySheet> {
                     ).copyWith(height: 1.4)),
               ],
               const SizedBox(height: Gap.xl),
-              const Eyebrow('Models, a job each'),
+              Eyebrow(widget.only == null ? 'Models, a job each' : 'Model'),
               const SizedBox(height: Gap.m),
               FormFields(children: [
                 for (final job in showModels)
@@ -925,6 +936,8 @@ String? suggestModel(AiProvider provider, AiJob job, List<String> models) {
   }
 
   if (job == AiJob.embedder) return best((m) => has(m, ['embed']));
+  // Much to read and little to write, as a memory is.
+  if (job == AiJob.summariser) return suggestModel(provider, AiJob.builder, models);
   bool chat(String m) => !has(m, ['embed']) && !has(m, ['tts']) && !has(m, ['image']) && !has(m, ['audio']);
   switch (provider) {
     case AiProvider.inception:
@@ -1023,8 +1036,8 @@ int? capOf(String typed) {
 
 /// Whether the model at [to] calls tools and keeps to JSON, as a line for
 /// the reader: Talk looks further into a book with tools, and the Builder's
-/// notes are JSON.
-Future<String> probeModel(AiClient client, AiEndpoint to) async {
+/// notes are JSON. Summaries need the JSON alone.
+Future<String> probeModel(AiClient client, AiEndpoint to, {bool forSummaries = false}) async {
   const ping = AiTool(
     name: 'ping',
     description: 'Answer a ping.',
@@ -1037,12 +1050,14 @@ Future<String> probeModel(AiClient client, AiEndpoint to) async {
     },
   );
   bool? tools, json;
-  try {
-    final r = await client.chat(to, [aiMessage('user', 'Call the tool ping with the word "hello". Do nothing else.')],
-        tools: const [ping], maxTokens: 400);
-    tools = r.toolCalls.any((c) => c.name == 'ping');
-  } on Object {
-    tools = false;
+  if (!forSummaries) {
+    try {
+      final r = await client.chat(to, [aiMessage('user', 'Call the tool ping with the word "hello". Do nothing else.')],
+          tools: const [ping], maxTokens: 400);
+      tools = r.toolCalls.any((c) => c.name == 'ping');
+    } on Object {
+      tools = false;
+    }
   }
   try {
     final r = await client.chat(to, [aiMessage('user', 'Reply with the JSON object {"ok": true} and nothing else.')],
@@ -1053,7 +1068,10 @@ Future<String> probeModel(AiClient client, AiEndpoint to) async {
     json = false;
   }
   final m = to.model;
-  if (tools && json) return '$m calls tools and writes JSON: Talk and building both work fully.';
+  if (forSummaries) {
+    return json ? '$m answers as summaries need it to.' : '$m did not keep to JSON, which summaries need: choose another.';
+  }
+  if (tools! && json) return '$m calls tools and writes JSON: Talk and building both work fully.';
   return [
     if (!tools) '$m did not call a tool: Talk answers from what it is given, without looking further.',
     if (!json) "$m did not keep to JSON: building a book's memory may fail with it. Choose another for Building.",

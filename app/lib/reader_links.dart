@@ -171,8 +171,9 @@ Iterable<(int start, int end, bool linked)> cutAtLinks(List<TextLink> links, int
 
 /// What the note [b] says, and the links in it: without the way back to the
 /// text that may stand before or after it ("↑", "↩"), or its own number where
-/// that is one.
-({String text, List<TextLink> links}) noteWords(Block b) {
+/// that is one. A paper's entry begins with its [number] in words of its own
+/// ("[72]"), which stands over the note already.
+({String text, List<TextLink> links}) noteWords(Block b, {String? number}) {
   final all = shownText(b);
   final silent = [for (final s in b.sentences) ...s.silent];
   var from = 0;
@@ -189,6 +190,10 @@ Iterable<(int start, int end, bool linked)> cutAtLinks(List<TextLink> links, int
   }
   while (to > from && all.codeUnitAt(to - 1) == 0x20) {
     to--;
+  }
+  if (number != null) {
+    final own = RegExp('^(?:\\[${RegExp.escape(number)}\\]|${RegExp.escape(number)}[.)]?)\\s+(?=\\S)');
+    from += own.firstMatch(all.substring(from, to))?.end ?? 0;
   }
   final text = all.substring(from, to);
   return (
@@ -231,7 +236,7 @@ Future<void> showNoteSheet(BuildContext context, List<Block> note,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final (i, b) in note.indexed)
-                    if (noteWords(b) case (:final text, :final links))
+                    if (noteWords(b, number: i == 0 ? number : null) case (:final text, :final links))
                       Padding(
                         padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
                         child: LinkedText(

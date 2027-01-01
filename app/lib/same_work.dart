@@ -51,6 +51,14 @@ Set<String> writersIn(Iterable<String> byline) => familyNames([
           if (RegExp(r'^[^,]*\s[^,]*,').hasMatch(part)) ...part.split(RegExp(r'\s*,\s*')) else part,
     ]);
 
+/// A title as some sites put it, its writer first ("Ada Reed: The Tall
+/// Harbour"): the names before it and the title itself, as titles are
+/// compared. Null for one with nothing before it.
+({Set<String> names, String title})? _afterName(String title) {
+  final put = RegExp(r'^([^:]{3,80}):\s+(.+)$').firstMatch(title.trim());
+  return put == null ? null : (names: writersIn([put[1]!]), title: titleKey(put[2]!));
+}
+
 /// What is in the library, to find a list's pieces in, whatever they were
 /// saved from.
 class Shelf {
@@ -59,6 +67,9 @@ class Shelf {
       if (e.isWeb || e.isAudiobook) continue;
       final t = titleKey(e.title);
       if (_says(t)) (_byTitle[t] ??= []).add(e);
+      if (_afterName(e.title) case final own? when own.title != t && _says(own.title)) {
+        (_byOwnTitle[own.title] ??= []).add((e, own.names));
+      }
     }
   }
 
@@ -70,6 +81,10 @@ class Shelf {
 
   final Map<String, LibraryEntry> byId;
   final _byTitle = <String, List<LibraryEntry>>{};
+
+  /// Those with something before their title, by the title, and who that
+  /// names if it is a name.
+  final _byOwnTitle = <String, List<(LibraryEntry, Set<String>)>>{};
 
   /// Whether a title, as it is compared, is enough to go by: "Notes" is not.
   static bool _says(String title) => title.length >= 12 && title.contains(' ');
@@ -87,15 +102,22 @@ class Shelf {
     return others.where((e) => e.finished).firstOrNull ?? own ?? others.firstOrNull;
   }
 
-  /// The same title, and nobody named on the one who is not on the other.
+  /// The same title, and nobody named on the one who is not on the other; or
+  /// the same with its writer's name before it on one of them, when it is
+  /// its writer's ("Part Two: The Tall Harbour" is another work's part).
   Iterable<LibraryEntry> _alike(ReadingPiece piece) {
     final t = titleKey(piece.title);
-    final all = _says(t) ? _byTitle[t] : null;
-    if (all == null) return const [];
     final by = writersIn([if (piece.byline case final b?) b]);
-    return all.where((e) {
-      final of = writersIn(e.authors);
-      return by.isEmpty || of.isEmpty || by.intersection(of).isNotEmpty;
-    });
+    return [
+      if (_says(t)) ...[
+        for (final e in _byTitle[t] ?? const <LibraryEntry>[])
+          if (writersIn(e.authors) case final of when by.isEmpty || of.isEmpty || by.intersection(of).isNotEmpty) e,
+        for (final (e, names) in _byOwnTitle[t] ?? const <(LibraryEntry, Set<String>)>[])
+          if (by.intersection(names).isNotEmpty) e,
+      ],
+      if (_afterName(piece.title) case final own? when own.title != t && _says(own.title))
+        for (final e in _byTitle[own.title] ?? const <LibraryEntry>[])
+          if (writersIn(e.authors).intersection(own.names).isNotEmpty) e,
+    ];
   }
 }
