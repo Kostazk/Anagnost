@@ -20,7 +20,7 @@ Something leaves the phone only when a feature needs it. This is all of it.
 | follow reading lists | a request for the lists at the address you gave, every few hours while you use the app. Not what you add or read | whoever keeps them online |
 | connect Instapaper | your access token, which articles have come, what you archive and what you highlight | Instapaper |
 | have something translated | that article's words and its title, with the key of your account | DeepL. Its terms say what it keeps, which can differ between a free and a paid plan |
-| have summaries written online, on a key of your own (off until you choose it) | each long article you add, its words and title, and text you paste. Never what is on a secret shelf | the AI service whose key it is. Its terms say what it keeps, and some learn from what is sent on a free plan |
+| have summaries written online, on a key of your own (off until you choose it) | each long article you add, its words and title, and text you paste. Never what is on a secret shelf | the AI service whose key it is, or, when that one fails and you gave keys for more, the next of them. Its terms say what it keeps, and some learn from what is sent on a free plan |
 | back up to a server of your own | the backup, with your user name and password | the address you typed, and nobody else |
 | sync your places over WebDAV or KOReader | places, quotes, bookmarks and reading time. Never the articles, nor anything on a secret shelf | the address you typed |
 | download a voice or a model | a request for the file | GitHub or Hugging Face |

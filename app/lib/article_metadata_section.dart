@@ -195,6 +195,10 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
             quiet('Cancel', _leaveOut),
           ] else if (waiting) ...[
             const SizedBox(height: Gap.xs),
+            if (_jobs.whyOnPhone(id) case final why?) ...[
+              Text('The phone is to write this one. $why', style: faint),
+              const SizedBox(height: Gap.xs),
+            ],
             Text(
                 _jobs.forCharger(id)
                     ? 'It will be written while the phone charges.'

@@ -57,6 +57,9 @@ class _Phone implements ArticleModelSession {
 /// Stands in for a service: what it was sent, and what it answers.
 class _Service extends AiClient {
   final sent = <String>[];
+
+  /// The model each of them was for.
+  final to = <String>[];
   late FutureOr<String> Function(String body) answer = summary;
 
   /// With a heading for each of the parts [body] is marked in, if it is.
@@ -69,7 +72,7 @@ class _Service extends AiClient {
       });
 
   @override
-  Future<AiReply> chat(AiEndpoint to, List<Map<String, Object?>> messages,
+  Future<AiReply> chat(AiEndpoint at, List<Map<String, Object?>> messages,
       {List<AiTool> tools = const [],
       bool json = false,
       int? maxTokens,
@@ -78,6 +81,7 @@ class _Service extends AiClient {
       bool Function()? stopped}) async {
     final body = messages[1]['content']! as String;
     sent.add(body);
+    to.add(at.model);
     return AiReply(text: await answer(body), usage: const AiUsage(input: 4000, output: 90), finish: 'stop');
   }
 }
@@ -330,6 +334,128 @@ void main() {
     expect(phone, ['tags']);
   });
 
+  /// So long that it goes in parts.
+  Future<LibraryEntry> longOne(String what) => article(what, paragraphs: 700);
+
+  test('back to the phone while the service writes: no more of it is sent', () async {
+    final held = Completer<String>();
+    service.answer = (_) => held.future;
+    final jobs = made();
+    final rice = await longOne('rice');
+    unawaited(jobs.summariseNew(store, rice));
+    await until(() => service.sent.isNotEmpty);
+    ListeningPrefs.loaded!.summariesOnline = false;
+    jobs.placeChanged();
+    held.complete(_Service.summary(service.sent.single));
+    await until(() => jobs.activeId == null && jobs.forCharger(rice.id));
+    expect(service.sent, hasLength(1));
+    expect(jobs.whyOnPhone(rice.id), isNull, reason: 'it was their wish');
+    charger.value = true;
+    await until(() => jobs.line.isEmpty && jobs.activeId == null);
+    expect(await summaryOf(jobs, rice), 'The phone says.');
+    expect(service.sent, hasLength(1));
+  });
+
+  test('a long one goes in parts, and none after it is put on a secret shelf', () async {
+    final jobs = made();
+    final maize = await longOne('maize');
+    await jobs.summariseNew(store, maize);
+    expect(service.sent.length, greaterThan(1));
+    service.sent.clear();
+
+    final held = Completer<String>();
+    service.answer = (_) => held.future;
+    final rice = await longOne('rice');
+    unawaited(jobs.summariseNew(store, rice));
+    await until(() => service.sent.isNotEmpty);
+    final shelf = await store.addCategory('Locked', secret: true);
+    await store.moveBooks({rice.id}, shelf.id);
+    held.complete(_Service.summary(service.sent.single));
+    await until(() => jobs.activeId == null && !jobs.line.contains(rice.id) || jobs.forCharger(rice.id));
+    expect(service.sent, hasLength(1));
+    expect(await summaryOf(jobs, rice), isEmpty);
+  });
+
+  test('a router sends nothing it may not, to the next key either', () async {
+    await ring.put(const AiKey(
+        id: 'k2', provider: AiProvider.custom, label: 'Other', baseUrl: 'https://b.test/v1', secret: 'made-up',
+        models: {AiJob.summariser: 'other'}));
+    var may = true;
+    service.answer = (_) {
+      may = false;
+      throw const AiError(AiFailure.server, 'Down', status: 500);
+    };
+    final router = AiRouter(client: service, pause: Duration.zero);
+    await expectLater(
+        router.chat(AiJob.summariser, [aiMessage('system', 'x'), aiMessage('user', 'y')], maySend: () => may),
+        throwsA(isA<AiHeldBack>()));
+    expect(service.to, ['small']);
+  });
+
+  test('a service that is too slow is asked three times at most, and then it is the phone that writes', () async {
+    service.answer = (_) => throw const AiError(AiFailure.server, 'Late', slow: true);
+    final jobs = made();
+    final rice = await article('rice');
+    await jobs.summariseNew(store, rice);
+    expect(service.sent, hasLength(1), reason: 'not again at once');
+    for (var i = 0; i < 4; i++) {
+      ring.cleared('k');
+      await jobs.resume(store);
+    }
+    expect(service.sent, hasLength(3));
+    expect(jobs.forCharger(rice.id), isTrue);
+    expect(jobs.whyOnPhone(rice.id), contains('too long'));
+  });
+
+  test('and with no model on the phone it is let go, and says why', () async {
+    service.answer = (_) => throw const AiError(AiFailure.server, 'Late', slow: true);
+    final jobs = made(writes: false);
+    final rice = await article('rice');
+    await jobs.summariseNew(store, rice);
+    for (var i = 0; i < 4; i++) {
+      ring.cleared('k');
+      await jobs.resume(store);
+    }
+    expect(service.sent, hasLength(3));
+    expect(jobs.line, isEmpty);
+    expect(jobs.failedId, rice.id);
+    expect(jobs.error, contains('too long'));
+  });
+
+  test('why the phone is to write it is said of one that waits for the charger', () async {
+    service.answer = (_) => throw const AiError(AiFailure.refused, 'No such key', status: 401);
+    final jobs = made();
+    final rice = await article('rice');
+    await jobs.summariseNew(store, rice);
+    expect(jobs.whyOnPhone(rice.id), contains('No such key'));
+
+    // A model it has not got: the key is not at fault, and stays.
+    await ring.put(key());
+    service.answer = (_) => throw const AiError(AiFailure.request, 'No such model', status: 404);
+    final maize = await article('maize');
+    await jobs.summariseNew(store, maize);
+    expect(jobs.whyOnPhone(maize.id), contains('No such model'));
+
+    // The app opened again: the key is still refused.
+    await ring.refuse('k', 'Not yours');
+    final again = made();
+    await again.resume(store);
+    expect(again.whyOnPhone(rice.id), contains('Not yours'));
+  });
+
+  test('what waits and would be sent is counted, but for what never is', () async {
+    ListeningPrefs.loaded!.summariesOnline = false;
+    final jobs = made();
+    final rice = await article('rice'), maize = await article('maize');
+    await jobs.summariseNew(store, rice);
+    await jobs.summariseNew(store, maize);
+    expect(await jobs.toSend(store), (articles: 2, words: rice.wordCount + maize.wordCount));
+    final shelf = await store.addCategory('Locked', secret: true);
+    await store.moveBooks({maize.id}, shelf.id);
+    expect(await jobs.toSend(store), (articles: 1, words: rice.wordCount));
+    expect(service.sent, isEmpty);
+  });
+
   group('what a service answers', () {
     final schema = articleMetadataSchema(const ['Science', 'Law'], parts: 3);
 
@@ -382,13 +508,29 @@ void main() {
       ListeningPrefs.loaded!.summariesOnline = false;
       await ring.put(key(models: const {AiJob.builder: 'cheap-one'}));
     });
+    // What waits is read from the library first.
+    Future<void> online() async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Online').first);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pumpAndSettle();
+    }
+
     await tester.pumpWidget(MaterialApp(home: ArticleModelsScreen(store: store, jobs: made())));
     await tester.pumpAndSettle();
     expect(find.textContaining('no article is sent anywhere'), findsOneWidget);
     expect(find.text('Mine'), findsNothing);
-    await tester.tap(find.text('Online').first);
+    await online();
+    expect(find.textContaining('written by cheap-one, with your key "Mine"'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(ListeningPrefs.loaded!.summariesOnline, isFalse);
+    await online();
+    await tester.tap(find.text('Write online'));
     await tester.pumpAndSettle();
     expect(ListeningPrefs.loaded!.summariesOnline, isTrue);
+    expect(find.textContaining('is sent to the next'), findsNothing);
     expect(find.text('Mine'), findsOneWidget);
     expect(find.textContaining('cheap-one'), findsOneWidget);
     expect(find.textContaining('is sent to the service'), findsOneWidget);
@@ -402,6 +544,12 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(ring.keys.single.models, {AiJob.builder: 'cheap-one', AiJob.summariser: 'cheap-one'});
+
+    await tester.runAsync(() => ring.put(const AiKey(
+        id: 'k2', provider: AiProvider.custom, label: 'Second', baseUrl: 'https://b.test/v1', secret: 'made-up',
+        models: {AiJob.summariser: 'other'})));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('is sent to the next: Second'), findsOneWidget);
 
     await tester.tap(find.text('On the phone').first);
     await tester.pumpAndSettle();

@@ -33,6 +33,14 @@ class AiResting implements Exception {
 /// Why nothing was sent: the reader has not yet agreed (see AiRing.consent).
 const notConsented = AiError(AiFailure.request, 'Anagnost needs your go-ahead first: open AI and agree to what is sent.');
 
+/// Not sent after all: what allowed it does no longer (see [AiRouter.chat]).
+class AiHeldBack implements Exception {
+  const AiHeldBack();
+
+  @override
+  String toString() => 'Not sent: it is not to go online any more.';
+}
+
 class AiRouter {
   AiRouter({
     AiRing? ring,
@@ -76,7 +84,9 @@ class AiRouter {
   /// (guessed from the messages when not given). [stopped]: the reader
   /// stopped it, and a streamed reply is let go. [slowToCaller]: a reply
   /// given up on as too slow is the caller's to deal with (the Builder
-  /// halves its batch), not rested on and asked again.
+  /// halves its batch), not rested on and asked again. [maySend]: looked at
+  /// before each time it is sent, to another key too; when it says no,
+  /// nothing is ([AiHeldBack]).
   Future<AiReply> chat(
     AiJob job,
     List<Map<String, Object?>> messages, {
@@ -89,9 +99,11 @@ class AiRouter {
     Set<String>? only,
     int? expect,
     bool slowToCaller = false,
+    bool Function()? maySend,
   }) {
     final guess = expect ?? guessUsage(messages, '').input + (maxTokens ?? 0);
     return run(job, (key, to) async {
+      if (!(maySend?.call() ?? true)) throw const AiHeldBack();
       try {
         final reply = await client.chat(to, messages,
             tools: tools, json: json, maxTokens: maxTokens, temperature: temperature, onText: onText, stopped: stopped);

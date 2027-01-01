@@ -88,7 +88,17 @@ class _ArticleModelsScreenState extends State<ArticleModelsScreen> {
   Future<void> _write(bool online) async {
     final prefs = _prefs;
     if (prefs == null || online == _online) return;
-    if (online && !await ensureAiConsent(context)) return;
+    if (online) {
+      final agreed = _ring.consented;
+      if (!await ensureAiConsent(context)) return;
+      final waiting = await _jobs.toSend(widget.store);
+      if (!mounted) return;
+      // Agreed to before there were summaries among it, or with some to go.
+      if ((agreed || waiting.articles > 0) &&
+          !await confirm(context, title: 'Write summaries online?', body: _before(waiting), action: 'Write online')) {
+        return;
+      }
+    }
     if (online && _ring.forJob(AiJob.summariser).isEmpty) {
       if (_ring.forJob(AiJob.builder).firstOrNull case final key?) {
         await _ring.put(key.copyWith(models: {...key.models, AiJob.summariser: key.models[AiJob.builder]!}));
@@ -100,6 +110,27 @@ class _ArticleModelsScreenState extends State<ArticleModelsScreen> {
     _jobs.placeChanged();
     if (mounted) setState(() {});
   }
+
+  /// What is said before the first is sent: where to, how much waits, and
+  /// that it may cost.
+  String _before(({int articles, int words}) waiting) {
+    final keys = _ring.forJob(AiJob.summariser);
+    final key = keys.firstOrNull ?? _ring.forJob(AiJob.builder).firstOrNull;
+    final model = key?.models[AiJob.summariser] ?? key?.models[AiJob.builder];
+    final (:articles, :words) = waiting;
+    return [
+      key == null
+          ? 'Nothing is sent until you add a key and a model for it.'
+          : 'They are written by $model, with your key "${_named(key)}".',
+      if (articles > 0)
+        '${articles == 1 ? 'One article that waits is' : '$articles articles that wait are'} sent '
+            '${key == null ? 'then' : 'at once'}, about $words words in all.',
+      'From then on each long article you add, and text you paste, is sent with its title. The service may charge '
+          'your key for it. Nothing on a secret shelf is sent.',
+    ].join('\n\n');
+  }
+
+  static String _named(AiKey key) => key.label.isEmpty ? key.provider.label : key.label;
 
   /// A key of the reader's: theirs to type, here, with its model for this.
   Future<void> _key(AiKey? key) async {
@@ -203,7 +234,9 @@ class _ArticleModelsScreenState extends State<ArticleModelsScreen> {
 
   /// Where summaries are written: the choice, what it means, and the key.
   List<Widget> _place(BuildContext context) {
-    final key = _ring.forJob(AiJob.summariser).firstOrNull;
+    final keys = _ring.forJob(AiJob.summariser);
+    final key = keys.firstOrNull;
+    final others = keys.skip(1);
     final ready = LocalArticleModel.summaries.ready;
     return [
       const SectionTitle('Summaries are written'),
@@ -237,11 +270,18 @@ class _ArticleModelsScreenState extends State<ArticleModelsScreen> {
         else
           _tile(
             context,
-            title: key.label.isEmpty ? key.provider.label : key.label,
+            title: _named(key),
             state: '${key.models[AiJob.summariser]} · ${keyStatus(context, _ring, key).$1}',
             action: TextButton(onPressed: () => unawaited(_key(key)), child: const Text('Change')),
             error: _jobs.serviceProblem,
           ),
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: Gap.s),
+          Text(
+            'When that key cannot be used or its service fails, the article is sent to the next: ${others.map(_named).join(', ')}.',
+            style: Skin.label(context, size: 14.5),
+          ),
+        ],
       ],
       const SizedBox(height: Gap.xl),
     ];

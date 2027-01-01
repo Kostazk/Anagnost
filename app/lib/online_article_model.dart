@@ -12,9 +12,13 @@ import 'local_article_model.dart' show ArticleModelSession;
 /// own (its [AiJob.summariser]), in seconds where the phone's takes minutes.
 /// It is asked the same, and has more of the article at a time.
 class OnlineArticleSession implements ArticleModelSession {
-  OnlineArticleSession(this.router, {this.patience = const Duration(seconds: 75)});
+  OnlineArticleSession(this.router, {this.patience = const Duration(seconds: 75), this.maySend});
 
   final AiRouter router;
+
+  /// Whether the article may still be sent, asked before each time it is: it
+  /// may be put on a secret shelf between two of its parts.
+  final bool Function()? maySend;
 
   /// A key that rests no longer than this is waited for, twice at most: a
   /// free one may be asked so often a minute and no more.
@@ -79,8 +83,10 @@ class OnlineArticleSession implements ArticleModelSession {
     for (var waited = 0;; waited++) {
       try {
         return await router.chat(AiJob.summariser, messages,
-            json: true, temperature: 0.2, expect: expect, stopped: () => _closed);
+            json: true, temperature: 0.2, expect: expect, stopped: () => _closed, maySend: () => !_closed && (maySend?.call() ?? true));
       } on AiResting catch (e) {
+        // Too slow: the service most likely read it all, and charges for it.
+        if (e.last?.slow ?? false) rethrow;
         final left = e.until?.difference(DateTime.now());
         if (_closed || left == null || left > patience || waited == 2) rethrow;
         final slept = Completer<void>();

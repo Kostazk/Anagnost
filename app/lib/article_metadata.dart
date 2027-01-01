@@ -685,9 +685,28 @@ class ArticleMetadataJobs extends ChangeNotifier {
   /// a service that did not answer.
   String? serviceProblem;
 
-  /// Why the phone is writing [id], which was to be written online; null
-  /// when it is not.
-  String? whyOnPhone(String id) => id == activeId && !_tagging && !_sent && _mayGoOnline(id) ? serviceProblem : null;
+  /// The same for each of those the phone is to write since.
+  final _whyNot = <String, String>{};
+
+  /// How often a service was too slow with each of those that wait. It may
+  /// charge for every time, so after [_slowest] it is not sent again.
+  final _slow = <String, int>{};
+  static const _slowest = 3;
+
+  /// Why the phone writes [id], or is to once it charges, when it was to be
+  /// written online; null when it is not, or that is its reader's wish.
+  String? whyOnPhone(String id) {
+    if (!online || _keptHere(id)) return null;
+    if (!(id == activeId ? !_tagging && !_sent : forCharger(id))) return null;
+    if (_whyNot[id] case final why?) return why;
+    if (_router.ring.ready(AiJob.summariser)) return null;
+    if (serviceProblem case final why?) return why;
+    // From before the app was last closed.
+    for (final k in _router.ring.forJob(AiJob.summariser)) {
+      if (_router.ring.stateOf(k.id).refused case final why?) return 'The service refused the key: $why';
+    }
+    return null;
+  }
 
   /// Goes on when a key that rests is to be asked again.
   Timer? _wakes;
@@ -842,12 +861,28 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _router.ring.consented &&
       _router.ring.forJob(AiJob.summariser).isNotEmpty;
 
-  /// Never one from a secret shelf, or that its reader keeps from the AI.
-  bool _mayGoOnline(String id) =>
-      online &&
-      !_phoneOnly.contains(id) &&
-      !(_library?.isSecret(id) ?? true) &&
-      !MemoryService.instance.stateOf(id).value.private;
+  /// On a secret shelf, or kept from the AI by its reader: never sent.
+  bool _keptHere(String id) =>
+      (_library?.isSecret(id) ?? true) || MemoryService.instance.stateOf(id).value.private;
+
+  bool _mayGoOnline(String id) => online && !_phoneOnly.contains(id) && !_keptHere(id);
+
+  /// Those that wait and would be sent at once, were summaries written
+  /// online from now on, and their words.
+  Future<({int articles, int words})> toSend(LibraryStore store) async {
+    await _readQueue(store);
+    _library ??= store;
+    var articles = 0, words = 0;
+    for (final e in (await store.index(all: true)).entries) {
+      if (!_waiting.containsKey(e.id)) continue;
+      if (!_byHand.contains(e.id) && !summarisedByItself(e) && !store.wantsTitle(e)) continue;
+      await MemoryService.instance.refresh(e.id);
+      if (_keptHere(e.id)) continue;
+      articles++;
+      words += e.wordCount;
+    }
+    return (articles: articles, words: words);
+  }
 
   bool _goesOnline(String id) => _mayGoOnline(id) && _router.ring.ready(AiJob.summariser);
 
@@ -861,12 +896,16 @@ class ArticleMetadataJobs extends ChangeNotifier {
   bool get _phoneWrites => _stand != null ? _standWrites : LocalArticleModel.summaries.ready;
 
   /// Where summaries are written was changed, or the key for it. One that
-  /// the phone is minutes into is written online instead.
+  /// the phone is minutes into is written online instead, and no more is
+  /// sent of one that is not to be any longer.
   void placeChanged() {
     _phoneOnly.clear();
+    _whyNot.clear();
+    _slow.clear();
     serviceProblem = null;
     _work.removeWhere((id, _) => id != activeId);
-    if (activeId case final id? when !_tagging && !_sent && _waiting.containsKey(id) && _goesOnline(id)) {
+    if (activeId case final id?
+        when !_tagging && _waiting.containsKey(id) && (_sent ? !_mayGoOnline(id) : _goesOnline(id))) {
       _moved = true;
       cancel();
     } else if (_library case final store? when !_stopped) {
@@ -1151,6 +1190,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
       ..addAll(others);
     _byHand.add(entry.id);
     _phoneOnly.remove(entry.id);
+    _whyNot.remove(entry.id);
+    _slow.remove(entry.id);
     if (activeId != entry.id) _work.remove(entry.id);
     _weigh(store, [entry]);
     _onHold = false;
@@ -1390,6 +1431,8 @@ class ArticleMetadataJobs extends ChangeNotifier {
     _words.remove(id);
     _nameless.remove(id);
     _phoneOnly.remove(id);
+    _whyNot.remove(id);
+    _slow.remove(id);
     await _keepQueue(store);
   }
 
@@ -1500,8 +1543,19 @@ class ArticleMetadataJobs extends ChangeNotifier {
       if (!there && activeId == entry.id) cancel();
     }
 
-    void changed() => unawaited(stopIfRemoved().catchError((Object _) {}));
+    // Put on a secret shelf, or kept from the AI, while it is being sent:
+    // no more of it goes, and it is the phone's.
+    void stopIfKept() {
+      if (_sent && !_cancelled && activeId == entry.id && _keptHere(entry.id)) {
+        _moved = true;
+        cancel();
+      }
+    }
+
+    void changed() => unawaited(stopIfRemoved().then((_) => stopIfKept()).catchError((Object _) {}));
+    final kept = MemoryService.instance.stateOf(entry.id);
     store.changes.addListener(changed);
+    kept.addListener(stopIfKept);
     try {
       final text = articleMetadataText(layout);
       if (text.trim().isEmpty) {
@@ -1558,7 +1612,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _router.about = entry.title;
       // Put on a secret shelf while its tags were chosen: not sent.
       _sent = _sent && _mayGoOnline(entry.id);
-      final session = _sent ? OnlineArticleSession(_router) : await _open(LocalArticleModel.summaries);
+      final session = _sent ? OnlineArticleSession(_router, maySend: () => _mayGoOnline(entry.id)) : await _open(LocalArticleModel.summaries);
       _session = session;
       if (_cancelled) return;
       final code = articleLanguage(
@@ -1687,10 +1741,14 @@ class ArticleMetadataJobs extends ChangeNotifier {
     } on Object catch (e) {
       if (_cancelled) {
         // Nobody waits to hear of it.
+      } else if (e is AiHeldBack) {
+        _moved = true;
       } else if (_sent && (e is AiResting || e is FormatException || e is NotesFormatException)) {
         // Every key rests: the phone's, or for when one wakes. Anything else
         // would come out the same if it were asked again.
-        final later = e is AiResting && e.until != null;
+        final slow = e is AiResting && (e.last?.slow ?? false);
+        if (slow) _slow[entry.id] = (_slow[entry.id] ?? 0) + 1;
+        final later = e is AiResting && e.until != null && (_slow[entry.id] ?? 0) < _slowest;
         if (!later) _phoneOnly.add(entry.id);
         if (e is! AiResting) {
           serviceProblem = 'The service gave no summary that could be used.';
@@ -1698,6 +1756,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
           // One that finds the key resting already keeps what put it to rest.
           serviceProblem = whyNotOnline(e);
         }
+        if (serviceProblem case final why?) _whyNot[entry.id] = why;
         if (later || _phoneWrites) {
           _moved = true;
         } else {
@@ -1710,6 +1769,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       }
     } finally {
       store.changes.removeListener(changed);
+      kept.removeListener(stopIfKept);
       await _session?.close();
       _session = null;
       activeId = null;
