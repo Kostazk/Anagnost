@@ -29,9 +29,15 @@ class NotebookPages extends StatefulWidget {
     this.journal = const {},
     this.onJournal,
     this.onJournalHold,
+    this.onPlace,
+    this.onBook,
     this.onWrite,
     this.initialPage = 0,
   });
+
+  /// Opens the page an entry was written on, or a page's own book.
+  final void Function(JournalEntry)? onPlace;
+  final void Function(LibraryEntry)? onBook;
 
   /// The page it opens at (the book the journal was opened from).
   final int initialPage;
@@ -256,6 +262,8 @@ class _NotebookPagesState extends State<NotebookPages> {
                           entries: widget.journal[widget.pages[i].$1] ?? const [],
                           onJournal: widget.onJournal,
                           onJournalHold: widget.onJournalHold,
+                          onPlace: widget.onPlace,
+                          onBook: widget.onBook,
                           onWrite: widget.onWrite == null ? null : () => widget.onWrite!(widget.pages[i].$1),
                           book: widget.books[widget.pages[i].$1],
                           gone: !widget.present(widget.pages[i].$1),
@@ -381,6 +389,8 @@ class _NotebookPage extends StatelessWidget {
     this.entries = const [],
     this.onJournal,
     this.onJournalHold,
+    this.onPlace,
+    this.onBook,
     this.onWrite,
     required this.book,
     required this.gone,
@@ -401,6 +411,8 @@ class _NotebookPage extends StatelessWidget {
   final List<JournalEntry> entries;
   final void Function(JournalEntry)? onJournal;
   final void Function(JournalEntry)? onJournalHold;
+  final void Function(JournalEntry)? onPlace;
+  final void Function(LibraryEntry)? onBook;
   final LibraryEntry? book;
   final bool gone;
   final NotebookInk ink;
@@ -455,14 +467,27 @@ class _NotebookPage extends StatelessWidget {
                     style: handwriting(17, soft),
                   ),
                   if (gone) Text('no longer in your library', style: handwriting(17, tone.accent!)),
-                  if (onWrite != null)
+                  if (onWrite != null || (onBook != null && book != null))
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.xs),
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(foregroundColor: ink.pen, padding: EdgeInsets.zero),
-                        onPressed: onWrite,
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: Text('Write', style: handwriting(20, ink.pen, weight: FontWeight.w700)),
+                      child: Wrap(
+                        spacing: Gap.m,
+                        children: [
+                          if (onWrite != null)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(foregroundColor: ink.pen, padding: EdgeInsets.zero),
+                              onPressed: onWrite,
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: Text('Write', style: handwriting(20, ink.pen, weight: FontWeight.w700)),
+                            ),
+                          if (onBook != null && book != null)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(foregroundColor: ink.pen, padding: EdgeInsets.zero),
+                              onPressed: () => onBook!(book!),
+                              icon: const Icon(Icons.article_outlined, size: 18),
+                              label: Text('Open', style: handwriting(20, ink.pen, weight: FontWeight.w700)),
+                            ),
+                        ],
                       ),
                     ),
                 ],
@@ -481,6 +506,7 @@ class _NotebookPage extends StatelessWidget {
               ink: ink,
               onTap: onJournal == null ? null : () => onJournal!(e),
               onHold: onJournalHold == null ? null : () => onJournalHold!(e),
+              onPlace: onPlace == null || book == null ? null : () => onPlace!(e),
             ),
           ),
         if (entries.isNotEmpty && quotes.isNotEmpty) const SizedBox(height: Gap.m),

@@ -9,9 +9,11 @@ import 'ai/talk/talk_view.dart';
 import 'journal.dart';
 import 'journal_page.dart';
 import 'library_store.dart';
+import 'marks.dart' show Mark, MarkKind;
 import 'notebook.dart';
 import 'prefs.dart';
 import 'quote_export.dart';
+import 'reader_screen.dart' show openBook;
 import 'theme.dart';
 import 'ui.dart';
 
@@ -19,6 +21,33 @@ import 'ui.dart';
 /// sources (or read again after it was removed and added back) is one book
 /// in the journal.
 String journalKey(String title) => title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// The book with the id [id] in [books], or another of its name when that
+/// copy is gone. Null when there is none.
+LibraryEntry? _bookOf(Iterable<LibraryEntry> books, String id, String title) =>
+    books.where((b) => b.id == id).firstOrNull ?? books.where((b) => journalKey(b.title) == journalKey(title)).firstOrNull;
+
+/// The page [e] was written on: its book or article, opened at the sentence it
+/// had been read to. The place kept there is not moved by it.
+Future<void> openWhereWritten(BuildContext context, LibraryStore store, JournalEntry e) async {
+  final book = _bookOf(await store.list(), e.bookId, e.bookTitle);
+  if (!context.mounted) return;
+  if (book == null) return showSnack(context, 'That is no longer in your library.');
+  await openBook(
+    context,
+    store,
+    book,
+    at: Mark(
+      id: e.id,
+      bookId: book.id,
+      bookTitle: book.title,
+      kind: MarkKind.bookmark,
+      at: e.stamp.at,
+      text: '',
+      created: e.created,
+    ),
+  );
+}
 
 /// An entry opened: a chat from AI chat in AI chat, to carry on; a talk to
 /// read again; the reader's own writing to change, its stamp kept.
@@ -29,7 +58,12 @@ Future<void> openJournalEntry(BuildContext context, LibraryStore store, JournalE
   }
   return e.isTalk
       ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TalkTranscript(entry: e)))
-      : openJournal(context, bookId: e.bookId, bookTitle: e.bookTitle, stampNow: () => e.stamp, entry: e);
+      : openJournal(context,
+          bookId: e.bookId,
+          bookTitle: e.bookTitle,
+          stampNow: () => e.stamp,
+          entry: e,
+          onPlace: () => unawaited(openWhereWritten(context, store, e)));
 }
 
 /// The reading journal, apart from Saved: every book that has one, a card
@@ -225,6 +259,8 @@ class _JournalScreenState extends State<JournalScreen> {
                           journal: byBook,
                           onJournal: (e) => unawaited(openJournalEntry(context, widget.store, e)),
                           onJournalHold: (e) => unawaited(removeJournalEntry(context, e)),
+                          onPlace: (e) => unawaited(openWhereWritten(context, widget.store, e)),
+                          onBook: (b) => unawaited(openBook(context, widget.store, b)),
                           onWrite: (id) => unawaited(_write(id)),
                           initialPage: openAt,
                         )
@@ -340,10 +376,16 @@ class _BookJournalScreenState extends State<BookJournalScreen> {
   final _journal = JournalStore.instance;
   _Shown _shown = _Shown.all;
 
+  /// The book itself, while it is in the library.
+  LibraryEntry? _book;
+
   @override
   void initState() {
     super.initState();
     _journal.changes.addListener(_changed);
+    unawaited(widget.store.list().then((books) {
+      if (mounted) setState(() => _book = _bookOf(books, widget.bookId, widget.bookTitle));
+    }));
   }
 
   @override
@@ -412,18 +454,25 @@ class _BookJournalScreenState extends State<BookJournalScreen> {
                     ),
                 ],
               ),
-              // Every other book's journal, a tap away.
+              // What it is about, and every other book's journal, a tap away.
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.page - Gap.s, 0, Gap.page, Gap.s),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => JournalScreen(store: widget.store, bookId: widget.bookId)),
+                child: Wrap(
+                  children: [
+                    if (_book case final book?)
+                      TextButton.icon(
+                        onPressed: () => unawaited(openBook(context, widget.store, book)),
+                        icon: const Icon(Icons.article_outlined, size: 18),
+                        label: Text('Open the ${widget.store.isArticle(book) ? 'article' : 'book'}'),
+                      ),
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => JournalScreen(store: widget.store, bookId: widget.bookId)),
+                      ),
+                      icon: const Icon(Icons.menu_book_outlined, size: 18),
+                      label: const Text('All books’ journals'),
                     ),
-                    icon: const Icon(Icons.menu_book_outlined, size: 18),
-                    label: const Text('All books’ journals'),
-                  ),
+                  ],
                 ),
               ),
               if (talks)
@@ -464,6 +513,9 @@ class _BookJournalScreenState extends State<BookJournalScreen> {
                               boxed: false,
                               onTap: () => unawaited(openJournalEntry(context, widget.store, entries[i])),
                               onHold: () => unawaited(removeJournalEntry(context, entries[i])),
+                              onPlace: _book == null
+                                  ? null
+                                  : () => unawaited(openWhereWritten(context, widget.store, entries[i])),
                             ),
                           ),
                         ),

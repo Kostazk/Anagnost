@@ -13,6 +13,7 @@ import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/notebook.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_screen.dart' show ReaderScreen;
 import 'package:tomevoice_spike/saved_screen.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 
@@ -159,6 +160,50 @@ void main() {
     await pump(tester, BookJournalScreen(store: store, bookId: 'm', bookTitle: 'Middlemarch'));
     expect(find.text('No journal for this book yet'), findsOneWidget);
     expect(find.byTooltip('Export'), findsNothing);
+  });
+
+  testWidgets('from an entry to the page it was written on, and to the book itself', (tester) async {
+    late String id;
+    await tester.runAsync(() async {
+      final f = File('${tmp.path}/in/harbour.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync([for (var i = 0; i < 30; i++) 'Paragraph $i has a few plain words to read.'].join('\n\n'));
+      id = (await store.importFile(PickedFile(path: f.path, name: 'The harbour.txt'))).id;
+    });
+    await JournalStore.instance.put(JournalEntry(
+      id: 'e',
+      bookId: id,
+      bookTitle: 'The harbour',
+      created: DateTime.now().toUtc(),
+      stamp: const JournalStamp(at: ReadingCursor(blockIndex: 20), chapter: 0),
+      page: 'So that is why.',
+    ));
+    // Of one that is no longer here, there is nowhere to go.
+    await thought('gone', 'Persuasion', 7, 'Anne waited long enough.');
+    Future<void> work(bool Function() until) async {
+      for (var i = 0; i < 200 && !until(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    final go = find.byTooltip('Go to where you wrote it');
+    await pump(tester, BookJournalScreen(store: store, bookId: id, bookTitle: 'The harbour'));
+    await work(() => go.evaluate().isNotEmpty);
+    expect(find.text('Open the book'), findsOneWidget);
+    await tester.tap(go);
+    await work(() => find.textContaining('Paragraph 20 has', findRichText: true).evaluate().isNotEmpty);
+    expect(find.byType(ReaderScreen), findsOneWidget);
+    // The place kept in the book is where it was.
+    expect((await tester.runAsync(() => store.cursorFor(id)))!.blockIndex, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+
+    await pump(tester, BookJournalScreen(key: UniqueKey(), store: store, bookId: 'gone', bookTitle: 'Persuasion'));
+    await work(() => false);
+    expect(find.text('Anne waited long enough.'), findsOneWidget);
+    expect(go, findsNothing);
+    expect(find.text('Open the book'), findsNothing);
   });
 
   testWidgets('empty, it says how to write', (tester) async {

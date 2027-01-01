@@ -51,6 +51,7 @@ Future<JournalEntry?> openJournal(
   String? language,
   Future<VoidCallback?> Function()? hold,
   List<JournalChapter>? chapters,
+  VoidCallback? onPlace,
 }) async {
   final kept = await Navigator.of(context).push<JournalEntry>(MaterialPageRoute(
     builder: (_) => JournalPage(
@@ -60,7 +61,8 @@ Future<JournalEntry?> openJournal(
         entry: entry,
         language: language,
         hold: hold,
-        chapters: chapters),
+        chapters: chapters,
+        onPlace: onPlace),
   ));
   if (kept != null && context.mounted) {
     showSnack(context, entry == null ? 'In your journal, ${kept.stamp.label}.' : 'Changed.');
@@ -94,7 +96,11 @@ class JournalPage extends StatefulWidget {
     this.hold,
     this.dictation,
     this.chapters,
+    this.onPlace,
   });
+
+  /// Opens the page an entry was written on, once this one has closed.
+  final VoidCallback? onPlace;
 
   /// The book's chapters, when known: the stamp can then be changed to
   /// another (the entry is about chapter 300, written at 412).
@@ -376,6 +382,13 @@ class _JournalPageState extends State<JournalPage> {
     }
   }
 
+  /// To the page it was written on, what was changed here kept or not first.
+  Future<void> _toPlace() async {
+    final go = widget.onPlace!;
+    await _leave();
+    if (_kept) go();
+  }
+
   /// Where the entry is stamped; with the book's chapters known, a tap
   /// picks another.
   Widget _stampLine(BuildContext context, Color soft) {
@@ -456,6 +469,12 @@ class _JournalPageState extends State<JournalPage> {
                               ],
                             ),
                           ),
+                          if (widget.onPlace != null)
+                            IconButton(
+                              tooltip: 'Go to where you wrote it',
+                              icon: Icon(Icons.article_outlined, color: soft),
+                              onPressed: () => unawaited(_toPlace()),
+                            ),
                           // Never for a book on a secret shelf or kept away from the AI.
                           if (_spoken.isNotEmpty &&
                               AiRing.instance.hasKeys &&
@@ -650,7 +669,7 @@ class _JournalPageState extends State<JournalPage> {
 /// handwriting. A tap opens it to change; held, [onHold] (to remove it).
 class JournalEntryCard extends StatelessWidget {
   const JournalEntryCard(
-      {super.key, required this.entry, required this.ink, this.onTap, this.onHold, this.boxed = true});
+      {super.key, required this.entry, required this.ink, this.onTap, this.onHold, this.onPlace, this.boxed = true});
 
   /// Drawn as a box of its own (on a notebook page, among others); off
   /// where its card is the box already.
@@ -660,6 +679,9 @@ class JournalEntryCard extends StatelessWidget {
   final NotebookInk ink;
   final VoidCallback? onTap;
   final VoidCallback? onHold;
+
+  /// Opens the page it was written on; null when that is no longer here.
+  final VoidCallback? onPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -706,6 +728,13 @@ class JournalEntryCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                     decoration: BoxDecoration(color: ink.tab(_pickColour(feeling)), borderRadius: BorderRadius.circular(99)),
                     child: Text(feeling, style: handwriting(17, ink.tabInk, weight: FontWeight.w700)),
+                  ),
+                if (onPlace != null)
+                  IconButton(
+                    tooltip: 'Go to where you wrote it',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.article_outlined, size: 20, color: soft),
+                    onPressed: onPlace,
                   ),
               ],
             ),

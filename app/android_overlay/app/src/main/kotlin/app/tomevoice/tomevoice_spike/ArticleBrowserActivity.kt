@@ -117,7 +117,10 @@ class ArticleBrowserActivity : Activity() {
         root.addView(holder, LinearLayout.LayoutParams(-1, 0, 1f))
         extract = button("Extract article") { extractPage() }
         nameButton(current)
-        root.addView(extract, LinearLayout.LayoutParams(-1, -2))
+        val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        foot.addView(button("Open in my browser") { openOutside() }, LinearLayout.LayoutParams(0, -1, 1f))
+        foot.addView(extract, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(foot, LinearLayout.LayoutParams(-1, -2))
         root.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -137,6 +140,21 @@ class ArticleBrowserActivity : Activity() {
     private fun button(label: String, action: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { action() }
+    }
+
+    // The page shown here, in the phone's own browser, where the reader may be
+    // signed in already. This stays as it is, to come back to.
+    private fun openOutside() {
+        val url = web?.url?.takeIf { isPage(it) } ?: current
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            status.text = "No other browser was found on this phone."
+        }
     }
 
     private fun isPage(url: String): Boolean {
