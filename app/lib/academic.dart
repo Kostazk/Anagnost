@@ -5,6 +5,10 @@ library;
 
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+/// What is told here, the how-manieth way of it: a text that was not one by an
+/// older way is asked again.
+const academicRules = 2;
+
 /// Sites that hold little else.
 const _hosts = {
   'jstor.org', 'doi.org', 'academia.edu', 'researchgate.net', 'arxiv.org', 'ssrn.com', 'philpapers.org',
@@ -13,6 +17,8 @@ const _hosts = {
   'pdcnet.org', 'projecteuclid.org', 'plos.org', 'pnas.org', 'royalsocietypublishing.org', 'mdpi.com',
   'frontiersin.org', 'nber.org', 'aeaweb.org', 'semanticscholar.org', 'hal.science', 'persee.fr', 'erudit.org',
   'journals.openedition.org', 'pubmed.ncbi.nlm.nih.gov', 'pmc.ncbi.nlm.nih.gov', 'plato.stanford.edu', 'iep.utm.edu',
+  'dl.acm.org', 'ieeexplore.ieee.org', 'aclanthology.org', 'openreview.net', 'proceedings.mlr.press', 'papers.nips.cc',
+  'proceedings.neurips.cc', 'ojs.aaai.org', 'dl.gi.de', 'drops.dagstuhl.de', 'usenix.org',
   'psyarxiv.com', 'osf.io', 'biorxiv.org', 'medrxiv.org', 'didaktorika.gr', 'ejournals.epublishing.ekt.gr',
 };
 

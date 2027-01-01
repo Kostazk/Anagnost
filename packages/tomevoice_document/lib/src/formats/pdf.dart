@@ -412,7 +412,7 @@ Book bookFromPdfText({
       title: named != null && named.isNotEmpty
           ? named
           : (titleFromFilename(filename) ?? (source == SourceKind.djvu ? 'Untitled DjVu' : 'Untitled PDF')),
-      authors: (author ?? '').trim().isEmpty ? const [] : [author!.trim()],
+      authors: _authorsOf(author),
     ),
     sections: chapters.isNotEmpty
         ? _sectionsFromOutline(paras, chapters)
@@ -1691,7 +1691,7 @@ Book scanPagesBook({
     id: id,
     metadata: BookMetadata(
       title: named != null && named.isNotEmpty ? named : (titleFromFilename(filename) ?? 'Untitled PDF'),
-      authors: (author ?? '').trim().isEmpty ? const [] : [author!.trim()],
+      authors: _authorsOf(author),
     ),
     sections: sections,
     source: SourceKind.pdf,
@@ -1715,3 +1715,9 @@ int? scanPageOf(Book book, ReadingCursor cursor) {
   final b = s.blocks[cursor.blockIndex.clamp(0, s.blocks.length - 1)];
   return int.tryParse(b.id.substring(_scanBlock.length));
 }
+
+/// Everyone in [author], which is one line for them all: "Ada Reed; Tom Vane".
+List<String> _authorsOf(String? author) => [
+      for (final a in (author ?? '').split(';'))
+        if (a.trim().isNotEmpty) a.trim(),
+    ];

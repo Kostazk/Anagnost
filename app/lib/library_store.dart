@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier, listEquals, visible
 import 'package:flutter/services.dart' show BackgroundIsolateBinaryMessenger, MethodChannel, RootIsolateToken;
 import 'package:tomevoice_document/tomevoice_document.dart';
 
-import 'academic.dart' show readsAcademic;
+import 'academic.dart' show academicRules, readsAcademic;
 import 'article.dart' show shortSiteName;
 import 'article_recording.dart';
 import 'audiobook.dart' show audiobookLayout;
@@ -5025,6 +5025,7 @@ class LibraryEntry {
         if (anthology) 'anthology': true,
         if (side != null) 'literature': side,
         if (paper != null) 'paper': paper,
+        if (paper == false) 'paperBy': academicRules,
         if (kind != null) 'kind': kind!.name,
         if (video != null) 'video': video!.toJson(),
         if (tags.isNotEmpty) 'tags': tags,
@@ -5078,7 +5079,11 @@ class LibraryEntry {
         siteIcon: json['siteIcon'] as String?,
         anthology: json['anthology'] == true,
         side: json['literature'] is bool ? json['literature'] as bool : null,
-        paper: json['paper'] is bool ? json['paper'] as bool : null,
+        paper: switch (json['paper']) {
+          true => true,
+          false when json['paperBy'] == academicRules => false,
+          _ => null,
+        },
         kind: SaveKind.named(json['kind']),
         video: SavedVideo.fromJson(json['video']),
         tags: [
