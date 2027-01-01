@@ -251,12 +251,25 @@ void main() {
     expect(jobs.serviceProblem, contains('Enough for now'));
   });
 
+  test('a key with no credit left is not waited for', () async {
+    service.answer = (_) => throw const AiError(AiFailure.quota, 'Nothing left',
+        status: 429, retryAfter: Duration(minutes: 30), unpaid: true);
+    final jobs = made();
+    final rice = await article('rice');
+    await jobs.summarise(store, rice);
+    expect(await summaryOf(jobs, rice), 'The phone says.');
+    expect(service.sent, hasLength(1));
+    expect(jobs.serviceProblem, contains('no credit left'));
+  });
+
   test('why a service did not write it, in words', () {
     String why(AiError? last, [DateTime? until]) => whyNotOnline(AiResting(AiJob.summariser, until, last: last));
     expect(why(const AiError(AiFailure.network, 'errno 7')), 'The service could not be reached.');
     expect(why(const AiError(AiFailure.server, 'Late', slow: true)), 'The service took too long to answer.');
     expect(why(const AiError(AiFailure.server, 'Overloaded')), 'The service failed: Overloaded');
     expect(why(const AiError(AiFailure.request, 'No such model')), contains('No such model'));
+    expect(why(const AiError(AiFailure.quota, 'Go to https://ai.test', unpaid: true)),
+        allOf(contains('no credit left'), isNot(contains('http'))));
     expect(why(null), contains('No key'));
     expect(why(null, DateTime(2027)), contains('resting'));
   });

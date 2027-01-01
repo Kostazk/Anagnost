@@ -109,6 +109,9 @@ String whyNotOnline(AiResting e) {
   final last = e.last;
   if (last == null) return e.until == null ? 'No key of yours can write summaries now.' : 'Your key is resting.';
   if (last.slow) return 'The service took too long to answer.';
+  if (last.unpaid) {
+    return 'The key has no credit left. Add some where you got the key, or choose another in Settings, Article models.';
+  }
   return switch (last.kind) {
     AiFailure.network => 'The service could not be reached.',
     AiFailure.quota => 'The service says the key has used its quota for now: ${last.message}',

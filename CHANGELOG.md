@@ -23,8 +23,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   bookmark opened on the pages comes up where its words are, not at the top of the page. A scan, and most formulas, have
   no letters to light.
 - **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
-  service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
-  writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret
+  service, long articles are summarised as you add them, charger or not. When the service cannot be reached, or the key
+  has no credit left, the phone writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret
   shelf. Off until you choose it.
 - **Two copies of one piece become one.** Save a paper's page for its abstract, and its PDF later, and the abstract goes
   into the paper, with your tags, highlights, notes and journal: a message says so, with Undo. That is done without

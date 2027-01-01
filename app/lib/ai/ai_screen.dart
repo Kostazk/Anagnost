@@ -626,6 +626,7 @@ class _KeySheetState extends State<KeySheet> {
         _checkNote = switch (e.kind) {
           AiFailure.refused => 'The provider refused this key: ${e.message}',
           AiFailure.network => 'The provider could not be reached. Is the phone online, and the address right?',
+          AiFailure.quota when e.unpaid => 'The key works, but it has no credit left: add some where you got it.',
           AiFailure.quota => 'The key works, but its quota is used up for now.',
           _ => e.message,
         };

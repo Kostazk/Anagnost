@@ -102,7 +102,7 @@ enum AiFailure {
 }
 
 class AiError implements Exception {
-  const AiError(this.kind, this.message, {this.retryAfter, this.status, this.slow = false});
+  const AiError(this.kind, this.message, {this.retryAfter, this.status, this.slow = false, this.unpaid = false});
 
   final AiFailure kind;
   final String message;
@@ -112,6 +112,10 @@ class AiError implements Exception {
   /// sending the same long prompt again, or to another key, pays for it
   /// twice. A smaller request is the cure.
   final bool slow;
+
+  /// The account has nothing left to pay with: a quota that does not come
+  /// back by being waited for, only once its owner adds to it.
+  final bool unpaid;
 
   /// How long the key should rest, when the provider said or it can be told
   /// (a quota reset at the day's end).
@@ -656,6 +660,14 @@ AiUsage guessUsage(List<Map<String, Object?>> sent, String reply) {
   return AiUsage(input: (chars / 4).ceil(), output: (reply.length / 4).ceil(), guessed: true);
 }
 
+/// An account that has run dry, as the services say it: OpenAI's and
+/// Anthropic's, Google's for one paid ahead, OpenRouter's, DeepSeek's.
+final _ranDry = RegExp(
+  r'insufficient[ _](?:quota|credit|balance|funds)|'
+  r'\bcredits?(?: balance)?(?: (?:is|are|has|have|been))*(?: too low| depleted| exhausted| used up| run out)',
+  caseSensitive: false,
+);
+
 /// What an error response means for the key: spent, refused, a fault of
 /// the provider's or of the request. A spent quota says how long to rest
 /// when it can be told: the provider's Retry-After, Gemini's retryDelay,
@@ -683,10 +695,14 @@ AiError errorFromResponse(int status, String body, {String? retryAfter, DateTime
   final delay = RegExp(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"').firstMatch(body);
   if (rest == null && delay != null) rest = Duration(milliseconds: (double.parse(delay.group(1)!) * 1000).round());
 
+  // Asked again now and then, not every minute: only its owner can mend it.
+  if (status == 402 || status < 500 && _ranDry.hasMatch(body)) {
+    return AiError(AiFailure.quota, message.isEmpty ? 'The account has no credit left' : message,
+        retryAfter: const Duration(minutes: 30), status: status, unpaid: true);
+  }
   final spent = status == 429 ||
       lower.contains('resource_exhausted') ||
-      lower.contains('quota') && (status == 403 || status == 400) ||
-      lower.contains('insufficient_quota');
+      lower.contains('quota') && (status == 403 || status == 400);
   if (spent) {
     final daily = lower.contains('perday') || lower.contains('per day') || lower.contains('daily');
     if (daily && (rest == null || rest < const Duration(minutes: 10))) rest = untilQuotaDay(now ?? DateTime.now());

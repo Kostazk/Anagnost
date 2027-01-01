@@ -343,6 +343,22 @@ void main() {
       expect(day.retryAfter, const Duration(hours: 5, minutes: 2));
     });
 
+    test('an account with nothing left to pay with, which waiting does not mend', () {
+      for (final (status, said) in [
+        (429, '{"error":{"code":429,"message":"Your prepayment credits are depleted. Please go to https://ai.test/projects '
+            'to manage your billing.","status":"RESOURCE_EXHAUSTED"}}'),
+        (429, '{"error":{"message":"You exceeded your current quota, please check your plan","code":"insufficient_quota"}}'),
+        (400, '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to use it."}}'),
+        (402, '{"error":{"message":"Insufficient Balance"}}'),
+      ]) {
+        final e = errorFromResponse(status, said, retryAfter: '20');
+        expect((e.kind, e.unpaid, e.retryAfter), (AiFailure.quota, true, const Duration(minutes: 30)), reason: said);
+      }
+      // One that comes back by itself, and a service in trouble.
+      expect(errorFromResponse(429, '{"error":{"message":"You exceeded your current quota"}}').unpaid, isFalse);
+      expect(errorFromResponse(503, 'insufficient_quota').kind, AiFailure.server);
+    });
+
     test('refused, the provider failing, the request wrong', () {
       expect(errorFromResponse(401, '{"error":{"message":"Bad key"}}').kind, AiFailure.refused);
       expect(errorFromResponse(403, '{"error":{"message":"No access"}}').kind, AiFailure.refused);
