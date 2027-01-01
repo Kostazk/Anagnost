@@ -257,6 +257,27 @@ in Aa under *Show the real pages*, `pdf_look_sheet.dart`), kept in `prefs.json` 
   filter into a single pass where the page is drawn dark (`combinedMatrix`), and works on
   a PDF's pages, scans and pictures of pages alike.
 
+**The sentence being read, on the real page** (Anagnost, after 1.4.0). The text the voice
+reads has been cleaned, so a sentence no longer knows where it was printed. It is looked
+for again, a page at a time, when the page is about to be shown:
+
+- **`PdfWords.kt`** gives the page's words and a box round each, as fractions of the page as
+  it is shown (its crop box, turned as the page is). It is PdfBox again, so the letters are
+  the ones the text was made from.
+- **`page_words.dart`** (`PagePlaces.find`) looks for the sentences of the page's paragraphs,
+  and of the paragraphs that run on from the page before, among those words. Only letters and
+  digits are compared, without case, accents, spaces or hyphens, so what the clean-up joined,
+  mended or dropped does not matter. Long sentences that are on the page once are found
+  first; the rest are looked for near the ones around them, and what is not there whole is
+  looked for in pieces. On 18 papers, between 97.7% and 100% of the letters read were found;
+  the rest is nearly all formulas.
+- **`pdf_places.dart`** keeps the last 24 pages looked at and paints the light: washes that
+  darken a light page or lighten a dark one and leave the print as it is, or in the Lit look
+  the page paled round the sentence. `pages_view.dart` keeps the sentence in sight.
+
+A page with no letters (a scan), and a Bengali or Hindi PDF whose letters had to be mended,
+is shown as before, with nothing lit.
+
 **Scanned PDFs open at once** (2.7.0; [C-04](09-challenges-and-solutions.md#c-04)). A
 PDF whose pages are mostly pictures used to wait for OCR to read every page before it
 went on the shelf, which took over an hour for a long Bengali book. Now the import

@@ -46,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val pages = Executors.newSingleThreadExecutor()
+    private val pageWords = Executors.newSingleThreadExecutor()
     private var channel: MethodChannel? = null
     private var readerFullScreen = false
 
@@ -321,6 +322,25 @@ class MainActivity : FlutterActivity() {
                             main.post { result.error("PDF_PAGES", e.message ?: "Cannot look at the pages", null) }
                         }
                     }
+                }
+                // The words of a page and where they are, for the page view to
+                // light the sentence being read (PdfWords.kt). Apart from the
+                // drawing of pages, which it would hold up.
+                "pdfWords" -> {
+                    val path = call.argument<String>("path").orEmpty()
+                    val index = call.argument<Int>("page") ?: 0
+                    pageWords.execute {
+                        try {
+                            val found = PdfWords.of(this, path, index)
+                            main.post { result.success(found) }
+                        } catch (e: Throwable) {
+                            main.post { result.error("PDF_WORDS", e.message ?: "Cannot read the page", null) }
+                        }
+                    }
+                }
+                "pdfWordsClose" -> {
+                    pageWords.execute { PdfWords.close() }
+                    result.success(null)
                 }
                 // A scanned PDF read with OCR, in a foreground service (Ocr.kt).
                 "ocrStart" -> {
@@ -1999,6 +2019,8 @@ class MainActivity : FlutterActivity() {
         io.shutdown()
         pages.execute { PdfPages.close() }
         pages.shutdown()
+        pageWords.execute { PdfWords.close() }
+        pageWords.shutdown()
         super.onDestroy()
     }
 }

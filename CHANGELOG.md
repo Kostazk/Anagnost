@@ -15,6 +15,12 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   numbered headings are its chapters, equations on lines of their own and the labels of charts are not read aloud, lines
   about the journal are out of the text, and a list of references is known without a heading over it. The
   PDFs you have are read again the next time you open them, and what you highlighted or wrote in them stays with its words.
+- **The sentence being read, lit on the PDF's own page.** With Show the real pages on, the sentence and the word the
+  voice is at are highlighted on the page itself, by day and on a dark page, and in the Lit look the rest of the page
+  dims. Your saved highlights are there in their colours. The page goes with the voice: down a page taller than the
+  screen, over to the next in the middle of a sentence, and zoomed in, along the column, unless you are looking at
+  another part of it. Hold a sentence on the page for what holding it in the text offers. A scan, and most formulas, have
+  no letters to light.
 - **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
   writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret

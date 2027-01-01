@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -13,7 +14,10 @@ import 'page_crop.dart';
 import 'page_curl.dart';
 import 'paged_view.dart' show InstantPagePhysics, PageTurn;
 import 'pdf_look.dart';
+import 'pdf_places.dart';
 import 'prefs.dart';
+import 'reader_text.dart' show wordAt;
+import 'scheduler.dart' show WordMark;
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
@@ -30,6 +34,10 @@ class PdfPagesController {
   /// Show the page sentence [unit] is on, the place kept: a look around
   /// (a chapter, a search hit, a bookmark).
   void show(int unit) => _state?._show(unit);
+
+  /// The first sentence that begins on [page], once the page has been looked
+  /// at: in a long paragraph that began pages before, as good as any.
+  int? firstOn(int page) => _state?._places?.firstOn(page);
 }
 
 /// Black print on white paper as [ink] on [paper], and every colour between
@@ -70,7 +78,10 @@ const _dimmed = ColorFilter.matrix(_dimmedMatrix);
 
 /// A PDF as its real pages: the layout, pictures and typography of the
 /// original, while the voice keeps reading the extracted text. The page being
-/// read is outlined in amber and followed as the voice moves on.
+/// read is outlined in amber, its sentence and word lit on it ([light], see
+/// pdf_places.dart), and followed as the voice moves on: from page to page,
+/// down a page taller than the screen, and over one zoomed in while the
+/// sentence before was in sight.
 ///
 /// Each page zooms: pinch it, or tap twice to look closer and twice to come
 /// back. A page zoomed in moves under the finger, and the book does not turn
@@ -97,6 +108,8 @@ class PdfPagesView extends StatefulWidget {
     required this.detached,
     required this.onTapPage,
     this.onHoldPage,
+    this.onHoldWord,
+    this.light,
     this.controller,
     this.turn,
     this.spread = false,
@@ -128,6 +141,13 @@ class PdfPagesView extends StatefulWidget {
 
   /// Press and hold on a page; [onTapPage] when not given.
   final ValueChanged<int>? onHoldPage;
+
+  /// Press and hold on a sentence of the page, and the word under the finger.
+  /// Where none was found, it is [onHoldPage].
+  final void Function(int unit, String word)? onHoldWord;
+
+  /// What is lit on the pages; null for nothing.
+  final PdfLight? light;
   final PdfPagesController? controller;
 
   /// Turned like a book's pages, one at a time (two in a [spread]), instead
@@ -230,11 +250,27 @@ class _PdfPagesViewState extends State<PdfPagesView> {
   /// Changed to bring every page back to its whole size.
   final _unzoom = ValueNotifier<int>(0);
 
+  /// Where the sentences are on the pages, when anything is lit there; the
+  /// light over each page on screen, and each page's zoom.
+  late final PdfPlaces? _places = widget.light == null ? null : (PdfPlaces(widget.path, widget.layout)..addListener(_follow));
+  final _lights = <int, PdfPageLightState>{};
+  final _zooms = <int, _ZoomPageState>{};
+
+  /// A page the voice went on to from one zoomed in with it: brought as
+  /// close, once it is there and the sentence on it is known.
+  ({int page, double scale})? _carry;
+
+  /// The sentence (and the line of it) last scrolled to: one the list could
+  /// not bring further was asked for again with every word.
+  (int, int)? _brought;
+
   @override
   void initState() {
     super.initState();
     widget.controller?._state = this;
     widget.cursor.addListener(_onCursor);
+    widget.light?.word.addListener(_onWord);
+    widget.light?.marked.addListener(_follow);
     widget.detached.addListener(_onDetached);
     ListeningPrefs.revision.addListener(_onPrefs);
     pdfLookMoved.addListener(_onPrefs);
@@ -247,12 +283,24 @@ class _PdfPagesViewState extends State<PdfPagesView> {
       if (old.controller?._state == this) old.controller?._state = null;
       widget.controller?._state = this;
     }
+    if (old.light?.word != widget.light?.word) {
+      old.light?.word.removeListener(_onWord);
+      widget.light?.word.addListener(_onWord);
+    }
+    if (old.light?.marked != widget.light?.marked) {
+      old.light?.marked.removeListener(_follow);
+      widget.light?.marked.addListener(_follow);
+    }
+    _places?.layout = widget.layout;
   }
 
   @override
   void dispose() {
     if (widget.controller?._state == this) widget.controller?._state = null;
     widget.cursor.removeListener(_onCursor);
+    widget.light?.word.removeListener(_onWord);
+    widget.light?.marked.removeListener(_follow);
+    _places?.dispose();
     widget.detached.removeListener(_onDetached);
     ListeningPrefs.revision.removeListener(_onPrefs);
     pdfLookMoved.removeListener(_onPrefs);
@@ -270,6 +318,18 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     if (cut.margins != PageMargins.off) {
       final plan = await _planOf(cut, info);
       if (_cut == cut) _plan = plan;
+    }
+    // Left in a paragraph that runs over a page: which of the two it is on is
+    // asked first, rather than opened on one and turned to the other. Not for
+    // long.
+    final places = _places, unit = widget.cursor.value;
+    if (places != null && widget.layout.hasPages && unit < widget.layout.units.length) {
+      for (var i = 0; i < 3 && !_gone && places.pageOf(unit) == null; i++) {
+        final (first, last) = places.spanOf(unit);
+        final page = [for (var p = first; p <= last; p++) p].where((p) => places.of(p) == null).firstOrNull;
+        if (page == null) break;
+        await places.want(page).timeout(const Duration(milliseconds: 400), onTimeout: () {});
+      }
     }
     return info;
   }
@@ -486,17 +546,128 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     final l = widget.layout;
     if (l.units.isEmpty || _pageCount == 0) return 0;
     final u = unit.clamp(0, l.units.length - 1);
-    if (l.hasPages) return l.unitPage[u].clamp(0, _pageCount - 1);
+    if (l.hasPages) {
+      final page = _places?.pageOf(u, offset: u == widget.cursor.value ? _said(u) : 0);
+      return (page ?? l.unitPage[u]).clamp(0, _pageCount - 1);
+    }
     // Parsed before page numbers were kept: place by position in the book.
     return (u * _pageCount ~/ l.units.length).clamp(0, _pageCount - 1);
   }
 
-  void _onCursor() {
-    final page = _pageOf(widget.cursor.value);
-    if (page == _current) return;
-    setState(() => _current = page);
-    if (!widget.detached.value) _reveal(page);
+  /// How far the voice is through sentence [unit].
+  int _said(int unit) {
+    final word = widget.light?.word.value ?? WordMark.none;
+    return word.unit == unit ? math.max(0, word.start) : 0;
   }
+
+  void _onCursor() => _follow();
+
+  void _onWord() {
+    if (widget.light?.word.value.unit == widget.cursor.value) _follow();
+  }
+
+  /// The page the voice is on, and its sentence on the page, kept in sight as
+  /// it reads on, and as where the sentences are comes to be known.
+  void _follow() {
+    if (!mounted || _pageCount == 0) return;
+    final page = _pageOf(widget.cursor.value);
+    final together = !widget.detached.value;
+    if (page != _current) {
+      final close = together ? _zooms[_current]?.withVoice : null;
+      setState(() => _current = page);
+      if (together) {
+        _carry = close == null ? null : (page: page, scale: close);
+        _reveal(page);
+      }
+    } else if (together) {
+      _keepInSight();
+    }
+    _lookAhead();
+  }
+
+  /// The page being read is looked at for its sentences, and then the next.
+  void _lookAhead() {
+    final places = _places;
+    if (places == null) return;
+    for (final page in [_current + 1, _current]) {
+      if (page < _pageCount && places.of(page) == null) unawaited(places.want(page));
+    }
+  }
+
+  /// A page's light has come on screen.
+  void _onLight(int page) {
+    if (!mounted || page != _current) return;
+    _lookAhead();
+    if (!widget.detached.value) _keepInSight();
+  }
+
+  /// The sentence being read where it is lit on page [_current], and as much
+  /// of it as is to be in sight: all of it when it fits in [room], or else
+  /// the line being said. Null when it is not lit there.
+  ({Rect sentence, Rect need})? _lit(Size room) {
+    final light = _lights[_current], unit = widget.cursor.value;
+    if (light == null || widget.light?.marked.value != unit) return null;
+    final sentence = light.boundsOf(unit);
+    if (sentence == null) return null;
+    if (sentence.height <= room.height && sentence.width <= room.width) return (sentence: sentence, need: sentence);
+    final word = widget.light!.word.value;
+    final said = word.unit == unit && word.end > word.start ? light.boundsOf(unit, word.start, word.end) : null;
+    final first = widget.layout.units[unit].text.indexOf(' ');
+    return (sentence: sentence, need: said ?? light.boundsOf(unit, 0, first < 1 ? null : first) ?? sentence);
+  }
+
+  /// Brings the sentence being read into sight on its page: down a page
+  /// taller than the screen, or over one zoomed in.
+  void _keepInSight() {
+    final zoom = _zooms[_current];
+    if (zoom != null) {
+      final carry = _carry;
+      final on = _lit(zoom.room(carry?.scale));
+      if (on == null) return;
+      if (carry != null && carry.page == _current) {
+        // Not while the book is still turning to it.
+        if (_moving) return;
+        _carry = null;
+        zoom.follow(on.need, across: on.sentence, scale: carry.scale);
+        return;
+      }
+      zoom.follow(on.need, across: on.sentence);
+    }
+    if (widget.turn != null || _zoomed.isNotEmpty || _moving || !_scroll.isAttached) return;
+    final at = _alignment(_current);
+    if (at == null) return;
+    _moveTo(_current, at);
+  }
+
+  /// Turning or scrolling to a page the voice went on to.
+  bool _moving = false;
+
+  /// Where the scrolled page [page] is put for its sentence to be in sight;
+  /// null when it is, or is not known. [turned]: the page is being gone to,
+  /// and stands at its top if the sentence is in sight so.
+  double? _alignment(int page, {bool turned = false}) {
+    final light = _lights[page];
+    final list = context.findRenderObject();
+    if (light == null || page != _current || list is! RenderBox || !list.hasSize) return null;
+    final height = list.size.height;
+    final low = widget.inset.top + 4, high = height - widget.inset.bottom - 20;
+    final on = high - low < 80 ? null : _lit(Size(double.infinity, high - low));
+    final shown = on == null ? null : light.onScreen(on.need);
+    final whole = light.onScreen(Offset.zero & (light.context.size ?? Size.zero));
+    if (on == null || shown == null || whole == null) return null;
+    final top = list.localToGlobal(Offset.zero).dy;
+    // The page's border stands round its picture.
+    final now = turned ? height * _pageTop + 3 : whole.top - top;
+    final need = shown.top - whole.top;
+    if (now + need >= low && now + need + shown.height <= high) return null;
+    final line = (widget.cursor.value, need.round());
+    if (!turned && line == _brought) return null;
+    _brought = line;
+    return (low + math.min((high - low) * 0.25, high - low - shown.height) - need - 3) / height;
+  }
+
+  /// Where a page gone to has its top, in screens.
+  static const _pageTop = 0.02;
 
   final _curl = CurlController();
   late final _turner = PageController(initialPage: (_start ?? _current) ~/ _per);
@@ -507,7 +678,18 @@ class _PdfPagesViewState extends State<PdfPagesView> {
       _showWhenOpen = unit;
       return;
     }
-    _reveal(_pageOf(unit), force: true);
+    final page = _pageOf(unit);
+    _reveal(page, force: true);
+    // In a paragraph that runs over a page, it may be on the next.
+    final places = _places;
+    if (places == null || !widget.layout.hasPages || unit < 0 || unit >= widget.layout.units.length) return;
+    final (first, last) = places.spanOf(unit);
+    if (first == last || places.pageOf(unit) != null) return;
+    unawaited(Future.wait([for (var p = first; p <= last; p++) places.want(p)]).then((_) {
+      if (!mounted) return;
+      final found = _pageOf(unit);
+      if (found != page) _reveal(found, force: true);
+    }));
   }
 
   /// The pages were turned by a finger since they last settled.
@@ -539,11 +721,13 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     if (widget.turn != null) {
       final item = page ~/ _per;
       if (widget.turn == PageTurn.curl) {
+        _moving = _curl.index != item;
         _curl.turnTo(item);
       } else if (_turner.hasClients) {
         final near = (_turner.page?.round() ?? item) - item;
         if (near.abs() == 1 && widget.turn == PageTurn.slide && !Motion.reduced(context)) {
-          unawaited(_turner.animateToPage(item, duration: Motion.standard, curve: Motion.out));
+          _moving = true;
+          unawaited(_turner.animateToPage(item, duration: Motion.standard, curve: Motion.out).whenComplete(_moved));
         } else {
           _turner.jumpToPage(item);
         }
@@ -556,22 +740,42 @@ class _PdfPagesViewState extends State<PdfPagesView> {
         if (p.index == page && p.itemLeadingEdge >= -0.05 && p.itemTrailingEdge <= 1.05) return;
       }
     }
+    _brought = null;
+    _moveTo(page, _alignment(page, turned: true) ?? _pageTop);
+  }
+
+  /// Scrolls page [page] to stand with its top at [alignment], in screens.
+  void _moveTo(int page, double alignment) {
     _programmatic = true;
     // Far away or motion turned down: straight there, without the list's
     // cross-fade of two copies of the pages.
     if (!_positions.itemPositions.value.any((p) => p.index == page) || Motion.reduced(context)) {
-      _scroll.jumpTo(index: page, alignment: 0.02);
+      _scroll.jumpTo(index: page, alignment: alignment);
       _programmatic = false;
+      _moved();
       return;
     }
+    _moving = true;
     unawaited(_scroll
         .scrollTo(
           index: page,
-          alignment: 0.02,
+          alignment: alignment,
           duration: Motion.follow,
           curve: Curves.easeInOutCubic,
         )
-        .whenComplete(() => _programmatic = false));
+        .whenComplete(() {
+          _programmatic = false;
+          _moved();
+        }));
+  }
+
+  /// Come to rest where the voice went: the sentence there is brought into
+  /// sight, if it is not.
+  void _moved() {
+    _moving = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !widget.detached.value) _keepInSight();
+    });
   }
 
   /// A page on or back by a key, a tap at a side or TalkBack, as the text's
@@ -614,6 +818,53 @@ class _PdfPagesViewState extends State<PdfPagesView> {
 
   /// The paper behind a page: white, or the dark tone's.
   Color get _paper => widget.dark?.paper ?? Colors.white;
+
+  /// [picture], the page as [shown], with the light over it. [whole]: it
+  /// stands whole in the middle of its place, and does not fill it.
+  Widget _lighted(int index, ShownPage shown, Widget picture, {required bool whole}) {
+    final light = widget.light, places = _places;
+    if (light == null || places == null) return picture;
+    final crop = shown.crop;
+    final aspect = index < _aspects.length ? _aspects[index] : 0.75;
+    final night = widget.dark != null && !widget.printed;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        picture,
+        PdfPageLight(
+          key: ValueKey(index),
+          page: index,
+          shown: shown,
+          aspect: whole ? aspect * (crop == null ? 1 : crop.width / crop.height) : null,
+          places: places,
+          light: light,
+          pages: _lights,
+          // A scan's page at night is a light one, turned down.
+          paper: widget.dark != null && widget.printed ? const Color(0xFFB8B8B8) : _paper,
+          night: night,
+          onReady: _onLight,
+        ),
+      ],
+    );
+  }
+
+  /// Held: what to do with the sentence under the finger, or with the page
+  /// where there is none.
+  Future<void> _hold(int page, Offset global) async {
+    final places = _places, onWord = widget.onHoldWord;
+    if (places != null && onWord != null) {
+      if (places.of(page) == null) {
+        await places.want(page).timeout(const Duration(seconds: 1), onTimeout: () {});
+        if (!mounted) return;
+      }
+      if (_lights[page]?.at(global) case final at?) {
+        onWord(at.unit, wordAt(widget.layout.units[at.unit].text, at.offset));
+        return;
+      }
+    }
+    unawaited(HapticFeedback.selectionClick());
+    (widget.onHoldPage ?? widget.onTapPage)(page);
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
@@ -693,20 +944,20 @@ class _PdfPagesViewState extends State<PdfPagesView> {
           _warm(context, start + 1, pages, w / per);
           void settled(int i, {required bool byHand}) {
             _warm(context, i + 1, pages, w / per);
+            if (byHand) unawaited(_places?.want(i * per) ?? Future.value());
             widget.onTurned?.call(i * per, byHand: byHand);
+            _moved();
           }
 
           Widget leaf(BuildContext context, int i, int side) {
             final page = i * per + side;
             if (page >= pages) return const SizedBox.shrink();
             return GestureDetector(
-              onLongPress: () {
-                unawaited(HapticFeedback.selectionClick());
-                (widget.onHoldPage ?? widget.onTapPage)(page);
-              },
+              onLongPressStart: (d) => unawaited(_hold(page, d.globalPosition)),
               child: _ZoomPage(
                 key: ValueKey(page),
                 page: page,
+                zooms: _zooms,
                 unzoom: _unzoom,
                 onZoom: _onZoom,
                 // Two taps zoom where one does nothing else: between the
@@ -716,7 +967,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
                   final x = (side + at.dx / size.width) / per;
                   return x >= 0.28 && x <= 0.72;
                 },
-                child: _ink(_image(context, page, w / per)),
+                child: _image(context, page, w / per),
               ),
             );
           }
@@ -818,13 +1069,18 @@ class _PdfPagesViewState extends State<PdfPagesView> {
         final number = Center(
           child: Text('${index + 1}', style: Skin.meta(context, color: Skin.inkFaint, size: 11)),
         );
-        if (shown == null) return number;
-        return Image.file(
-          File(shown.file),
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-          frameBuilder: fadeInOver(number),
+        if (shown == null) return _ink(number);
+        return _lighted(
+          index,
+          shown,
+          _ink(Image.file(
+            File(shown.file),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            frameBuilder: fadeInOver(number),
+          )),
+          whole: true,
         );
       },
     );
@@ -847,10 +1103,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
           // reads from the page, as its label says.
           return GestureDetector(
             onTap: widget.onTap,
-            onLongPress: () {
-              unawaited(HapticFeedback.selectionClick());
-              (widget.onHoldPage ?? widget.onTapPage)(index);
-            },
+            onLongPressStart: (d) => unawaited(_hold(index, d.globalPosition)),
             child: Semantics(
               button: true,
               label: 'Page ${index + 1}. Double tap to read from here',
@@ -871,11 +1124,12 @@ class _PdfPagesViewState extends State<PdfPagesView> {
                   child: _ZoomPage(
                     key: ValueKey(index),
                     page: index,
+                    zooms: _zooms,
                     unzoom: _unzoom,
                     onZoom: _onZoom,
                     // A tap on the scrolling pages does nothing else.
                     quiet: (_, __) => true,
-                    child: _ink(_PageImage(
+                    child: _PageImage(
                       id: _keyOf(index, px),
                       want: () => _want(index, px),
                       letGo: _letGo,
@@ -883,18 +1137,24 @@ class _PdfPagesViewState extends State<PdfPagesView> {
                         final number = Center(
                           child: Text('${index + 1}', style: Skin.meta(context, color: Skin.inkFaint, size: 11)),
                         );
-                        if (shown == null) return number;
+                        if (shown == null) return _ink(number);
+                        final whole = cut != null && shown.crop == null;
                         // The page fades in over its number as it decodes,
                         // instead of popping over it.
-                        return Image.file(
-                          File(shown.file),
-                          fit: cut != null && shown.crop == null ? BoxFit.contain : BoxFit.fill,
-                          gaplessPlayback: true,
-                          filterQuality: FilterQuality.medium,
-                          frameBuilder: fadeInOver(number),
+                        return _lighted(
+                          index,
+                          shown,
+                          _ink(Image.file(
+                            File(shown.file),
+                            fit: whole ? BoxFit.contain : BoxFit.fill,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.medium,
+                            frameBuilder: fadeInOver(number),
+                          )),
+                          whole: whole,
                         );
                       },
-                    )),
+                    ),
                   ),
                 ),
               ),
@@ -1016,6 +1276,7 @@ class _ZoomPage extends StatefulWidget {
   const _ZoomPage({
     super.key,
     required this.page,
+    this.zooms,
     required this.unzoom,
     required this.onZoom,
     required this.quiet,
@@ -1023,6 +1284,10 @@ class _ZoomPage extends StatefulWidget {
   });
 
   final int page;
+
+  /// The pages there are now, by number, when the voice is to be followed
+  /// over them: this one is put in, and taken out as it goes.
+  final Map<int, _ZoomPageState>? zooms;
 
   /// Brings the page back to its whole size each time it changes.
   final Listenable unzoom;
@@ -1075,6 +1340,7 @@ class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixi
     super.initState();
     _zoom.addListener(_onZoom);
     widget.unzoom.addListener(_whole);
+    widget.zooms?[widget.page] = this;
   }
 
   @override
@@ -1089,6 +1355,7 @@ class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixi
   @override
   void dispose() {
     widget.unzoom.removeListener(_whole);
+    if (widget.zooms?[widget.page] == this) widget.zooms?.remove(widget.page);
     _tapWindow?.cancel();
     _glide.dispose();
     _zoom.dispose();
@@ -1131,6 +1398,64 @@ class _ZoomPageState extends State<_ZoomPage> with SingleTickerProviderStateMixi
   void _onGlide() {
     final tween = _tween;
     if (tween != null) _zoom.value = tween.transform(Motion.out.transform(_glide.value));
+  }
+
+  /// What the voice was reading here last, in the page's own place.
+  Rect? _with;
+
+  /// The zoom as it is, or as it will be once it has glided there.
+  Matrix4 get _going => _glide.isAnimating ? (_tween?.end ?? _zoom.value) : _zoom.value;
+
+  /// How much of the page is in sight at zoom [scale] (now, when null).
+  Size room(double? scale) {
+    final size = context.size ?? Size.zero;
+    final s = scale ?? _going.getMaxScaleOnAxis();
+    return Size(size.width * 0.96 / s, size.height * (s > 1.01 ? 0.8 : 1) / s);
+  }
+
+  bool _inSight(Rect r) => (Offset.zero & (context.size ?? Size.zero)).overlaps(MatrixUtils.transformRect(_going, r));
+
+  /// How far zoomed in the page is, with what the voice reads in sight; null
+  /// when it is whole, or another part of it is being looked at.
+  double? get withVoice {
+    final at = _with;
+    return _zoomed && at != null && _inSight(at) ? _going.getMaxScaleOnAxis() : null;
+  }
+
+  /// The voice reads [to], in the page's own place: zoomed in, the page goes
+  /// with it, as long as what it read before was in sight. Someone looking
+  /// at a picture elsewhere on it is left there. [across]: the whole
+  /// sentence, whose sides are kept in sight when they fit; [scale]: brought
+  /// as close as this, from the page before.
+  void follow(Rect to, {required Rect across, double? scale}) {
+    final before = _with;
+    _with = to;
+    final size = context.size;
+    if (size == null || size.isEmpty || scale == null && (!_zoomed || before == null || !_inSight(before))) return;
+    final m = _going;
+    final s = scale ?? m.getMaxScaleOnAxis();
+    var x = m.storage[12], y = m.storage[13];
+    final side = size.width * 0.02;
+    if (across.width * s > size.width - side * 2 && across.width * s < size.width * 1.08) {
+      // A column about as wide as the screen: in the middle of it, and there
+      // for every sentence of it.
+      x = (size.width - across.width * s) / 2 - across.left * s;
+    } else if (across.width * s <= size.width - side * 2) {
+      if (across.right * s + x > size.width - side) x = size.width - side - across.right * s;
+      if (across.left * s + x < side) x = side - across.left * s;
+    } else if (to.right * s + x > size.width - side || to.left * s + x < side) {
+      // A line longer than the screen: the word near its left side, with the
+      // words that come after it in sight too, and the page then left still
+      // until the voice has read up to the other side.
+      x = side * 5 - to.left * s;
+    }
+    final low = size.height * 0.06, high = size.height * 0.88;
+    if (to.top * s + y < low || to.bottom * s + y > high) {
+      y = low + math.max(0, math.min(size.height * 0.16, high - low - to.height * s)) - to.top * s;
+    }
+    final next = _fit(s, Offset(x, y));
+    if (scale == null && (next.storage[12] - m.storage[12]).abs() < 2 && (next.storage[13] - m.storage[13]).abs() < 2) return;
+    _glideTo(next);
   }
 
   /// Back to the whole page (the book moved on).

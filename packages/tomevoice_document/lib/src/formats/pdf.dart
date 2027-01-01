@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../build.dart';
+import '../formula_letters.dart';
 import '../model.dart';
 import '../paper_ids.dart';
 import '../references.dart';
@@ -748,30 +749,7 @@ List<_Line> _linesOf(String page, List<int>? layout, [List<int>? raised, List<in
 /// out as U+0018). The letters of a formula are the plain ones: no voice
 /// says the slanted C and O of CO₂, and no search finds them.
 String _readable(String line) =>
-    line.replaceAll(_unreadable, '').replaceAllMapped(_mathLetters, (m) => _plainLetter(m[0]!.runes.first)).trim();
-
-/// Unicode's letters and digits for formulas: bold, slanted, script, and so
-/// on, each alphabet after the other.
-final _mathLetters = RegExp('[\u{1D400}-\u{1D7FF}]', unicode: true);
-
-/// A formula's letter as the plain one it is: fifty-two Latin letters to a
-/// style, fifty-eight Greek ones (the capitals, the small ones, and a few
-/// shapes of those), ten digits.
-String _plainLetter(int rune) {
-  final n = rune - 0x1D400;
-  if (n < 0x2A4) {
-    final k = n % 52;
-    return String.fromCharCode(k < 26 ? 0x41 + k : 0x61 + k - 26);
-  }
-  if (n < 0x2A6) return n == 0x2A4 ? 'ı' : 'ȷ';
-  if (n >= 0x3CE) return String.fromCharCode(0x30 + (n - 0x3CE) % 10);
-  final k = (n - 0x2A8) % 58;
-  if (k == 17) return 'Θ';
-  if (k < 25) return String.fromCharCode(0x391 + k);
-  if (k == 25) return '∇';
-  if (k < 51) return String.fromCharCode(0x3B1 + k - 26);
-  return const ['∂', 'ε', 'θ', 'κ', 'φ', 'ρ', 'π'][k - 51];
-}
+    line.replaceAll(_unreadable, '').replaceAllMapped(mathLetters, (m) => plainLetter(m[0]!.runes.first)).trim();
 
 /// [line] with the [runs] set raised in it that are notes' marks shown and
 /// not said ("before Michaelmas,¹ and"), on a page with the notes numbered

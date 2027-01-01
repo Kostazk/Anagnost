@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:tomevoice_audio/tomevoice_audio.dart';
-import 'package:tomevoice_document/tomevoice_document.dart' show mendIndicPdf, pdfHasIndic, wordSpans;
+import 'package:tomevoice_document/tomevoice_document.dart' show PageWords, mendIndicPdf, pdfHasIndic, wordSpans;
 
 import 'cloud_voices.dart';
 import 'eleven_labs.dart';
@@ -885,6 +885,16 @@ class SpeechService {
         },
     ];
   }
+
+  /// The words of page [page] and where they are (PdfWords.kt); none on a
+  /// page without letters. Throws when the phone could not read the file.
+  Future<PageWords> pdfWords(String path, int page) async {
+    final raw = await _channel.invokeMethod<Object?>('pdfWords', {'path': path, 'page': page});
+    return PageWords.fromPlatform(raw) ?? PageWords(const [], const []);
+  }
+
+  /// Done with [pdfWords] for now: the file it keeps open is let go.
+  Future<void> pdfWordsClose() => _channel.invokeMethod<void>('pdfWordsClose');
 
   // ------------------------------------------------------------- pipeline
 

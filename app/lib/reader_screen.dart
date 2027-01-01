@@ -62,6 +62,7 @@ import 'page_style.dart';
 import 'page_tone.dart';
 import 'paged_view.dart';
 import 'pages_view.dart';
+import 'pdf_places.dart';
 import 'prefs.dart';
 import 'problem_notes.dart';
 import 'quote_sheet.dart';
@@ -2026,18 +2027,23 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (_looking) {
       _detached.value = true;
     } else {
-      _reader.moveQuietly(_l.unitForPage(page));
+      _reader.moveQuietly(_firstOnPage(page));
     }
     _autoNewPage();
   }
 
-  /// Press and hold on a PDF's real page: what to do there, not a reading
-  /// from its top at once. The page's picture does not say which sentence
-  /// lies where, so one is picked on the text, at that page, where holding
-  /// a sentence offers all it does.
+  /// The sentence a PDF's page is read from: the first that begins on it, or
+  /// before its sentences are found, the first paragraph that does.
+  int _firstOnPage(int page) => _pdf.firstOn(page) ?? _l.unitForPage(page);
+
+  /// Press and hold on a PDF's real page where no sentence is under the
+  /// finger (one is held as on the text, see [_onLongPress]): what to do
+  /// there, not a reading from its top at once. Of a page whose sentences
+  /// were not found (a scan), one is picked on the text, at that page, where
+  /// holding a sentence offers all it does.
   Future<void> _onHoldPage(int page) async {
     if (!mounted || _l.isEmpty) return;
-    final unit = _l.unitForPage(page);
+    final unit = _firstOnPage(page);
     final picked = await showModalBottomSheet<String>(
       context: context,
       sheetAnimationStyle: sheetMotion(context),
@@ -3151,8 +3157,19 @@ class _ReaderScreenState extends State<ReaderScreen>
             layout: _l,
             cursor: _cursor,
             detached: _detached,
-            onTapPage: (page) => _reader.goTo(_l.unitForPage(page), play: true),
+            onTapPage: (page) => _reader.goTo(_firstOnPage(page), play: true),
             onHoldPage: (page) => unawaited(_onHoldPage(page)),
+            onHoldWord: _onLongPress,
+            light: PdfLight(
+              marked: _marked,
+              word: _player.word,
+              highlights: _highlights,
+              dim: _dim,
+              accent: _style.look.accent,
+              sentenceWash: _style.look.sentenceWash,
+              wordWash: _style.look.wordWash,
+              litInk: _style.look.chapterHeading.color,
+            ),
             controller: _pdf,
             turn: _prefs.pages ? PageTurn.byName(_prefs.pageTurn) : null,
             spread: _pdfSpread,
