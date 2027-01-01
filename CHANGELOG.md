@@ -19,6 +19,15 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
   writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret
   shelf. Off until you choose it.
+- **Two copies of one piece become one.** Save a paper's page for its abstract, and its PDF later, and the abstract goes
+  into the paper, with your tags, highlights, notes and journal: a message says so, with Undo. That is done without
+  asking only when both give the same DOI, one is a short text that is nearly all in the other, and nothing you
+  highlighted would be lost. Anything less certain is only offered: "You may already have it" shows the two side by
+  side, to merge or to keep, and what you keep is not asked about again. Or choose two in the library and press Merge.
+  A merge can be undone for 30 days, from the menu of what it became. Only what you add is compared as it comes: two
+  copies you have already, or that Instapaper or a reading list brought, are in the View menu's Find duplicates.
+- **Report a problem says more.** With the errors, it lists what an AI service answered or why it did not, and the books
+  read again after an update, for you to copy or share. No title, text or key is in it, and nothing is sent from the app.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
   a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
   phone feels for a shake only while Anagnost is on the screen, and nothing is sent.

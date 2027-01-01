@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, isDateline, isPassage, isVerseClass, openingDates, repeatedOpening;
+import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, doiIn, isDateline, isPassage, isVerseClass, openingDates, repeatedOpening;
 
 import 'html_tree.dart';
 import 'sources/net.dart' show Net, friendlyError;
@@ -31,6 +31,7 @@ class Article {
     this.paywall = false,
     this.whole = false,
     this.scholarly = false,
+    this.doi,
     this.about,
     this.video,
   });
@@ -59,6 +60,9 @@ class Article {
 
   /// The page says it is a journal's article, a chapter or a thesis.
   final bool scholarly;
+
+  /// The paper's DOI, as the page gives it to library catalogues.
+  final String? doi;
 
   /// What there is to it, when that is more than its words.
   final String? about;
@@ -90,7 +94,7 @@ class Article {
   Article saying(String more) => Article(
         title: title, site: site, url: url, html: html, text: text, byline: byline, published: published,
         language: language, expectedWords: expectedWords, images: images, spare: spare, icons: icons,
-        webView: webView, paywall: paywall, whole: whole, scholarly: scholarly, video: video,
+        webView: webView, paywall: paywall, whole: whole, scholarly: scholarly, doi: doi, video: video,
         about: [if (about != null) about!, more].join('\n'),
       );
 
@@ -99,7 +103,7 @@ class Article {
         title: title, site: site, url: url, text: text, byline: writers, published: published,
         html: html.replaceFirst('</h1>\n', '</h1>\n<p>By ${_escape(writers)}</p>\n'),
         language: language, expectedWords: expectedWords, images: images, spare: spare, icons: icons,
-        webView: webView, paywall: paywall, whole: whole, scholarly: scholarly, video: video, about: about,
+        webView: webView, paywall: paywall, whole: whole, scholarly: scholarly, doi: doi, video: video, about: about,
       );
 
   /// Whether [name] is its title, or one of the two goes on where the other
@@ -1699,6 +1703,7 @@ Article extractArticle(String page, {
     language: language,
     expectedWords: meta.wordCount,
     scholarly: meta.scholarly,
+    doi: meta.doi,
     spare: opens ? [for (final u in leads) if (u != images['images/article-0']) u] : leads.skip(1).toList(),
     webView: webView,
     paywall: (words < 500 && _paywall.hasMatch(pageText)) || (words < 2000 && _cutOff.hasMatch(pageText)),
@@ -3096,7 +3101,7 @@ String videosAsCopied(String html) => html.replaceAll(' data-href="', ' $_embedH
 /// meta tags, schema.org data) and, failing that, its body.
 class _Meta {
   _Meta._(this.title, this.byline, this.site, this.published, this.bylineNodes,
-      this.language, this.wordCount, this.articleBody, this.pictures, this.scholarly);
+      this.language, this.wordCount, this.articleBody, this.pictures, this.scholarly, this.doi);
 
   final String title;
   final String? byline;
@@ -3115,6 +3120,9 @@ class _Meta {
   /// It gives itself out as a paper: in the names library catalogues and
   /// Google Scholar read, or schema.org's.
   final bool scholarly;
+
+  /// The DOI it gives there.
+  final String? doi;
 
   static _Meta read(HtmlNode doc, Uri url, String? fallbackTitle) {
     final metas = <String, String>{};
@@ -3242,6 +3250,7 @@ class _Meta {
           if (p != null && _clean(p).isNotEmpty) _clean(p),
       ],
       _ldType(article) == 'scholarlyarticle' || _paperNames.any(metas.containsKey),
+      doiIn(metas['citation_doi'] ?? metas['bepress_citation_doi'] ?? metas['prism.doi'] ?? ''),
     );
   }
 }

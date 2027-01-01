@@ -318,6 +318,7 @@ const keptOnPhone = {
   'voice-log.on',
   'tap-log.jsonl',
   'tap-log.on',
+  'work-log.jsonl',
   'online_voices',
   // Where what online voices said was kept before.
   'elevenlabs',
@@ -325,6 +326,9 @@ const keptOnPhone = {
   'dictionaries',
   // What lines up a recording with its article (recordings.dart): a download.
   'ear',
+  // The copies merged into others, for a month (library_store.dart): what was
+  // theirs is in those, and a library put back has its own.
+  'merged',
   // The Ads lab's switches (ads/ads.dart), the test app's own.
   'ads-lab.json',
   // What Play said of Premium (premium_store.dart): another phone asks again.

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../build.dart';
 import '../model.dart';
+import '../paper_ids.dart';
 import '../references.dart';
 import '../segment.dart';
 import 'text.dart';
@@ -41,8 +42,9 @@ const pdfParagraphMark = '\u2029';
 /// (pdf_apart.dart); letters a formula's font names are not lost, nor narrow
 /// spaces (PdfText.kt); 12: a paper's numbered headings, equations, chart
 /// labels, contents and lines about the journal are known for what they are,
-/// and its references without a heading over them (pdf_paper.dart)).
-const pdfParserVersion = 12;
+/// and its references without a heading over them (pdf_paper.dart); 13: the
+/// DOI on a paper's first page is kept (paper_ids.dart)).
+const pdfParserVersion = 13;
 
 /// How a PDF's lines are put in reading order where they sit side by side:
 /// as TomeVoice finds the page laid out, or as the book's reader said (its
@@ -484,6 +486,8 @@ Book bookFromPdfText({
           ? named
           : (titleFromFilename(filename) ?? (source == SourceKind.djvu ? 'Untitled DjVu' : 'Untitled PDF')),
       authors: _authorsOf(author),
+      // As printed: the reading leaves the journal's lines out.
+      dois: ownPaperIds(pages.firstWhere((p) => p.trim().isNotEmpty)),
     ),
     sections: chapters.isNotEmpty
         ? _sectionsFromOutline(paras, chapters)

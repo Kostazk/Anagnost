@@ -13,13 +13,17 @@ import 'safe_file.dart';
 /// memory and written a few seconds later with the others, so nothing ever
 /// waits on the disk.
 class NoteLog {
-  NoteLog({required this.logFile, required this.onFlag, required this.most});
+  NoteLog({required this.logFile, required this.onFlag, required this.most, this.always = false});
 
   /// The notes, one a line.
   final String logFile;
 
   /// There while the log is on.
   final String onFlag;
+
+  /// On by itself from the moment it is attached, no flag asked for: one
+  /// that is a few short lines a day.
+  final bool always;
 
   /// The most kept: one more pushes out the oldest.
   final int most;
@@ -49,7 +53,7 @@ class NoteLog {
     if (_dir?.path == dir.path) return;
     _dir = dir;
     try {
-      _on = await File('${dir.path}/$onFlag').exists();
+      _on = always || await File('${dir.path}/$onFlag').exists();
       final file = File('${dir.path}/$logFile');
       if (await file.exists()) {
         final read = <LogEvent>[];

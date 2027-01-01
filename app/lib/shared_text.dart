@@ -701,6 +701,7 @@ Future<SharedOutcome> _readLink(
       language: accepted.language,
       publicationDate: date == null ? null : DateTime.utc(date.year, date.month, date.day).toIso8601String().split('T').first,
       description: '${accepted.dateline}\n$url',
+      dois: [if (accepted.doi case final doi?) doi],
     ),
   );
   if (fetch && !file.pictured) {
@@ -937,8 +938,12 @@ Future<List<String>> _otherReadings(String html, Uri url) async {
 Future<Article> _extract(String html, Uri url, String? subject, bool images, bool webView, bool allowStub) =>
     Isolate.run(() => extractArticle(html, url: url, fallbackTitle: subject, includeImages: images, webView: webView, allowStub: allowStub));
 
-Future<LibraryEntry?> _known(LibraryStore store, String id) async =>
-    (await store.index(all: true)).entries.where((e) => e.id == id).firstOrNull;
+/// What the library has as [id]: itself, or what a copy with that id was merged
+/// into.
+Future<LibraryEntry?> _known(LibraryStore store, String id) async {
+  final here = (await store.index(all: true)).entries;
+  return here.where((e) => e.id == id).firstOrNull ?? here.where((e) => e.stoodFor(id)).firstOrNull;
+}
 
 /// The open Articles shelf, identified the same way when adding and displaying articles.
 bool isArticlesShelf(Category category) => !category.secret && category.name.trim().toLowerCase() == 'articles';

@@ -1,3 +1,5 @@
+import 'package:tomevoice_document/tomevoice_document.dart' show Book, PageAnchor, SourceKind, arxivDoi, ownPaperIds;
+
 import 'library_store.dart';
 import 'organise.dart';
 import 'reading_list.dart';
@@ -15,6 +17,40 @@ final _arxivIn = RegExp(r'arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5}|[a-z.-]+/\
 String? doiOf(Uri url) {
   final doi = _doiIn.stringMatch(Uri.decodeFull(url.path))?.toLowerCase();
   return doi?.replaceFirst(RegExp(r'(?:\.pdf|/(?:full|pdf|epdf|abstract|html|epub))?/?$'), '');
+}
+
+/// What [book] is known by wherever it is found: the DOI it gives as its own,
+/// that in the address it was read from, and arXiv's; none for most.
+List<String> worksOf(Book book) {
+  final at = isArticleBook(book) ? Uri.tryParse(book.metadata.identifier ?? '') : null;
+  final own = {
+    ...book.metadata.dois,
+    if (at != null) ...[
+      if (doiOf(at) case final doi?) doi,
+      if (_arxivIn.firstMatch('${at.host}${at.path}')?[1] case final number?) arxivDoi(number),
+    ],
+  };
+  if (own.isNotEmpty || book.source != SourceKind.pdf) return [...own];
+  // One read before its DOI was kept may still have it among the notes of its
+  // first page.
+  return ownPaperIds([
+    for (final s in book.sections.take(3))
+      for (final b in s.blocks)
+        if (b.anchor case PageAnchor(page: 0)) b.text,
+  ].join('\n'));
+}
+
+/// A preprint's DOI: what it came out as has another.
+final _preprint = RegExp(r'^10\.(?:48550|2139|31234|31235|31219|1101|20944|26434|21203|36227)/');
+
+/// Whether [a] and [b] say they are one work by a DOI both have; false when
+/// both came out under one and they are not the same; null when that says
+/// nothing.
+bool? sameDoi(LibraryEntry a, LibraryEntry b) {
+  final x = a.dois ?? const <String>[], y = b.dois ?? const <String>[];
+  if (x.any(y.contains)) return true;
+  bool out(String doi) => !_preprint.hasMatch(doi);
+  return x.any(out) && y.any(out) ? false : null;
 }
 
 /// The addresses the work at [url] may have been saved from: its own, and for
@@ -62,8 +98,13 @@ Set<String> writersIn(Iterable<String> byline) => familyNames([
 /// What is in the library, to find a list's pieces in, whatever they were
 /// saved from.
 class Shelf {
-  Shelf(Iterable<LibraryEntry> entries) : byId = {for (final e in entries) e.id: e} {
-    for (final e in byId.values) {
+  Shelf(Iterable<LibraryEntry> entries)
+      : byId = {
+          for (final e in entries)
+            for (final id in e.also) id: e,
+          for (final e in entries) e.id: e,
+        } {
+    for (final e in byId.values.toSet()) {
       if (e.isWeb || e.isAudiobook) continue;
       final t = titleKey(e.title);
       if (_says(t)) (_byTitle[t] ??= []).add(e);
@@ -79,6 +120,7 @@ class Shelf {
   static Shelf of(LibraryIndex index) => _made[index] ??= Shelf(index.entries);
   static final _made = Expando<Shelf>();
 
+  /// By its id, and by those of the copies merged into it.
   final Map<String, LibraryEntry> byId;
   final _byTitle = <String, List<LibraryEntry>>{};
 

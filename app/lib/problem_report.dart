@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'error_log.dart';
+import 'note_log.dart';
 import 'our_app.dart';
 import 'speech_service.dart';
 import 'store_build.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'work_log.dart';
 
 /// Where a report can be filed: a new issue on the project's GitHub, once it
 /// takes them. Until then a report is shared from the phone, and this only
@@ -120,6 +122,27 @@ ProblemReport problemReport({
   return (title: title, body: body(const []));
 }
 
+/// [report] with what Anagnost did out of sight lately, [events], after it:
+/// in the text that is copied or shared, which a link has no room for.
+ProblemReport withWork(ProblemReport report, List<LogEvent> events) {
+  if (events.isEmpty) return report;
+  final steps = StringBuffer();
+  writeSteps(steps, events.length > WorkLog.shown ? events.sublist(events.length - WorkLog.shown) : events);
+  return (
+    title: report.title,
+    body: [
+      report.body,
+      '',
+      '### Lately',
+      '',
+      'What an AI service answered, and the books read again, oldest first. No title, text or key is in it.',
+      '',
+      '```',
+      '$steps```',
+    ].join('\n'),
+  );
+}
+
 /// One error as a report shows it: when, in which version, from which side
 /// and how often; what it said; where.
 List<String> _lines(ErrorEntry e) {
@@ -160,7 +183,8 @@ Future<void> showProblemReport(BuildContext context) async {
   final version = await svc.appVersion() ?? '';
   ErrorLog.instance.version = version;
   final device = await svc.deviceInfo();
-  final report = problemReport(version: version, device: device, errors: ErrorLog.instance.entries);
+  final errors = problemReport(version: version, device: device, errors: ErrorLog.instance.entries);
+  final report = playBuild ? errors : withWork(errors, WorkLog.instance.events);
   if (!context.mounted) return;
   await showModalBottomSheet<void>(
     context: context,

@@ -305,6 +305,26 @@ class ReadingRules {
     await _save();
   }
 
+  /// Book [from]'s rules are book [to]'s too, if it has none (a copy merged
+  /// into it). Whether they now are.
+  Future<bool> lendBook(String from, String to) async {
+    bool has(String id) => bookPresets.containsKey(id) || say.any((r) => r.book == id) || skip.any((r) => r.book == id);
+    if (!has(from) || has(to)) return false;
+    say = [...say, for (final r in say) if (r.book == from) r.forBook(to)];
+    skip = [...skip, for (final r in skip) if (r.book == from) SkipRule(text: r.text, book: to)];
+    if (bookPresets[from] case final presets?) bookPresets = {...bookPresets, to: presets};
+    await _save();
+    return true;
+  }
+
+  /// Book [id] has no rules of its own (those [lendBook] gave it, taken back).
+  Future<void> dropBook(String id) async {
+    say = [for (final r in say) if (r.book != id) r];
+    skip = [for (final r in skip) if (r.book != id) r];
+    bookPresets = {...bookPresets}..remove(id);
+    await _save();
+  }
+
   /// Book [from]'s own pronunciations, skipped lines and presets as book
   /// [to]'s (a web novel moved to another source). Whether it had any.
   Future<bool> moveBook(String from, String to) async {

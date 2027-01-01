@@ -98,6 +98,7 @@ app_update.json         the update check's state; names the APK to install, neve
 chats/                  2.4.0: AI chats, <id>.json each, and notes.json (11.9)
 memory_series.json      2.5.0: the series whose memories are read together (11.9)
 memory_series/<id>.db   2.5.0: a series' All books view, made from its books' memories (11.9)
+merged/<id>/            a copy merged into another, 30 days for Undo (11.7); never in a backup
 kept-memories/<id>/     2.6.0: the AI memory of a removed book, memory.db and kept.json (11.9)
 .quote_files.json       the files the quotes are kept in, in the folder picked for them: which
                         is whose, and a mark of what it was written from; never backed up
@@ -129,6 +130,9 @@ sources/                web-novel sources: repos.json (the lists), installed.jso
                         browser-hosts.json, lists-checked.json, agent.txt
 errors.jsonl            the local error log (about 50 entries), scrubbed of titles and paths;
                         errors.exits, when it last asked Android how runs ended
+work-log.jsonl          what an AI service answered or why it did not, who wrote a summary,
+                        books read again and what moved with them; always kept, last 200;
+                        no title, text or key; never in a backup
 voice-log.jsonl         2.6.1: the voice log (About > Voice log; off unless voice-log.on is
                         there): timings, engine errors and voices, a sentence only as its
                         length and alphabet; last 4000 notes; shared by the reader as a text
@@ -390,8 +394,18 @@ secret shelf out unless the reader says otherwise.
   of five words, as base64; `text_print.dart`) is made on import, and on the first
   opening for a book imported before. Two books are offered as copies when their prints
   are alike, or their titles and authors are the same and their prints do not say they
-  differ (two volumes of a series never are). Offered after an import and from Find
-  duplicates; a copy is only ever removed by the reader.
+  differ (two volumes of a series never are), or they give the same DOI (`dois`, kept
+  with each entry: from a page's address or head, or a PDF's first page,
+  `paper_ids.dart`); two that came out under different DOIs are not. Offered after an
+  import, and from Find duplicates. "Keep both" is kept with each (`apart`), and they are
+  not offered again.
+- **Copies merged** (`merge_copies.dart`): one text stays, with the tags, quotes, notes and
+  journal of both, and the place when they are about as long; `also` lists the ids merged
+  into it, so an address saved again or on a reading list finds it. Without being asked
+  only when both give the same DOI and one is an abstract: at most 1,200 words, a quarter
+  of the other or less, 80% of its runs of five words in it, and every quote of it found
+  there. The copy that went is in `merged/<id>/` for 30 days: `book/`, its folder, and
+  `merge.json`, both entries as they were with what was saved in it. Undo puts it back.
 
 ## 11.8 The journal, own fonts and a book's chapters (1.6.0)
 

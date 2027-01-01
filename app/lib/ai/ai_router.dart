@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'ai_client.dart';
+import '../work_log.dart';
 import 'ai_keys.dart';
 
 /// Every key of a job is resting (its quota spent) or refused: the work
@@ -166,8 +167,10 @@ class AiRouter {
       }
       tried = key;
       for (var attempt = 0; attempt < 2; attempt++) {
+        final clock = Stopwatch()..start();
         try {
           final out = await call(key, key.endpoint(job));
+          WorkLog.instance.aiCall(job, key, clock.elapsed, reply: out is AiReply ? out : null);
           ring.logCall(job, key, about: about, usage: out is AiReply ? out.usage : null);
           _troubles.remove(key.id);
           ring.cleared(key.id);
@@ -175,6 +178,7 @@ class AiRouter {
           return out;
         } on AiError catch (e) {
           last = e;
+          WorkLog.instance.aiCall(job, key, clock.elapsed, error: e);
           if (e.slow && slowToCaller) rethrow;
           switch (e.kind) {
             case AiFailure.quota:

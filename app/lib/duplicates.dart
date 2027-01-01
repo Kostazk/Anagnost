@@ -1,32 +1,45 @@
 import 'library_store.dart';
 import 'organise.dart';
+import 'same_work.dart' show sameDoi;
 import 'text_print.dart';
 
 // Books that look like another copy of one already on the shelf: the same
 // text in another file or format, by their prints (text_print.dart), or
 // the same title by the same author where nothing says their texts
-// differ. Only ever offered: two translations, or a book and its sample,
-// share a title, and the reader decides.
+// differ, or two that give the same DOI. Only ever offered: two translations,
+// or a book and its sample, share a title, and the reader decides. (What may
+// be merged without asking is much less: merge_copies.dart.)
 
 /// How alike two prints must be to be the same text, and how unlike to be
 /// different texts whatever their titles say.
 const _sameText = 0.375;
 const _otherText = 0.12;
 
+/// A text this many times as long as another says nothing by its print of
+/// whether it holds it: an abstract's is not among its paper's few hashes.
+const _partOf = 4;
+
 /// Why [a] and [b] look like the same book, or null when they do not.
 String? whySame(LibraryEntry a, LibraryEntry b) {
   if (a.id == b.id || a.isWeb || b.isWeb) return null;
   // A book and its audiobook are two things to keep.
   if (a.isAudiobook != b.isAudiobook) return null;
+  // Its reader looked, and said no.
+  if (a.apart.contains(b.id) || b.apart.contains(a.id)) return null;
   // Two volumes of one series are two books.
   final ai = a.seriesIndex, bi = b.seriesIndex;
   if (a.seriesName != null && b.seriesName != null && ai != null && bi != null && ai != bi) return null;
+  final doi = sameDoi(a, b);
+  if (doi == true) return 'The same DOI';
   final pa = a.textPrint, pb = b.textPrint;
   if (pa != null && pb != null && pa.isNotEmpty && pb.isNotEmpty) {
     final likeness = printLikeness(pa, pb);
     if (likeness >= _sameText) return 'The same text';
-    if (likeness < _otherText) return null;
+    final part = a.wordCount >= b.wordCount * _partOf || b.wordCount >= a.wordCount * _partOf;
+    if (likeness < _otherText && !part) return null;
   }
+  // Two papers can share a title; each came out under a DOI of its own.
+  if (doi == false) return null;
   if (titleKey(a.title).isEmpty || titleKey(a.title) != titleKey(b.title)) return null;
   final fa = familyNames(a.authors), fb = familyNames(b.authors);
   if (fa.isNotEmpty && fb.isNotEmpty && fa.intersection(fb).isEmpty) return null;
@@ -54,15 +67,19 @@ List<(LibraryEntry, String)> copiesOf(LibraryEntry entry, Iterable<LibraryEntry>
 /// the most recently touched first in each. [books] as a page has them: a
 /// shut secret shelf's are not among them, so none is offered or named.
 List<List<LibraryEntry>> duplicateGroups(List<LibraryEntry> books) {
-  // Only books that share a title, or a hash among their prints' smallest,
-  // are compared: not every pair of a thousand.
+  // Only books that share a title, a DOI, or a hash among their prints'
+  // smallest, are compared: not every pair of a thousand.
   final byTitle = <String, List<int>>{};
   final byHash = <int, List<int>>{};
+  final byDoi = <String, List<int>>{};
   for (var i = 0; i < books.length; i++) {
     final b = books[i];
     if (b.isWeb) continue;
     final t = titleKey(b.title);
     if (t.isNotEmpty) (byTitle[t] ??= []).add(i);
+    for (final d in b.dois ?? const <String>[]) {
+      (byDoi[d] ??= []).add(i);
+    }
     for (final h in printHashes(b.textPrint)) {
       (byHash[h] ??= []).add(i);
     }
@@ -91,6 +108,7 @@ List<List<LibraryEntry>> duplicateGroups(List<LibraryEntry> books) {
 
   byTitle.values.forEach(tryAll);
   byHash.values.forEach(tryAll);
+  byDoi.values.forEach(tryAll);
   final groups = <int, List<LibraryEntry>>{};
   for (var i = 0; i < books.length; i++) {
     (groups[root(i)] ??= []).add(books[i]);

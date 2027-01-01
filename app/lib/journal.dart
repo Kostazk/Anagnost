@@ -371,6 +371,19 @@ class JournalStore {
     await _save();
   }
 
+  /// What was written in the copy they were of ([before], as it was when that
+  /// was merged into another) is that copy's again, with what was changed in
+  /// it since.
+  Future<void> part(List<JournalEntry> before) async {
+    if (before.isEmpty) return;
+    final was = {for (final e in before) e.id: e};
+    _all = [
+      for (final e in _all)
+        if (was[e.id] case final old?) e.copyWith(bookId: old.bookId, stamp: old.stamp) else e,
+    ];
+    await _save();
+  }
+
   Future<void> _save() async {
     changes.value++;
     if (RestoreGate.shut || _file == null) return;

@@ -45,6 +45,8 @@ object LibraryBackup {
      *   (dictionaries.json) is backed up.
      * - What lines up a recording with its article (lib/recordings.dart):
      *   a download too.
+     * - The copies merged into others (merged/, lib/library_store.dart),
+     *   kept a month for Undo: what was theirs is in those.
      * - The Ads lab's switches (ads-lab.json, lib/ads/ads.dart): the Play
      *   test app's own.
      * - What Play said of Premium (premium.json, lib/premium_store.dart):
@@ -60,11 +62,13 @@ object LibraryBackup {
         "voice-log.on",
         "tap-log.jsonl",
         "tap-log.on",
+        "work-log.jsonl",
         "online_voices",
         "elevenlabs",
         "cloud_voices",
         "dictionaries",
         "ear",
+        "merged",
         "ads-lab.json",
         "premium.json",
     )
