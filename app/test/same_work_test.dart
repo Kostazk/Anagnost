@@ -55,6 +55,22 @@ void main() {
     expect(Shelf([_entry('n', 'Harbours')]).copyOf(_piece('https://a.example/x', 'Harbours')), isNull);
   });
 
+  test("a title with its writer's name before it, on either of them", () {
+    final piece = _piece('https://news.example/opinion/harbour', 'The False Calm of Tall Harbours', by: 'Ada Reed, Tom Vane');
+    final page = _entry('p', 'Ada Reed: The False Calm of Tall Harbours', progress: 1);
+    expect(Shelf([page]).copyOf(piece), same(page));
+    final greek = _entry('g', 'Άννα Ρήγα: Η ψεύτικη γαλήνη των λιμανιών');
+    expect(
+        Shelf([greek]).copyOf(_piece('https://nea.example/x', 'Η ψεύτικη γαλήνη των λιμανιών', by: 'Άννα Ρήγα')), same(greek));
+    final named = _piece('https://news.example/y', 'Ada Reed: The False Calm of Tall Harbours');
+    final plain = _entry('q', 'The False Calm of Tall Harbours', by: ['Ada Reed']);
+    expect(Shelf([plain]).copyOf(named), same(plain));
+    // Another's, a part of something, or nobody to tell by.
+    expect(Shelf([_entry('b', 'Ben Hill: The False Calm of Tall Harbours')]).copyOf(piece), isNull);
+    expect(Shelf([_entry('c', 'Part Two: The False Calm of Tall Harbours')]).copyOf(piece), isNull);
+    expect(Shelf([page]).copyOf(_piece('https://news.example/z', 'The False Calm of Tall Harbours')), isNull);
+  });
+
   test('of several copies it is the finished one', () {
     const at = 'https://press.example/doi/10.1145/34421.88';
     final piece = _piece(at, 'On the Dangers of Tall Harbours');
