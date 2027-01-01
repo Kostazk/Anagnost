@@ -686,6 +686,9 @@ class Speakable {
   /// [text] itself. `spokenText(text, silent)` is what the voice is given.
   final List<TextStretch> silent;
 
+  /// Whether none of it is spoken (the heading of a list of references).
+  bool get saysNothing => silent.length == 1 && silent.first.start <= 0 && silent.first.end >= text.length;
+
   int get linearIndex =>
       (sectionIndex * 1000000) + (blockIndex * 1000) + sentenceIndex;
 }

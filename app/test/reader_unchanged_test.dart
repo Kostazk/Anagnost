@@ -1988,6 +1988,46 @@ void main() {
       expect(lastOn('keepScreenOn'), isFalse);
     });
 
+    testWidgets('finished where its text ends, over its references; then the screen may sleep, till it is touched',
+        (tester) async {
+      final store = LibraryStore(_tmp);
+      late ReadingLayout layout;
+      late String id;
+      await tester.runAsync(() async {
+        final f = File('${_tmp.path}/in/harbours.md')
+          ..createSync(recursive: true)
+          ..writeAsStringSync([
+            '# Harbours',
+            for (var i = 0; i < 30; i++) 'Paragraph $i has a few plain words to read.',
+            '## References',
+            for (var i = 0; i < 40; i++) 'Rose, A. (${1980 + i}). On walls, part $i. Harbour Press.',
+          ].join('\n\n'));
+        id = (await store.importFile(PickedFile(path: f.path, name: 'harbours.md'))).id;
+        layout = await store.loadLayout(id);
+      });
+      await open(tester, layout, store: store);
+      ListeningPrefs.memory
+        ..keepScreenOn = true
+        ..save();
+      await tester.pumpAndSettle();
+      expect(lastOn('keepScreenOn'), isTrue);
+      final button = find.text('Mark as finished');
+      for (var i = 0; i < 40 && button.evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(ScrollablePositionedList), const Offset(0, -400));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      expect(find.textContaining('part 39', findRichText: true), findsNothing, reason: 'not at the foot of the list');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await io(tester, () => lastOn('keepScreenOn') == false);
+      expect(lastOn('keepScreenOn'), isFalse);
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pump(const Duration(seconds: 1));
+      expect(lastOn('keepScreenOn'), isTrue);
+      await finish(tester);
+    });
+
     testWidgets('back in a new window, it is told again what the page asked of the last one', (tester) async {
       ListeningPrefs.memory
         ..keepScreenOn = true

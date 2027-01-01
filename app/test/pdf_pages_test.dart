@@ -22,6 +22,7 @@ import 'package:tomevoice_spike/paged_view.dart' show PageTurn;
 import 'package:tomevoice_spike/pages_view.dart';
 import 'package:tomevoice_spike/pdf_look.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_player_bar.dart' show ReaderPlayerBar;
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 import 'package:tomevoice_spike/theme.dart';
@@ -240,6 +241,16 @@ void main() {
     await tester.tapAt(c);
     await tester.pumpAndSettle();
     expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(2));
+    // The player has made room, and a tap has the bars as on a whole page.
+    final bar = find.byType(ReaderPlayerBar);
+    expect(tester.widget<ReaderPlayerBar>(bar).expanded!.value, isFalse);
+    await tester.tapAt(c);
+    await tester.pumpAndSettle();
+    final away = tester.getTopLeft(bar).dy;
+    await tester.tapAt(c);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(bar).dy, isNot(away));
+    expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(2), reason: 'and it stays zoomed in');
     final top = tester.getTopLeft(first).dy;
     final y = zoomOf(tester).storage[13];
     // A drag up moves the page under the finger, not the list.

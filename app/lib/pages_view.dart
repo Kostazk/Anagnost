@@ -105,6 +105,7 @@ class PdfPagesView extends StatefulWidget {
     this.printed = false,
     this.onTurned,
     this.onTap,
+    this.onZoomed,
     this.inset = EdgeInsets.zero,
     this.startUnit,
     this.bookId,
@@ -153,6 +154,9 @@ class PdfPagesView extends StatefulWidget {
   /// A tap on a page that turns nothing (not at a side that turns it, nor
   /// on a page zoomed in): the reader's bars go or come back, as on text.
   final VoidCallback? onTap;
+
+  /// A page was zoomed in, or none is any more.
+  final ValueChanged<bool>? onZoomed;
 
   /// Room the bars laid over the pages take, kept clear at the scroll's
   /// ends so the first page and the last are not under them.
@@ -523,7 +527,10 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     } else {
       _zoomed.remove(page);
     }
-    if (mounted && _zoomed.isNotEmpty != was) setState(() {});
+    if (mounted && _zoomed.isNotEmpty != was) {
+      setState(() {});
+      widget.onZoomed?.call(_zoomed.isNotEmpty);
+    }
   }
 
   void _reveal(int page, {bool force = false}) {
@@ -725,7 +732,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
                   crease: Colors.black,
                   tapToTurn: widget.tapToTurn,
                   held: zoomed,
-                  onTapMiddle: zoomed ? null : widget.onTap,
+                  onTapMiddle: widget.onTap,
                   onSettled: settled,
                 )
               : NotificationListener<ScrollNotification>(
@@ -743,8 +750,9 @@ class _PdfPagesViewState extends State<PdfPagesView> {
                     // _turnable): its double tap arrives here with no place.
                     excludeFromSemantics: true,
                     onTapUp: (d) {
-                      if (zoomed) return;
-                      final x = d.localPosition.dx / w;
+                      // Zoomed in, a tap anywhere is for the bars: no side
+                      // of the page turns it.
+                      final x = zoomed ? 0.5 : d.localPosition.dx / w;
                       if (widget.tapToTurn && x < 0.28) {
                         _turn(-1);
                       } else if (widget.tapToTurn && x > 0.72) {
@@ -838,7 +846,7 @@ class _PdfPagesViewState extends State<PdfPagesView> {
           // fling) must not move the voice. A screen reader's double tap
           // reads from the page, as its label says.
           return GestureDetector(
-            onTap: _zoomed.isEmpty ? widget.onTap : null,
+            onTap: widget.onTap,
             onLongPress: () {
               unawaited(HapticFeedback.selectionClick());
               (widget.onHoldPage ?? widget.onTapPage)(index);

@@ -2293,6 +2293,9 @@ class PlaybackScheduler {
     // (a voice that would not speak) is not read on into the next chapter,
     // which left the media card saying Playing over a stopped reader.
     _reachedEnd = error.value == null;
+    // Read to the end, though the last lines had nothing in them to say (the
+    // heading of a list of references): the place is the end, not short of it.
+    if (_reachedEnd && units.isNotEmpty) unit.value = units.length - 1;
     VoiceLog.instance.note(error.value == null ? 'end' : 'stopped on an error');
     state.value = PlayState.idle;
     word.value = WordMark.none;

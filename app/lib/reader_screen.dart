@@ -42,6 +42,7 @@ import 'interview.dart';
 import 'journal.dart' show JournalEntry, JournalStamp, JournalStore, journalQuestionsOf;
 import 'chimes.dart';
 import 'finished_sheet.dart';
+import 'goal_card.dart';
 import 'journal_page.dart';
 import 'library_store.dart';
 import 'listening_session.dart' show BackgroundReading, primaryLanguage;
@@ -789,14 +790,22 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   late final _auto = AutoScroll(() => _prefs);
 
   /// Today's reading reached the goal while this page was open: said once,
-  /// with the streak it makes.
+  /// with the streak it makes. Reached with the phone away, or its screen
+  /// off, it is said when the app is next looked at that day.
   void _goalMet() {
     if (!mounted) return;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) {
+      _goalDay = DateUtils.dateOnly(DateTime.now());
+      return;
+    }
+    _goalDay = null;
     final stats = StatsStore.instance;
-    final streak = stats.streak();
-    _snack(
-        "Today's ${stats.goal.inMinutes} minutes are done${streak > 1 ? ': $streak days in a row' : ''}.");
+    showGoalCard(context, minutes: stats.goal.inMinutes, streak: stats.streak());
   }
+
+  /// The day whose goal is still to be said.
+  DateTime? _goalDay;
 
   @override
   void initState() {
@@ -987,6 +996,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   @override
   void finishedBook() {
     if (!mounted) return;
+    _over = true;
+    _applyScreenOn();
     _soundTheEnd(heard: true);
     final hidden = (widget.store?.isSecret(_book.id) ?? false) && !LibraryStore.secretOpen.value;
     final life = WidgetsBinding.instance.lifecycleState;
@@ -1050,6 +1061,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _applyReadingMode();
     final state = _player.state.value;
     if (state != _lastPlayerState) {
+      if (state == PlayState.loading || state == PlayState.playing) _readOn();
       if (state == PlayState.paused) {
         _playerExpanded.value = false;
       } else if ((state == PlayState.loading || state == PlayState.playing) &&
@@ -1195,7 +1207,19 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// A pronunciation was fixed: say the current sentence again with it.
   void _onRules() => _reader.settingsChanged(restart: true);
 
-  void _applyScreenOn() => _screenOn.set(this, _prefs.keepScreenOn);
+  void _applyScreenOn() => _screenOn.set(this, _prefs.keepScreenOn && !_over);
+
+  /// Read to its end, or marked as finished, and not touched since: nobody is
+  /// reading the page, and the phone may sleep as it does anywhere else. (It
+  /// stayed awake over "You finished" until someone came back to it.)
+  bool _over = false;
+
+  /// The page is touched, or read from, after its end.
+  void _readOn() {
+    if (!_over) return;
+    _over = false;
+    _applyScreenOn();
+  }
 
   /// The window's brightness as the page's light asks: sent as a slider
   /// moves (every 50 ms at most, its newest last), and the phone's own again
@@ -1452,6 +1476,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     for (final wish in [_screenOn, _windowFull, _windowKeys]) {
       wish.again(this);
     }
+    if (_goalDay case final day? when day == DateUtils.dateOnly(DateTime.now())) _goalMet();
     // Back in front: the phone's bars a system sheet brought go again in a
     // moment. Insets still changed after that are followed.
     _backTimer = Timer(const Duration(milliseconds: 600), () {
@@ -2563,7 +2588,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   /// [child], a page whose touches hold auto-scroll.
   Widget _heldByTouch(Widget child) => Listener(
-        onPointerDown: (_) => _autoTouch(true),
+        onPointerDown: (_) {
+          _readOn();
+          _autoTouch(true);
+        },
         onPointerUp: (_) => _autoTouch(false),
         onPointerCancel: (_) => _autoTouch(false),
         child: child,
@@ -3024,6 +3052,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Widget _pdfPages({EdgeInsets inset = EdgeInsets.zero}) => NotificationListener<ScrollUpdateNotification>(
         onNotification: (n) {
           _lastMove = DateTime.now();
+          _playerOnScroll(n);
           return false;
         },
         child: Listener(
@@ -3047,6 +3076,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             onTurned: _onPdfPage,
             inset: inset,
             onTap: _tapPdf,
+            // Looked at closely: the player makes room, as for a scroll.
+            onZoomed: (zoomed) {
+              if (zoomed) _playerExpanded.value = false;
+            },
             startUnit: _pdfStartUnit,
             bookId: _book.id,
           )),
@@ -4223,7 +4256,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   Widget _itemAt(BuildContext context, int i) {
     final last = i == _l.items.length - (widget.onReachedEnd == null ? 1 : 0);
     final row = i == _l.items.length ? _more(context) : _item(context, i);
-    final item = !last || !_canFinish
+    final item = !_canFinish || !last && i != _endsAt
         ? row
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [row, _finishButton(context)]);
     if ((i != 0 || _roomTop == 0) && (!last || _roomFoot == 0)) return item;
@@ -4243,8 +4276,30 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final book = _book;
     return widget.store != null && widget.onReachedEnd == null && !_scan &&
         (book.source == SourceKind.html || book.source == SourceKind.text || book.source == SourceKind.markdown ||
+            // A paper, or anything else in a PDF shorter than a book.
+            book.source == SourceKind.pdf && book.wordCount < bookWords ||
             isArticleBook(book));
   }
+
+  /// The last item that is read, with a long tail after it that is not (the
+  /// list of references under a paper): finished there, where the reading
+  /// ends, as well as at the foot. -1 for none.
+  int get _endsAt {
+    if (!identical(_endsOf, _l)) {
+      _endsOf = _l;
+      _endsItem = -1;
+      var u = _l.units.length - 1;
+      while (u > 0 && _l.units[u].saysNothing) {
+        u--;
+      }
+      final i = u < 0 ? -1 : _l.unitItem[u];
+      if (i >= 0 && _l.items.length - 1 - i >= 8) _endsItem = i;
+    }
+    return _endsItem;
+  }
+
+  ReadingLayout? _endsOf;
+  int _endsItem = -1;
 
   Widget _finishButton(BuildContext context) => Padding(
         // Room below for "Marked as finished", which would lie over the star.
@@ -4254,15 +4309,29 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             valueListenable: _cursor,
             builder: (context, at, _) {
               final done = at >= _l.units.length - 1;
-              final color = done ? _style.look.accent : _style.tone.inkSoft;
+              final color = _style.look.accent;
+              if (!done) {
+                // Something to press, and seen as it: a line of small grey
+                // words was passed over at the end of the text.
+                return OutlinedButton.icon(
+                  onPressed: () => unawaited(_markFinished()),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: color,
+                    backgroundColor: color.withValues(alpha: 0.08),
+                    side: BorderSide(color: color.withValues(alpha: 0.55), width: 1.4),
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+                  ),
+                  icon: Icon(Icons.check_rounded, size: 20, color: color),
+                  label: Text('Mark as finished', style: Skin.ui(size: 15.5, weight: FontWeight.w600, color: color)),
+                );
+              }
               final finish = TextButton.icon(
-                onPressed: done ? null : () => unawaited(_markFinished()),
-                style: TextButton.styleFrom(foregroundColor: color, disabledForegroundColor: color),
-                icon: Icon(done ? Icons.check_circle_rounded : Icons.check_rounded, size: 18, color: color),
-                label: Text(done ? 'Finished' : 'Mark as finished',
-                    style: Skin.ui(size: 14, weight: FontWeight.w500, color: color)),
+                onPressed: null,
+                style: TextButton.styleFrom(disabledForegroundColor: color),
+                icon: Icon(Icons.check_circle_rounded, size: 18, color: color),
+                label: Text('Finished', style: Skin.ui(size: 14, weight: FontWeight.w500, color: color)),
               );
-              if (!done) return finish;
               // Read, and only now worth asking if it was good.
               return Wrap(
                 alignment: WrapAlignment.center,
@@ -4323,6 +4392,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _soundTheEnd(heard: _listening);
     await put(_l.units.length - 1);
     if (!mounted) return;
+    _over = true;
+    _applyScreenOn();
     showSnack(context, 'Marked as finished.', actionLabel: 'Undo', onAction: () {
       _saidFinished = false;
       unawaited(put(was));
