@@ -19,6 +19,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
   writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret
   shelf. Off until you choose it.
+- **Report a problem says more.** With the errors, it lists what an AI service answered or why it did not, and the books
+  read again after an update, for you to copy or share. No title, text or key is in it, and nothing is sent from the app.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
   a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
   phone feels for a shake only while Anagnost is on the screen, and nothing is sent.

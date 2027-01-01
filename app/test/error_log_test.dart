@@ -7,9 +7,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tomevoice_spike/ai/ai_client.dart';
+import 'package:tomevoice_spike/ai/ai_keys.dart';
 import 'package:tomevoice_spike/error_log.dart';
 import 'package:tomevoice_spike/problem_report.dart';
 import 'package:tomevoice_spike/settings_screen.dart';
+import 'package:tomevoice_spike/work_log.dart';
 
 const _channel = MethodChannel('tomevoice/tts');
 
@@ -31,6 +34,60 @@ void main() {
         for (final line in File('${tmp.path}/${ErrorLog.fileName}').readAsLinesSync())
           if (line.isNotEmpty) Map<String, Object?>.from(jsonDecode(line) as Map),
       ];
+
+  group('the work log', () {
+    final work = WorkLog.instance;
+    setUp(work.reset);
+    tearDown(work.reset);
+
+    test('what a service said is kept without keys, accounts, links or quotes', () {
+      expect(
+        plainly('You exceeded your quota. See https://ai.test/limits.\n* Quota exceeded for metric: '
+            'ai.test/generate_content_free_tier_requests, limit: 0, model: gemini-4-helium\nPlease retry in 31s.'),
+        'You exceeded your quota. See <link> * Quota exceeded for metric: '
+        'ai.test/generate_content_free_tier_requests, limit: 0, model: gemini-4-helium Please retry in 31s.',
+      );
+      expect(plainly('Key made-up-secret is not valid', secret: 'made-up-secret'), 'Key <key> is not valid');
+      expect(plainly('Incorrect API key provided: sk-ab12****wxyz.'), isNot(contains('wxyz')));
+      expect(plainly('API key AIzaMadeUp0123456789 expired'), 'API key <key> expired');
+      expect(plainly('Project 123456789012 has been denied access'), 'Project <number> has been denied access');
+      expect(plainly('No model "a line of the book"'), isNot(contains('book')));
+    });
+
+    test('is on once it is attached, says what each call came to, and is in the report', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const key = AiKey(id: 'k', provider: AiProvider.gemini, label: 'Mine', baseUrl: 'u', secret: 'made-up-secret',
+          models: {AiJob.summariser: 'gemini-4-helium', AiJob.builder: 'gemini-4-helium'});
+      const spent = AiError(AiFailure.quota, 'made-up-secret is over its limit: 0', status: 429,
+          retryAfter: Duration(seconds: 31));
+      work.aiCall(AiJob.summariser, key, const Duration(seconds: 2), error: spent);
+      expect(work.events, isEmpty, reason: 'not before it has a place to be kept');
+
+      await work.attach(tmp);
+      work
+        ..aiCall(AiJob.summariser, key, const Duration(milliseconds: 2340), error: spent)
+        ..aiCall(AiJob.summariser, key, const Duration(seconds: 9),
+            reply: const AiReply(text: 'The words of a summary', usage: AiUsage(input: 7000, output: 300), finish: 'stop'))
+        // One of a book's hundreds.
+        ..aiCall(AiJob.builder, key, const Duration(seconds: 9), reply: const AiReply(text: ''));
+      await work.flush();
+      expect(work.events, hasLength(2));
+
+      final r = withWork(problemReport(version: '1.4.0', errors: const []), work.events);
+      expect(r.body, contains('### Lately'));
+      expect(r.body, contains('model=gemini-4-helium seconds=2.3 result=quota status=429 again=31s said=<key> is over'));
+      expect(r.body, contains('result=answered in=7000 out=300 end=stop'));
+      expect(r.body, isNot(contains('made-up-secret')));
+      expect(r.body, isNot(contains('The words of a summary')));
+      expect(withWork(r, const []), r);
+
+      // There again the next time the app opens, with nothing turned on.
+      work.reset();
+      await work.attach(tmp);
+      expect(work.on, isTrue);
+      expect(work.events, hasLength(2));
+    });
+  });
 
   group('scrubbing', () {
     test('only the first line is kept, and not too much of it', () {

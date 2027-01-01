@@ -37,6 +37,7 @@ import 'speech_service.dart';
 import 'text_print.dart';
 import 'translated_text.dart';
 import 'video.dart' show SavedVideo;
+import 'work_log.dart';
 
 /// Bumped when ingestion improves enough that stored books should be parsed
 /// again from their source file (v2: multilingual sentences, compact JSON;
@@ -1963,8 +1964,22 @@ class LibraryStore {
     if (entry != null && rule != null) await _keepLayout(id, notes, rule, layout, epoch);
     if (remade && settle) {
       Future<void> follow() async {
-        await MarkStore.instance.settle(id, layout);
+        final marks = MarkStore.instance.forBook(id).length;
+        final settled = await MarkStore.instance.settle(id, layout);
         if (moved.length == written.length) await _moveJournal(id, layout, written, moved);
+        if (entry != null) {
+          WorkLog.instance.note('read again', {
+            'book': WorkLog.book(id),
+            'kind': entry.source.name,
+            if (pdf != null) 'reader': '${entry.pdfParser} to $pdfParserVersion',
+            'words': '${entry.wordCount} to ${layout.book.wordCount}',
+            'highlights': marks,
+            'moved': settled.moved,
+            'lost': settled.lost,
+            'journal': written.length,
+            'followed': moved.length,
+          });
+        }
       }
 
       // Not waited for while the marks are still being read from the phone:

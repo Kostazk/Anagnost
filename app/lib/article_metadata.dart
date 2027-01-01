@@ -26,6 +26,7 @@ import 'safe_file.dart';
 import 'summary_tally.dart';
 import 'title_names.dart';
 import 'voices.dart' show languageName;
+import 'work_log.dart';
 
 /// Seed labels cover common article subjects and academic reading. Existing
 /// library labels take precedence in spelling. Aliases let Greek and English
@@ -1502,6 +1503,9 @@ class ArticleMetadataJobs extends ChangeNotifier {
 
     void changed() => unawaited(stopIfRemoved().catchError((Object _) {}));
     store.changes.addListener(changed);
+    // Who set about its summary, and for how long: for the work log.
+    String? writer;
+    final clock = Stopwatch()..start();
     try {
       final text = articleMetadataText(layout);
       if (text.trim().isEmpty) {
@@ -1558,6 +1562,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
       _router.about = entry.title;
       // Put on a secret shelf while its tags were chosen: not sent.
       _sent = _sent && _mayGoOnline(entry.id);
+      writer = _sent ? 'service' : 'phone';
       final session = _sent ? OnlineArticleSession(_router) : await _open(LocalArticleModel.summaries);
       _session = session;
       if (_cancelled) return;
@@ -1710,6 +1715,23 @@ class ArticleMetadataJobs extends ChangeNotifier {
       }
     } finally {
       store.changes.removeListener(changed);
+      if (writer != null) {
+        WorkLog.instance.note('summary', {
+          'article': WorkLog.book(entry.id),
+          'words': entry.wordCount,
+          'by': writer,
+          'seconds': WorkLog.tenths(clock.elapsed),
+          'result': _cancelled
+              ? (_moved ? 'moved' : 'stopped')
+              : _gone != null
+                  ? 'the phone stopped it'
+                  : failedId == entry.id
+                      ? 'failed'
+                      : _moved
+                          ? 'not written, left to another'
+                          : 'written',
+        });
+      }
       await _session?.close();
       _session = null;
       activeId = null;

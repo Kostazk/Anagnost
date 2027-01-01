@@ -8,6 +8,7 @@ import '../guide.dart';
 import '../prefs.dart';
 import '../theme.dart';
 import '../ui.dart';
+import '../work_log.dart';
 import 'ai_client.dart';
 import '../library_store.dart' show LibraryEntry;
 import 'memory/memory_background.dart';
@@ -604,9 +605,21 @@ class _KeySheetState extends State<KeySheet> {
         final can = await probeModel(_client,
             AiEndpoint(baseUrl: _base.text.trim(), key: _secret.text.trim(), model: model, style: _provider.style),
             forSummaries: widget.only == AiJob.summariser);
+        WorkLog.instance.note('key checked', {
+          'provider': _provider.name,
+          'model': model,
+          'models': models.length,
+          'said': plainly(can, secret: _secret.text.trim()),
+        });
         if (mounted) setState(() => _checkNote = '${_checkNote ?? ''}\n$can');
       }
     } on AiError catch (e) {
+      WorkLog.instance.note('key checked', {
+        'provider': _provider.name,
+        'result': e.kind.name,
+        if (e.status != null) 'status': e.status,
+        'said': plainly(e.message, secret: _secret.text.trim()),
+      });
       if (!mounted) return;
       setState(() {
         _checkFailed = true;

@@ -425,16 +425,17 @@ class MarkStore {
   /// Book [bookId] was read again as it opened (by a newer reader of PDFs,
   /// say): each of its marks goes to where its words are in [layout],
   /// however its sentences are cut now. One whose words are gone stays
-  /// where it was. One write.
-  Future<void> settle(String bookId, ReadingLayout layout) async {
-    if (layout.isEmpty) return;
-    var moved = false;
+  /// where it was. One write. How many moved, and how many were not found.
+  Future<({int moved, int lost})> settle(String bookId, ReadingLayout layout) async {
+    if (layout.isEmpty) return (moved: 0, lost: 0);
+    var moved = 0, lost = 0;
     final next = <Mark>[];
     for (final m in _all) {
       final found = m.bookId != bookId
           ? null
           : wordsOfMark(layout, m, unitAtCursor(layout.units, m.at), within: layout.units.length);
       if (found == null) {
+        if (m.bookId == bookId) lost++;
         next.add(m);
         continue;
       }
@@ -445,12 +446,14 @@ class MarkStore {
           at.sentenceIndex == m.at.sentenceIndex &&
           found.span == m.span &&
           chapter == m.chapter;
-      moved |= !same;
+      if (!same) moved++;
       next.add(same ? m : m.movedTo(at, span: found.span, chapter: chapter));
     }
-    if (!moved) return;
-    _all = next;
-    await _save();
+    if (moved > 0) {
+      _all = next;
+      await _save();
+    }
+    return (moved: moved, lost: lost);
   }
 
   /// Book [from]'s marks are book [to]'s now (a web novel moved to another

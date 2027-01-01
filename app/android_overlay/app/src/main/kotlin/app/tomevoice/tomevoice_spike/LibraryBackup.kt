@@ -60,6 +60,7 @@ object LibraryBackup {
         "voice-log.on",
         "tap-log.jsonl",
         "tap-log.on",
+        "work-log.jsonl",
         "online_voices",
         "elevenlabs",
         "cloud_voices",

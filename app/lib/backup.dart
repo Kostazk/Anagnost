@@ -318,6 +318,7 @@ const keptOnPhone = {
   'voice-log.on',
   'tap-log.jsonl',
   'tap-log.on',
+  'work-log.jsonl',
   'online_voices',
   // Where what online voices said was kept before.
   'elevenlabs',

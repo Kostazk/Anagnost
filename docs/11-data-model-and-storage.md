@@ -129,6 +129,9 @@ sources/                web-novel sources: repos.json (the lists), installed.jso
                         browser-hosts.json, lists-checked.json, agent.txt
 errors.jsonl            the local error log (about 50 entries), scrubbed of titles and paths;
                         errors.exits, when it last asked Android how runs ended
+work-log.jsonl          what an AI service answered or why it did not, who wrote a summary,
+                        books read again and what moved with them; always kept, last 200;
+                        no title, text or key; never in a backup
 voice-log.jsonl         2.6.1: the voice log (About > Voice log; off unless voice-log.on is
                         there): timings, engine errors and voices, a sentence only as its
                         length and alphabet; last 4000 notes; shared by the reader as a text
