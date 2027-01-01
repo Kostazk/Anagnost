@@ -29,6 +29,7 @@ import 'organise.dart' show distinctTags, seriesNamed, tagKey, tagNamed;
 import 'prefs.dart';
 import 'recordings.dart';
 import 'safe_file.dart';
+import 'same_work.dart' show worksOf;
 import 'series.dart';
 import 'sources/models.dart';
 import 'sources/net.dart';
@@ -744,6 +745,26 @@ class LibraryStore {
       (entries) => [
         for (final e in entries)
           if (e.paper == null && found.containsKey(e.id)) e.copyWith(paper: found[e.id]) else e,
+      ],
+      quiet: true,
+    );
+  }
+
+  /// What has not been looked at for what it is known by (see
+  /// [LibraryEntry.dois]) is, off the UI thread, and that is noted.
+  Future<void> noteWorks() async {
+    if (readOnly || _held) return;
+    final want = [
+      for (final e in (await index(all: true)).entries)
+        if (e.dois == null && !e.isWeb && !e.isAudiobook && e.source != SourceKind.comic && e.wordCount > 0)
+          (id: e.id, path: '${bookDir(e.id)}/parsed.json'),
+    ];
+    if (want.isEmpty) return;
+    final found = await _runWorks(want);
+    await _change(
+      (entries) => [
+        for (final e in entries)
+          if (e.dois == null && found.containsKey(e.id)) e.copyWith(dois: found[e.id]) else e,
       ],
       quiet: true,
     );
@@ -2004,6 +2025,7 @@ class LibraryStore {
             if (e.id == id)
               e.copyWith(
                 pdfParser: pdf != null ? pdfParserVersion : null,
+                dois: pdf != null ? worksOf(layout.book) : null,
                 // Its words may be others now, and its chapters.
                 wordCount: pdf != null ? layout.book.wordCount : null,
                 cursor: carried ? place : null,
@@ -3095,8 +3117,153 @@ class LibraryStore {
     _pasted.remove(id);
     _forgetLayout(id);
     _novelWritten(id);
+    final copies = [for (final e in _known!.entries) if (e.id == id) ...e.also];
     await _change((entries) => [for (final e in entries) if (e.id != id) e]);
+    // The copies merged into it go with it.
+    for (final copy in copies) {
+      if (isBookId(copy)) await _dropMerged(Directory('${_mergedDir.path}/$copy'));
+    }
   }
+
+  // ---- copies merged into another (merge_copies.dart)
+
+  /// How long a copy merged into another is kept, to be had back.
+  static const mergeKept = Duration(days: 30);
+
+  /// Where they are, a folder each named by its id: its own folder (book/),
+  /// and what was its besides (merge.json).
+  Directory get _mergedDir => Directory('${root.path}/merged');
+
+  /// What [id]'s merge.json says; null when it is not kept, or no longer.
+  Map<String, Object?>? mergedNote(String id) {
+    if (!isBookId(id)) return null;
+    try {
+      final file = File('${_mergedDir.path}/$id/merge.json');
+      if (!file.existsSync()) return null;
+      return Map<String, Object?>.from(jsonDecode(file.readAsStringSync()) as Map);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// [note] is what merge.json of [id], merged already, says from now on.
+  Future<void> noteMerged(String id, Map<String, Object?> note) async {
+    final file = File('${_mergedDir.path}/$id/merge.json');
+    if (isBookId(id) && await file.exists()) await writeSafely(file, jsonEncode(note));
+  }
+
+  /// Copy [other] out of the library and kept aside with [note], and [keep]
+  /// as [join] makes it of the two. [keep] as it is now.
+  Future<LibraryEntry> takeIn(
+    String keep,
+    String other, {
+    required Map<String, Object?> note,
+    required LibraryEntry Function(LibraryEntry keep, LibraryEntry other) join,
+  }) async {
+    _refuseWhileHeld();
+    if (!isBookId(other)) throw ArgumentError.value(other, 'other', 'not a book id');
+    final here = (await index(all: true)).entries;
+    final was = here.where((e) => e.id == keep).firstOrNull;
+    if (was == null || !here.any((e) => e.id == other)) throw StateError('One of the two is not in the library any more.');
+    final aside = Directory('${_mergedDir.path}/$other');
+    // One merged before, and come again since.
+    if (await aside.exists()) await deleteFolder(aside);
+    await aside.create(recursive: true);
+    await writeSafely(File('${aside.path}/merge.json'), jsonEncode(note));
+    late LibraryEntry joined;
+    await _change((entries) {
+      joined = join(entries.firstWhere((e) => e.id == keep), entries.firstWhere((e) => e.id == other));
+      return [
+        for (final e in entries)
+          if (e.id == keep) joined else if (e.id != other) e,
+      ];
+    });
+    if (joined.progress != was.progress || !_samePlace(joined.cursor, was.cursor)) {
+      await saveCursor(keep, joined.cursor, joined.progress, where: joined.where, at: joined.movedAt);
+    }
+    final from = bookDir(other);
+    try {
+      // Where it was found, and why it is on a list.
+      for (final name in const ['via.json', 'why.json']) {
+        final said = File('$from/$name'), to = File('${bookDir(keep)}/$name');
+        if (await said.exists() && !await to.exists()) await said.copy(to.path);
+      }
+    } on FileSystemException {
+      // It is in the copy kept aside.
+    }
+    Recordings.instance.forget(other);
+    _downloads.remove(other);
+    _madeDirs.remove(other);
+    _pasted.remove(other);
+    _forgetLayout(other);
+    try {
+      if (await Directory(from).exists()) await Directory(from).rename('${aside.path}/book');
+    } on FileSystemException {
+      // Left where it was: it is found there when it is wanted back.
+    }
+    return _inIndex(joined);
+  }
+
+  /// [other] in the library again as it was before [takeIn], and [keep], if it
+  /// is still here, as [part] makes it without.
+  Future<void> bringBack(LibraryEntry other, String keep, LibraryEntry Function(LibraryEntry keep) part) async {
+    _refuseWhileHeld();
+    if (!isBookId(other.id)) throw ArgumentError.value(other.id, 'other', 'not a book id');
+    final here = (await index(all: true)).entries;
+    final aside = Directory('${_mergedDir.path}/${other.id}');
+    final kept = Directory('${aside.path}/book'), to = Directory(bookDir(other.id));
+    // Its file brought in again since is a book of its own by now.
+    final again = here.any((e) => e.id == other.id);
+    if (!again && await kept.exists()) {
+      if (await to.exists()) await deleteFolder(to);
+      await to.parent.create(recursive: true);
+      await kept.rename(to.path);
+    }
+    _forgetLayout(other.id);
+    final was = here.where((e) => e.id == keep).firstOrNull;
+    LibraryEntry? now;
+    await _change((entries) => [
+          if (!again) other,
+          for (final e in entries)
+            if (e.id == keep) now = part(e) else e,
+        ]);
+    if (now case final n? when n.progress != was!.progress || !_samePlace(n.cursor, was.cursor)) {
+      await saveCursor(keep, n.cursor, n.progress, where: n.where, at: n.movedAt);
+    }
+    await _dropMerged(aside);
+  }
+
+  Future<void> _dropMerged(Directory aside) async {
+    try {
+      if (await aside.exists()) await deleteFolder(aside);
+    } on FileSystemException {
+      // Tried again at the next sweep.
+    }
+  }
+
+  /// The copies merged into others longer ago than [mergeKept] let go.
+  Future<void> sweepMerged({DateTime? now}) async {
+    if (readOnly || _held) return;
+    final at = now ?? DateTime.now();
+    try {
+      if (!await _mergedDir.exists()) return;
+      await for (final e in _mergedDir.list()) {
+        if (e is! Directory) continue;
+        final note = mergedNote(e.uri.pathSegments.where((s) => s.isNotEmpty).last);
+        final when = DateTime.tryParse('${note?['at']}') ?? (await e.stat()).modified;
+        if (at.difference(when) > mergeKept) await _dropMerged(e);
+      }
+    } on FileSystemException {
+      // Tried again next start.
+    }
+  }
+
+  /// Books [ids] are not copies of one another: none of them is offered as
+  /// that of another again.
+  Future<void> keepApart(Set<String> ids) => _change((entries) => [
+        for (final e in entries)
+          if (ids.contains(e.id)) e.copyWith(apart: {...e.apart, ...ids.where((id) => id != e.id)}.toList()) else e,
+      ]);
 
   /// Book [old]'s file replaced by another ([fresh], imported already):
   /// [fresh] takes [old]'s place on the shelf at [cursor], with what the
@@ -4155,6 +4322,20 @@ Future<Map<String, bool>> _runPapers(List<({String id, String path})> want) => I
       return out;
     });
 
+/// What each of [want] is known by; none for one that cannot be read.
+Future<Map<String, List<String>>> _runWorks(List<({String id, String path})> want) => Isolate.run(() {
+      final out = <String, List<String>>{};
+      for (final w in want) {
+        try {
+          final raw = jsonDecode(File(w.path).readAsStringSync()) as Map;
+          out[w.id] = worksOf(Book.fromJson(Map<String, Object?>.from(raw['book'] as Map)));
+        } on Object {
+          out[w.id] = const []; // Not asked again at every start.
+        }
+      }
+      return out;
+    });
+
 const _partsName = 'article-parts.json';
 
 /// The names kept in book folder [dir] for an article's parts, and whether
@@ -4218,6 +4399,7 @@ Book _withDetails(Book book, BookMetadata d) {
       identifier: d.identifier ?? m.identifier,
       cover: m.cover,
       description: d.description ?? m.description,
+      dois: {...d.dois, ...m.dois}.toList(),
     ),
   );
 }
@@ -4756,6 +4938,10 @@ class LibraryEntry {
     this.paper,
     this.kind,
     this.video,
+    this.dois,
+    this.page,
+    this.also = const [],
+    this.apart = const [],
   });
 
   final String id;
@@ -4865,6 +5051,26 @@ class LibraryEntry {
   /// The video it is, for one kept to be watched (video.dart).
   final SavedVideo? video;
 
+  /// What it is known by wherever it is found: a paper's DOI, and a preprint's
+  /// (worksOf in same_work.dart). Null while it has not been looked at for
+  /// one; empty for most.
+  final List<String>? dois;
+
+  /// The address of a page merged into it (merge_copies.dart), for a file that
+  /// has none of its own.
+  final String? page;
+
+  /// The ids of the copies merged into it: what was saved from the same
+  /// address, or is on a reading list, is here already.
+  final List<String> also;
+
+  /// The ids of those its reader said are not copies of it: never offered as
+  /// that again.
+  final List<String> apart;
+
+  /// Whether it is what the library has as [id].
+  bool stoodFor(String id) => this.id == id || also.contains(id);
+
   /// A video with none of what is said in it: it is watched, and there is
   /// only what its maker wrote of it to read.
   bool get onlyWatched => video != null && !video!.words;
@@ -4957,6 +5163,9 @@ class LibraryEntry {
         // Not a paper before: its text may be another now, and is asked.
         paper: paper ?? (previous.paper == true ? true : null),
         kind: previous.kind,
+        page: page ?? previous.page,
+        also: previous.also,
+        apart: previous.apart,
         video: video?.copyWith(begun: previous.video?.begun) ?? previous.video,
       );
 
@@ -5039,6 +5248,11 @@ class LibraryEntry {
     bool clearKind = false,
     bool clearVideo = false,
     SavedVideo? video,
+    List<String>? dois,
+    String? page,
+    bool clearPage = false,
+    List<String>? also,
+    List<String>? apart,
   }) =>
       LibraryEntry(
         id: id,
@@ -5082,6 +5296,10 @@ class LibraryEntry {
         paper: paper ?? this.paper,
         kind: clearKind ? null : (kind ?? this.kind),
         video: clearVideo ? null : (video ?? this.video),
+        dois: dois ?? this.dois,
+        page: clearPage ? null : (page ?? this.page),
+        also: also ?? this.also,
+        apart: apart ?? this.apart,
       );
 
   Map<String, Object?> toJson() => {
@@ -5127,7 +5345,16 @@ class LibraryEntry {
         if (!textChapters.isAuto) 'chapters': textChapters.toJson(),
         if (pdfColumns != PdfColumns.auto) 'columns': pdfColumns.name,
         if (notesAloud != null) 'notesAloud': notesAloud,
+        if (dois != null) 'dois': dois,
+        if (page != null) 'page': page,
+        if (also.isNotEmpty) 'also': also,
+        if (apart.isNotEmpty) 'apart': apart,
       };
+
+  static List<String> _strings(Object? list) => [
+        for (final s in list is List ? list : const <Object?>[])
+          if (s is String) s,
+      ];
 
   static LibraryEntry fromJson(Map<String, Object?> json) => LibraryEntry(
         id: json['id'] as String? ?? '',
@@ -5194,6 +5421,10 @@ class LibraryEntry {
         textChapters: TextChapters.fromJson(json['chapters']),
         pdfColumns: PdfColumns.byName(json['columns'] as String?),
         notesAloud: json['notesAloud'] as bool?,
+        dois: json['dois'] is List ? _strings(json['dois']) : null,
+        page: json['page'] is String ? json['page'] as String : null,
+        also: _strings(json['also']),
+        apart: _strings(json['apart']),
       );
 
   /// The series an entry's title names, for a book that is a book: a web

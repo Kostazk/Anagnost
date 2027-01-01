@@ -29,6 +29,8 @@ import 'instapaper_screen.dart';
 import 'library_groups.dart';
 import 'library_sides.dart';
 import 'library_store.dart';
+import 'merge_copies.dart';
+import 'merge_sheet.dart';
 import 'listen_sheet.dart' show followUsualVoice;
 import 'listening_session.dart';
 import 'novel_link.dart';
@@ -682,6 +684,16 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         if (literature && !existing) await _store.setLiterature({entry.id}, true);
         if (!mounted) return;
         if (!existing) {
+          final merged = await _mergeCertain([entry]);
+          if (!mounted) return;
+          if (merged[entry.id] case final m?) {
+            // What was here already has had its turn.
+            if (m.whole) unawaited(ArticleMetadataJobs.instance.summariseNew(_store, m.entry));
+            await _refresh();
+            if (!quietly && mounted && _index != null) _goToBook(m.entry.id, _index!);
+            if (mounted) _sayMergedItself(m);
+            return;
+          }
           unawaited(ArticleMetadataJobs.instance.summariseNew(_store, entry.copyWith(literature: literature)));
         }
         if (quietly) {
@@ -708,6 +720,18 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     });
     final shown = idx.entries.where((e) => e.id == entry.id).firstOrNull;
     if (shown != null) _goToBook(shown.id, idx);
+    final copies = open || shown == null || note != null ? const <(List<LibraryEntry>, String)>[] : _copiesAmong([shown], idx.entries);
+    if (copies.isNotEmpty) {
+      final other = copies.first.$1[1];
+      showSnack(
+        context,
+        'Added “${shown!.title}”. You may already have it: “${other.title}”, ${tileTime(other.wordCount, speed: _prefs.speedFor(null))}.',
+        long: true,
+        actionLabel: 'Look',
+        onAction: () => unawaited(_lookAtCopies(copies)),
+      );
+      return;
+    }
     if (!open) {
       showSnack(
         context,
@@ -1149,6 +1173,13 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     if (literature) {
       await _store.setLiterature({for (final e in imported) if (!before.contains(e.id) && e.side == null) e.id}, true);
     }
+    // One that is for certain a copy of what is here (a paper, and its
+    // abstract alone) is one with it at once.
+    final certain = await _mergeCertain([for (final e in imported) if (!before.contains(e.id)) e]);
+    if (!mounted) return;
+    for (final (i, e) in [...imported].indexed) {
+      if (certain[e.id] case final m?) imported[i] = m.entry;
+    }
     final idx = await _store.index();
     if (!mounted) return;
     setState(() {
@@ -1158,15 +1189,17 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     });
     // Show the shelf the new books went to.
     if (imported.isNotEmpty) _goToBook(imported.last.id, idx);
-    // A new book that looks like one already here (another file or format
-    // of it) is offered, never merged: see duplicates.dart.
-    final copies = _copiesAmong([for (final e in imported) if (!before.contains(e.id)) e], idx.entries);
+    // A new book that only looks like one already here (another file or
+    // format of it) is offered, never merged: see duplicates.dart.
+    final copies = _copiesAmong([for (final e in imported) if (!before.contains(e.id) && !certain.containsKey(e.id)) e], idx.entries);
     // What went wrong (or is worth knowing) comes first; else a possible
     // copy, or how many came in.
     String? note = failures.isEmpty && notes.isEmpty ? null : [...failures, ...notes].join('\n');
     // [queue]: after what the OCR sheets had to say, not in its place.
     void Function({bool queue})? tell;
-    if (note == null && copies.isNotEmpty) {
+    if (certain.isNotEmpty) {
+      tell = ({bool queue = false}) => _sayMergedItself(certain.values.first);
+    } else if (note == null && copies.isNotEmpty) {
       final first = copies.first.$1;
       tell = ({bool queue = false}) => showSnack(
             context,
@@ -1736,6 +1769,54 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
     ];
   }
 
+  /// Each of [fresh], books just come, that is for certain a copy of something
+  /// here merged with it (see merge_copies.dart), by its id.
+  Future<Map<String, ({LibraryEntry entry, List<String> merged, bool whole})>> _mergeCertain(List<LibraryEntry> fresh) async {
+    final out = <String, ({LibraryEntry entry, List<String> merged, bool whole})>{};
+    try {
+      await _store.noteWorks();
+      for (final e in fresh) {
+        if (await mergeCertain(_store, e, (await _store.index()).entries) case final m?) out[e.id] = m;
+      }
+    } on Object {
+      // They are both here, and Find duplicates has them.
+    }
+    return out;
+  }
+
+  /// Said of a merge nobody asked for, with Undo.
+  void _sayMergedItself(({LibraryEntry entry, List<String> merged, bool whole}) m) => sayMerged(
+        ScaffoldMessenger.maybeOf(context),
+        _store,
+        m.whole
+            ? 'Added “${m.entry.title}”. The abstract you had is merged into it.'
+            : 'You have all of “${m.entry.title}” already. This abstract is merged into it.',
+        m.merged,
+        onUndone: () {
+          if (mounted) unawaited(_refresh());
+        },
+      );
+
+  /// The two things chosen, when they can be merged.
+  List<LibraryEntry> get _mergeable {
+    if (_selected.length != 2) return const [];
+    final chosen = [
+      for (final e in _index?.entries ?? const <LibraryEntry>[])
+        if (_selected.contains(e.id) && canMerge(_store, e)) e,
+    ];
+    return chosen.length == 2 ? chosen : const [];
+  }
+
+  Future<void> _mergeSelected(List<LibraryEntry> books) async {
+    if (!await _attached() || !mounted) return;
+    final answer = await askMerge(context, _store, books, onUndone: () {
+      if (mounted) unawaited(_refresh());
+    });
+    if (answer == null || !mounted) return;
+    _clearSelection();
+    await _refresh();
+  }
+
   /// The copies an import found, as they stand when they are looked at: a
   /// secret shelf shut since (the app left and come back to) takes its
   /// books out of them, as does a book removed meanwhile.
@@ -1746,7 +1827,14 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         if ([for (final b in books) if (shown.contains(b.id)) b] case final left when left.length > 1) (left, why),
     ];
     if (still.isEmpty || !mounted) return;
-    await showDuplicates(context, _store, still);
+    if (still case [(final books, final why)] when books.every((e) => canMerge(_store, e))) {
+      await askMerge(context, _store, books, why: why, onUndone: () {
+        if (mounted) unawaited(_refresh());
+      });
+    } else {
+      await showDuplicates(context, _store, still);
+    }
+    if (mounted) await _refresh();
   }
 
   /// What the pages are narrowed to, of [books]: by progress, never by how
@@ -1781,6 +1869,8 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
   /// The View menu's Find duplicates: every group of books on the shelves
   /// shown that look like one book.
   Future<void> _findDuplicates() async {
+    // A paper and its page are known by the DOI both give.
+    await _store.noteWorks();
     final idx = await _store.index();
     if (!mounted) return;
     final groups = duplicateGroups(idx.entries);
@@ -1789,6 +1879,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
       return;
     }
     await showDuplicates(context, _store, [for (final g in groups) (g, whyAlike(g))]);
+    if (mounted) await _refresh();
   }
 
   @override
@@ -2526,6 +2617,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
         if (_prefs.byProgress && _selected.contains(e.id)) e,
     ];
     final literature = chosen.any((e) => !e.literature);
+    final two = _mergeable;
     // With the star or a side to go to, a narrow screen has room for the
     // number alone, and none to spare between the buttons (each has some of
     // its own round it).
@@ -2556,7 +2648,12 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
             ),
           gap,
         ],
-        if (chosen.isNotEmpty) ...[
+        if (two.isNotEmpty) ...[
+          RoundButton(icon: Icons.merge_rounded, tooltip: 'Merge', onTap: () => unawaited(_mergeSelected(two))),
+          gap,
+        ],
+        // In the menu of each, where there is no room for it here as well.
+        if (chosen.isNotEmpty && !(narrow && two.isNotEmpty)) ...[
           RoundButton(
             icon: sideIcon(literature),
             tooltip: 'Move to ${sideName(literature)}',

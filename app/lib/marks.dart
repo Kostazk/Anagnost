@@ -88,6 +88,8 @@ class Mark {
   DateTime get changed => edited ?? created;
 
   Mark _with({
+    String? bookId,
+    String? bookTitle,
     ReadingCursor? at,
     int? span,
     String? chapter,
@@ -100,8 +102,8 @@ class Mark {
   }) =>
       Mark(
         id: id,
-        bookId: bookId,
-        bookTitle: bookTitle,
+        bookId: bookId ?? this.bookId,
+        bookTitle: bookTitle ?? this.bookTitle,
         kind: kind,
         at: at ?? this.at,
         text: text,
@@ -129,6 +131,19 @@ class Mark {
   /// The same mark at [place], over [span] sentences and in the chapter
   /// named [chapter] when given.
   Mark movedTo(ReadingCursor place, {int? span, String? chapter}) => _with(at: place, span: span, chapter: chapter);
+
+  /// The same mark in book [id], called [title] (a copy its own was merged
+  /// into).
+  Mark inBook(String id, String title) => _with(bookId: id, bookTitle: title);
+
+  /// [before], as this one was, with what its reader has changed in it since.
+  Mark backAs(Mark before) => before._with(
+        note: note,
+        clearNote: note == null,
+        colour: colour,
+        underline: underline,
+        edited: edited,
+      );
 
   /// The same mark, its book taken out of the library from an open shelf.
   Mark leftAt(DateTime when) => _with(left: when);
@@ -454,6 +469,63 @@ class MarkStore {
       await _save();
     }
     return (moved: moved, lost: lost);
+  }
+
+  /// What was saved from copy [from] is in the copy it was merged into, [to],
+  /// called [title] (merge_copies.dart): each where its words are in [layout],
+  /// looked for from sentence [near] of it. One that says what one there says,
+  /// with no note of its own, goes ([same]); one whose words are not there
+  /// stays by itself, as those of a book that has left do ([left]). One write.
+  Future<({Set<String> moved, Set<String> same, Set<String> left})> mergeBook(
+      String from, String to, String title, ReadingLayout layout, int Function(Mark mark) near) async {
+    final moved = <String>{}, same = <String>{}, left = <String>{};
+    final now = DateTime.now().toUtc();
+    final there = {
+      for (final m in _all)
+        if (m.bookId == to) (m.kind, _plain(m.text)),
+    };
+    final next = <Mark>[];
+    for (final m in _all) {
+      if (m.bookId != from) {
+        next.add(m);
+        continue;
+      }
+      final found = wordsOfMark(layout, m, near(m), within: layout.units.length);
+      if (found == null) {
+        left.add(m.id);
+        next.add(m.leftAt(now));
+      } else if (m.note == null && there.contains((m.kind, _plain(m.text)))) {
+        same.add(m.id);
+      } else {
+        moved.add(m.id);
+        next.add(m.inBook(to, title).movedTo(
+              cursorOf(layout.units[found.unit]),
+              span: found.span,
+              chapter: m.chapter == null ? null : layout.chapterTitle(layout.chapterOfUnit(found.unit)),
+            ));
+      }
+    }
+    if (moved.isNotEmpty || same.isNotEmpty || left.isNotEmpty) {
+      _all = next;
+      await _save();
+    }
+    return (moved: moved, same: same, left: left);
+  }
+
+  /// The merge undone: [before] is what was saved from the copy as it was
+  /// then, each back in it with what was changed in it since. One its reader
+  /// has removed since stays removed; [same] are those [mergeBook] let go.
+  Future<void> partBook(List<Mark> before, Set<String> same) async {
+    if (before.isEmpty) return;
+    final was = {for (final m in before) m.id: m};
+    final here = {for (final m in _all) m.id};
+    _all = [
+      for (final m in _all)
+        if (was[m.id] case final old?) m.backAs(old) else m,
+      for (final m in before)
+        if (same.contains(m.id) && !here.contains(m.id)) m,
+    ]..sort((a, b) => b.created.compareTo(a.created));
+    await _save();
   }
 
   /// Book [from]'s marks are book [to]'s now (a web novel moved to another

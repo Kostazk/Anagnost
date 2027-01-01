@@ -95,8 +95,8 @@ void main() {
   /// [books] on the shelves, as the app finds them, in the list view: on
   /// the reader's own shelves, or [byProgress].
   Future<void> pumpShelf(WidgetTester tester, List<Map<String, Object?>> books,
-      {bool secret = false, bool byProgress = false}) async {
-    tester.view.physicalSize = const Size(1080, 2340);
+      {bool secret = false, bool byProgress = false, Size size = const Size(1080 / 2.75, 2340 / 2.75)}) async {
+    tester.view.physicalSize = size * 2.75;
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
     File('${tmp.path}/prefs.json').writeAsStringSync('{"gridView": false${byProgress ? '' : ', "byProgress": false'}}');
@@ -556,6 +556,31 @@ void main() {
       await tester.drag(find.byType(BookRow).first, const Offset(0, -60));
       await tester.pumpAndSettle();
       expect(find.text('Politics 2').hitTestable(), findsNothing, reason: 'put away again');
+      await finish(tester);
+    });
+
+    testWidgets('two things chosen can be merged, on a narrow screen as well', (tester) async {
+      await pumpShelf(tester, [...library(), book('A Novel Read', progress: 1), book('Read On AI', shelf: 'articles', progress: 1)],
+          byProgress: true, size: const Size(360, 780));
+      await goTo(tester, 'Finished');
+      await tester.longPress(find.widgetWithText(BookRow, 'Read Through'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Merge'), findsNothing, reason: 'one is not two');
+      // (Its title is on its cover too.)
+      await tester.tap(find.widgetWithText(BookRow, 'A Novel Read').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'the bar has room for it');
+      for (final button in ['Cancel', 'Add to anthology', 'Merge', 'Tag', 'Remove']) {
+        expect(find.byTooltip(button).hitTestable(), findsOneWidget, reason: button);
+      }
+      await tester.tap(find.byTooltip('Merge'));
+      await io(tester, until: () => find.text('Merge these?').evaluate().isNotEmpty);
+      expect(find.text('Merge these?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(BookRow, 'Read On AI'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Merge'), findsNothing);
       await finish(tester);
     });
 

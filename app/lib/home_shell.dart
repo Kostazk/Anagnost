@@ -591,6 +591,7 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
       // An import a crash stopped leaves the picker's copy (and a restore
       // that was, its unpacked one: cleared as the library opened).
       unawaited(store.sweepIncoming());
+      unawaited(store.sweepMerged());
       unawaited(sweepUpdateDownloads());
       // A restore just made starts the app again: say what it did.
       unawaited(takeRestoreReport(Directory(dir)).then((report) {

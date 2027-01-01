@@ -8,6 +8,8 @@ import 'book_card.dart';
 import 'book_search.dart' show foldForSearch;
 import 'greek_text.dart';
 import 'library_store.dart';
+import 'merge_copies.dart' show canMerge;
+import 'merge_sheet.dart';
 import 'organise.dart';
 import 'series.dart';
 import 'theme.dart';
@@ -791,8 +793,9 @@ Future<LibraryEntry?> showSeriesBooks(
 
 // -------------------------------------------------------------- duplicates
 
-/// Books that look like the same book ([groups], see duplicates.dart),
-/// side by side, with Remove on each. Nothing goes unless chosen.
+/// Books that look like the same book ([groups], see duplicates.dart), each
+/// group with Merge, or Keep, after which it is not asked about again; and
+/// Remove on each. Nothing goes unless chosen.
 Future<void> showDuplicates(BuildContext context, LibraryStore store, List<(List<LibraryEntry>, String)> groups) =>
     showModalBottomSheet<void>(
       context: context,
@@ -833,13 +836,29 @@ class _DuplicatesSheetState extends State<_DuplicatesSheet> {
 
   Future<void> _remove(LibraryEntry e) async {
     if (!await removeBook(context, widget.store, e) || !mounted) return;
+    _without({e.id});
+  }
+
+  /// [gone] are in no group any more.
+  void _without(Set<String> gone) {
     setState(() {
       _groups = [
         for (final (books, why) in _groups)
-          if (books.where((b) => b.id != e.id).length > 1) ([for (final b in books) if (b.id != e.id) b], why),
+          if ([for (final b in books) if (!gone.contains(b.id)) b] case final left when left.length > 1) (left, why),
       ];
     });
     if (_groups.isEmpty && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _merge(List<LibraryEntry> books, String why) async {
+    final answer = await askMerge(context, widget.store, books, why: why);
+    if (answer != null && mounted) _without({for (final b in books) b.id});
+  }
+
+  Future<void> _keep(List<LibraryEntry> books) async {
+    final ids = {for (final b in books) b.id};
+    await widget.store.keepApart(ids);
+    if (mounted) _without(ids);
   }
 
   @override
@@ -850,7 +869,7 @@ class _DuplicatesSheetState extends State<_DuplicatesSheet> {
           children: [
             SheetHeader(
               _groups.length == 1 ? 'These look like one book' : 'Books that look alike',
-              subtitle: 'Remove a copy, or keep them all',
+              note: 'What you keep is not listed here again.',
             ),
             Flexible(
               child: ListView(
@@ -859,6 +878,22 @@ class _DuplicatesSheetState extends State<_DuplicatesSheet> {
                   for (final (books, why) in _groups) ...[
                     _section(context, why),
                     for (final e in books) _row(context, e),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.l, Gap.s),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => unawaited(_keep(books)),
+                            child: Text(books.length == 2 ? 'Keep both' : 'Keep all'),
+                          ),
+                          if (books.every((e) => canMerge(widget.store, e))) ...[
+                            const SizedBox(width: Gap.s),
+                            FilledButton.tonal(onPressed: () => unawaited(_merge(books, why)), child: const Text('Merge…')),
+                          ],
+                        ],
+                      ),
+                    ),
                   ],
                   const SizedBox(height: Gap.m),
                 ],
@@ -870,11 +905,11 @@ class _DuplicatesSheetState extends State<_DuplicatesSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Nothing is removed unless you choose it.',
+                      'Nothing is merged or removed unless you choose it.',
                       style: Skin.label(context, size: 13, color: Skin.inkFaintOn(context)),
                     ),
                   ),
-                  FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Keep them')),
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
                 ],
               ),
             ),

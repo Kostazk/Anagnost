@@ -482,7 +482,7 @@ class Instapaper extends ChangeNotifier {
     if (!archives || _here.isEmpty) return;
     final finished = {
       for (final e in await store.list(all: true))
-        if (e.finished) e.id,
+        if (e.finished) ...[e.id, ...e.also],
     };
     for (final MapEntry(key: id, value: entry) in [..._here.entries]) {
       if (!finished.contains(entry)) continue;

@@ -516,6 +516,7 @@ class BookMetadata {
     this.description,
     this.series,
     this.seriesIndex,
+    this.dois = const [],
   });
 
   final String title;
@@ -536,6 +537,10 @@ class BookMetadata {
   final String? series;
   final double? seriesIndex;
 
+  /// What a paper is known by, as it says itself (paper_ids.dart): its DOI,
+  /// and a preprint's; in small letters.
+  final List<String> dois;
+
   String get authorLine => authors.join(', ');
 
   BookMetadata copyWith({
@@ -554,6 +559,7 @@ class BookMetadata {
         description: description,
         series: series,
         seriesIndex: seriesIndex,
+        dois: dois,
       );
 
   Map<String, Object?> toJson() => {
@@ -567,6 +573,7 @@ class BookMetadata {
         if (description != null) 'description': description,
         if (series != null) 'series': series,
         if (seriesIndex != null) 'seriesIndex': seriesIndex,
+        if (dois.isNotEmpty) 'dois': dois,
       };
 
   static BookMetadata fromJson(Map<String, Object?> json) => BookMetadata(
@@ -582,6 +589,7 @@ class BookMetadata {
         description: json['description'] as String?,
         series: json['series'] as String?,
         seriesIndex: (json['seriesIndex'] as num?)?.toDouble(),
+        dois: [for (final d in (json['dois'] as List? ?? const [])) d.toString()],
       );
 }
 

@@ -35,6 +35,7 @@ import 'keep_offline.dart';
 import 'library_groups.dart' show groupable;
 import 'library_sides.dart' show moveToSide, sideIcon, sideName;
 import 'library_store.dart';
+import 'merge_copies.dart';
 import 'novel_move.dart' show chapterNumberOf;
 import 'listening_session.dart' show BackgroundReading;
 import 'novel_screen.dart';
@@ -186,7 +187,11 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
   bool get _summarised => _summary?.summary.isNotEmpty ?? false;
 
   /// The page it was read from.
-  String? get _address => _layout == null ? null : addressOf(_layout!.book);
+  String? get _address => _ownAddress ?? _entry.page;
+
+  /// The address it was read from, and can be read from again; not that of a
+  /// page merged into it.
+  String? get _ownAddress => _layout == null ? null : addressOf(_layout!.book);
 
   static Future<SaidTimes?> _saidIn(LibraryEntry e) async {
     try {
@@ -261,6 +266,20 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
     final l = _layout;
     if (l == null || l.isEmpty) return const JournalStamp(at: ReadingCursor.zero, chapter: 0);
     return stampAt(l, l.unitForCursor(_cursor, saved: true));
+  }
+
+  /// The last copy merged into it out of it again.
+  Future<void> _unmerge() async {
+    final m = lastMerged(_store, _entry);
+    if (m == null) return;
+    try {
+      await undoMerge(_store, m);
+      if (!mounted) return;
+      await _refreshEntry();
+      if (mounted) showSnack(context, 'Both are in the library again.');
+    } on Object catch (e) {
+      if (mounted) showSnack(context, e is RestoreInProgress ? '$e' : 'That could not be undone: ${'$e'.split('\n').first}');
+    }
   }
 
   Future<void> _refreshEntry() async {
@@ -841,7 +860,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                   case 'replace':
                     await _replaceWith(() => askReplaceBookFile(context, _store, _entry));
                   case 'again':
-                    if (Uri.tryParse(_address ?? '') case final address? when _address != null) await _getAgain(address);
+                    if (Uri.tryParse(_ownAddress ?? '') case final address? when _ownAddress != null) await _getAgain(address);
                   case 'move':
                     await moveBook(context, _store, _entry);
                   case 'group':
@@ -867,6 +886,8 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                       await _store.saveCursor(was.id, place, was.progress, where: was.where);
                       await _refreshEntry();
                     });
+                  case 'unmerge':
+                    await _unmerge();
                   case 'remove':
                     final nav = Navigator.of(context);
                     if (await removeBook(context, _store, _entry)) await nav.maybePop();
@@ -874,7 +895,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
               },
               itemBuilder: (_) => [
                 if (_address != null) menuLine('original', Icons.open_in_new_rounded, 'Open the original'),
-                if (_article && _address != null && !_store.isPasted(_entry))
+                if (_article && _ownAddress != null && !_store.isPasted(_entry))
                   menuLine(
                     'again',
                     Icons.refresh_rounded,
@@ -933,6 +954,9 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
                 menuLine('journal', Icons.edit_note_rounded, 'Write in the journal'),
                 if (_entry.progress > 0)
                   menuLine('restart', Icons.restart_alt_rounded, 'Start from the beginning'),
+                // For a month after, while the copy is kept.
+                if (_entry.also.isNotEmpty && lastMerged(_store, _entry) != null)
+                  menuLine('unmerge', Icons.call_split_rounded, 'Undo the merge'),
                 menuLine('remove', Icons.delete_outline_rounded, 'Remove from library'),
               ],
               child: const IgnorePointer(child: RoundButton(icon: Icons.more_vert_rounded)),
