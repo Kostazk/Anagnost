@@ -1695,6 +1695,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _paged.showUnit(w.unit, at: w.start);
   }
 
+  /// How far down the page (0 to 1) nothing stands over the text: to the
+  /// player, while it shows.
+  double get _clearTo {
+    final over = _scrollBars.value ? _footBarHeight.value : 0.0;
+    return (1 - (over + 16) / _viewport).clamp(0.4, 1.0);
+  }
+
   /// Scroll so the sentence being read is in view, unless it already is.
   void _reveal(int unit, {bool force = false}) {
     if (_inPages) {
@@ -1720,18 +1727,22 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     var alignment = item == 0 ? 0.0 : 0.18;
     if (shown != null) {
       final height = shown.itemTrailingEdge - shown.itemLeadingEdge;
-      // Under the Read settings only the upper part shows.
-      if (height > (_lookOpen ? 0.2 : 0.75)) {
-        // A paragraph taller than most of the screen is followed sentence by
+      // How far down the page its words are plain to see: under the Read
+      // settings only the upper part shows, and the player stands on the
+      // foot of it.
+      final foot = _lookOpen ? 0.38 : math.min(0.75, _clearTo);
+      if (height > foot - 0.18) {
+        // A paragraph that does not fit there whole is followed sentence by
         // sentence: where the sentence sits is estimated from its place in
         // the paragraph's text. (Following the paragraph left the voice
-        // below the fold until the next one.)
+        // below the fold, or behind the player, until the next one.)
         final text = _l.items[item].block?.text ?? '';
-        final frac = text.isEmpty ? 0.0 : (_l.unitOffset[u] / text.length).clamp(0.0, 1.0);
-        final at = shown.itemLeadingEdge + frac * height;
-        if (!force && at >= 0.05 && at <= (_lookOpen ? 0.3 : 0.75)) return;
-        alignment = 0.18 - frac * height;
-      } else if (!force && shown.itemLeadingEdge >= 0.0 && shown.itemTrailingEdge <= (_lookOpen ? 0.38 : 0.62)) {
+        double down(int offset) => text.isEmpty ? 0 : (offset / text.length).clamp(0.0, 1.0) * height;
+        final from = down(_l.unitOffset[u]), to = down(_l.unitOffset[u] + _l.units[u].text.length);
+        final at = shown.itemLeadingEdge + from, end = shown.itemLeadingEdge + to;
+        if (!force && at >= 0.05 && (end <= foot || (to - from > foot - 0.18 && at <= 0.3))) return;
+        alignment = 0.18 - from;
+      } else if (!force && shown.itemLeadingEdge >= 0.0 && shown.itemTrailingEdge <= math.min(0.62, foot)) {
         return;
       }
     }

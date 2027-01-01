@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import 'book_tint.dart';
 import 'theme.dart';
-import 'ui.dart';
 
 /// Today's reading reached its goal: a card that comes down under the top
 /// bar for a few seconds, over whatever is open, and goes by itself, or at a

@@ -160,13 +160,35 @@ It is never perfect.
     paragraphs;
   - a note's raised mark is not said (a power such as m² still is).
 
+**What is beside the text** (Anagnost, `pdfParserVersion` 11, `formats/pdf_apart.dart`). On a
+paper's page much is not its text, and the column reading above put it in the middle of a
+sentence. Before the paragraphs are made, each page's lines are looked over for:
+
+- *tables*, by their caption and the rows of cells at it: a `BlockRole.grid`, shown as a
+  table and not read;
+- *figures*: their own words go with the figure, and a chart's labels are left out;
+- *the front matter*: authors with where they work, keywords, the ACM's concepts, reference
+  format and licence, shown and not read;
+- *notes at a column's foot* (not only the page's), also one that goes on over the page;
+- *the list of references*, cut into its entries, one paragraph each.
+
+`references.dart` does the last for every format: what follows a heading such as
+"References" or "Βιβλιογραφία" to the end of the book, or to an appendix, becomes notes when
+the reading is laid out (`withReferencesApart`), so it is shown, not read, and not counted
+(`wordCountOf`), unless **Footnotes and endnotes are read** is on.
+
+Two faults were in the letters themselves, and are mended in Kotlin: fonts whose letters are
+named with five hex digits ("u1D436") have a ToUnicode table made for them (`PdfGlyphs.kt`),
+and spaces PdfBox loses before a wide letter are put back by the gap (`lostSpaces`,
+`PdfText.kt`).
+
 **Chapters.** The bookmarks are the chapter list: nested bookmarks are flattened, a lone
 top bookmark (the book's own title) is unwrapped, and bookmarks named after pictures
 ("DSC01139.tif", "scan0001"), as image-to-PDF tools make them, are not chapters. A PDF
 with no bookmarks takes its chapters from headings found in the text (three or more),
 else one entry per ten pages.
 
-**Re-reading.** `pdfParserVersion` (now 9) is stored with each PDF; when the clean-up
+**Re-reading.** `pdfParserVersion` (now 11) is stored with each PDF; when the clean-up
 improves, a stored PDF is extracted again from its file the next time it opens, and the
 place is carried across by the sentence's words.
 
@@ -477,7 +499,8 @@ What TomeVoice does change, each change with its source range:
 |---|---|---|
 | A footnote's marker | shown, not said | `Sentence.silent` |
 | A web address | said as its site ("example dot com"), not letter by letter (on by default) | `speech.dart`, Reading rules |
-| A bracketed citation, `[12]`, `[1, 3]` | skipped | `speech.dart` |
+| A bracketed citation, `[12]`, `[1, 3]`, `[e.g. 110, 133]`, `[12, pp. 4–9]` | skipped; a sentence is never cut inside one | `speech.dart`, `segment.dart` |
+| The list of references under a paper | shown, not read, not counted | `references.dart` |
 | Rows of symbols, `***`, `o0o0o0o` | skipped, if chosen | `skip_presets.dart` |
 | Authors' and translators' notes in web novels (`A/N:`, `[TL: …]`) | skipped, if chosen | `skip_presets.dart` |
 | A chapter's title said twice | the repeat skipped, if chosen | `skip_presets.dart` |

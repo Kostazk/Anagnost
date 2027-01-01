@@ -5,6 +5,32 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## Unreleased
+
+- **Papers in PDF read as papers.** What is on a page beside its text is no longer in the middle of it: notes at the
+  foot of a column, authors and where they work, keywords, licences and how to cite. A table is shown as a table and
+  a figure's own words with the figure, and neither is read aloud. A list of references is shown an entry at a time,
+  not read, and not counted in how long a paper is or how far you are. Formulas and signs some papers hid from the app
+  ("CO₂" came out as "$2") are read from the letters themselves, and words that had run together are apart. The
+  PDFs you have are read again the next time you open them.
+- **Numbers in brackets are never read out**, also when there are several sets of them, page numbers or "e.g." among
+  them, or the sentence is cut in two.
+- **Mark as finished** is a button you can see, is there for papers in PDF too, and stands where the text ends, over
+  the references, as well as at the very end. Once something is finished the phone may sleep again, even with "Keep
+  the screen on".
+- **The daily goal** is said on a card under the top bar, for seven seconds or until you touch it. Reached with the
+  phone away, it waits until you are back.
+- **Reading lists follow what you read.** Each part says how many of its pieces are read. A piece you have read as
+  another copy (the PDF of a paper whose page is on the list) counts, and is not suggested again. A digest kept inside
+  another list is shown as a list of its own.
+- **From a journal entry to its page.** An entry has a button to the place it was written at, and a book's journal one
+  to the book.
+- **The app's own browser** has "Open in my browser" beside "Extract article".
+- **A PDF's pages, zoomed in:** a tap has the bars again, and the player makes itself small.
+- **Following the voice:** the sentence being read stays clear of the player in a paragraph that nearly fills the
+  screen. It went on behind it.
+- Papers from the ACM, IEEE, ACL and a few other publishers are known as papers, and what you have is looked at again.
+
 ## 1.4.0 (2026-12-29)
 
 - **Ideas and Literature.** The library has two sides, side by side where its name was, each with its own

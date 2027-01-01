@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,7 @@ import 'package:tomevoice_spike/page_tone.dart';
 import 'package:tomevoice_spike/paged_view.dart';
 import 'package:tomevoice_spike/pages_view.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_player_bar.dart' show ReaderPlayerBar;
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/reader_text.dart' show BlockText;
 import 'package:tomevoice_spike/rules_screen.dart';
@@ -169,6 +171,27 @@ void main() {
       });
     }
     return out.toString();
+  }
+
+  /// Where the place is on the screen.
+  Rect placeRect(WidgetTester tester) {
+    Rect? all;
+    for (final e in find.byType(RichText).evaluate()) {
+      final r = e.renderObject! as RenderParagraph;
+      var at = 0;
+      r.text.visitChildren((span) {
+        final n = span is TextSpan ? span.text?.length ?? 0 : 1;
+        if (span is TextSpan && span.style?.backgroundColor != null && n > 0) {
+          for (final b in r.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + n))) {
+            final box = b.toRect().shift(r.localToGlobal(Offset.zero));
+            all = all?.expandToInclude(box) ?? box;
+          }
+        }
+        at += n;
+        return true;
+      });
+    }
+    return all!;
   }
 
   /// The colour behind the place on the scroll.
@@ -725,6 +748,23 @@ void main() {
       await tester.tap(find.byTooltip('Previous chapter'));
       await tester.pumpAndSettle();
       expect(washed(tester), startsWith('Alpha'));
+      await finish(tester);
+    });
+
+    testWidgets('however long the paragraph, the sentence read stays clear of the player', (tester) async {
+      String para(int n) => [for (var s = 0; s < n; s++) 'Of $n, sentence $s runs on for a while here.'].join(' ');
+      final layout = ReadingLayout.build(ingestString(
+          ['# Alpha', for (final n in [3, 5, 6, 7, 8, 9, 10, 12, 16]) para(n), para(20)].join(blank),
+          filename: 'lengths.md', title: 'Lengths'));
+      await open(tester, layout);
+      for (var u = 1; u < layout.units.length - 20; u++) {
+        await tester.tap(find.byTooltip('Next sentence'));
+        await tester.pumpAndSettle();
+        final at = placeRect(tester), player = tester.getRect(find.byType(ReaderPlayerBar));
+        expect(washed(tester), startsWith(layout.units[u].text));
+        expect(at.bottom, lessThan(player.top), reason: layout.units[u].text);
+        expect(at.top, greaterThan(0), reason: layout.units[u].text);
+      }
       await finish(tester);
     });
 
