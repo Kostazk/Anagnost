@@ -6,10 +6,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tomevoice_document/tomevoice_document.dart' show ReadingCursor;
 import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/reading_lists.dart';
 import 'package:tomevoice_spike/reading_lists_screen.dart';
 import 'package:tomevoice_spike/shared_text.dart';
+import 'package:tomevoice_spike/speech_service.dart' show PickedFile;
 import 'package:tomevoice_spike/ui.dart';
 
 const _long = 'It is the clearest account there is of how the wall was built, by one who was there, and it has been argued with '
@@ -99,6 +101,31 @@ void main() {
     await tester.tap(find.text('Read it'));
     await settle(tester);
     expect(find.textContaining('does not look like an address'), findsOneWidget);
+  });
+
+  testWidgets('what is read is counted, also when it was read as another copy', (tester) async {
+    keep({
+      'weekly': _feed('The weekly', ['Second week'], [
+        _piece('a', 'Second week', title: 'On the building of walls'),
+        _piece('b', 'Second week', title: 'On money and harbours'),
+        _piece('c', 'Second week', title: 'On tides in the north'),
+      ]),
+    });
+    late String id;
+    await tester.runAsync(() async {
+      final f = File('${tmp.path}/in/walls.txt')
+        ..createSync(recursive: true)
+        ..writeAsStringSync([for (var i = 0; i < 20; i++) 'Paragraph $i has a few plain words to read.'].join('\n\n'));
+      id = (await store.importFile(PickedFile(path: f.path, name: 'On the building of walls.txt'))).id;
+    });
+    await show(tester, ReadingListsScreen(store: store, lists: lists));
+    expect(find.text('In your library'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.runAsync(() => store.saveCursor(id, const ReadingCursor(), 1));
+    await settle(tester);
+    expect(find.text('Finished'), findsOneWidget);
+    expect(find.text('1 of 3 read'), findsOneWidget);
   });
 
   testWidgets('a list by its sections, the first open, and what each piece is', (tester) async {

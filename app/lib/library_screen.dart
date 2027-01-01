@@ -44,6 +44,7 @@ import 'organise.dart';
 import 'organise_sheets.dart';
 import 'prefs.dart';
 import 'reader_screen.dart';
+import 'same_work.dart' show Shelf;
 import 'secret_shelf.dart';
 import 'settings_screen.dart';
 import 'picture_words.dart';
@@ -1954,7 +1955,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WhenShown<LibraryScr
                   final fromLists = filter.isEmpty &&
                           !c.literature &&
                           (c.stage == ReadState.unread || (c.stage == null && c.shelf != null && isArticlesShelf(c.shelf!)))
-                      ? FromYourLists(store: _store, has: {for (final e in idx.entries) e.id})
+                      ? FromYourLists(store: _store, has: {for (final e in idx.entries) e.id}, shelf: Shelf.of(idx))
                       : null;
                   if (books.isEmpty) {
                     return _emptyPage(context, c,

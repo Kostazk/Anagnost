@@ -10,6 +10,7 @@ import 'reading_list.dart';
 import 'reading_lists.dart';
 import 'reading_lists_screen.dart';
 import 'reading_next.dart';
+import 'same_work.dart' show Shelf;
 import 'theme.dart';
 import 'ui.dart';
 
@@ -18,12 +19,15 @@ import 'ui.dart';
 /// adds the piece, after which the card has the one that follows it. Nothing
 /// is shown with no lists, nor of one that has nothing left.
 class FromYourLists extends StatefulWidget {
-  const FromYourLists({super.key, required this.store, required this.has, this.lists});
+  const FromYourLists({super.key, required this.store, required this.has, this.shelf, this.lists});
 
   final LibraryStore store;
 
   /// The ids of what is in the library.
   final Set<String> has;
+
+  /// The same, to know a piece by that was saved as something else.
+  final Shelf? shelf;
 
   /// A test's own.
   final ReadingLists? lists;
@@ -62,7 +66,7 @@ class _FromYourListsState extends State<FromYourLists> {
     _of = now;
     int rank(KeptList l) => shapeOf(l.list) != ListShape.weeks
         ? 1
-        : _lists.weekWaits(l, widget.has.contains)
+        : _lists.weekWaits(l, widget.has.contains, shelf: widget.shelf)
             ? 0
             : 2;
     _order = [
@@ -82,7 +86,7 @@ class _FromYourListsState extends State<FromYourLists> {
             for (final at in _order)
               for (final l in _lists.lists)
                 if (l.address == at)
-                  if (_lists.nextOf(l, widget.has.contains) case final step?) (of: l, step: step, look: looks[at]!),
+                  if (_lists.nextOf(l, widget.has.contains, shelf: widget.shelf) case final step?) (of: l, step: step, look: looks[at]!),
           ];
           return growIn(context, cards.isEmpty ? null : _shelf(context, cards));
         },
@@ -157,7 +161,7 @@ class _FromYourListsState extends State<FromYourLists> {
     final there = [
       for (final at in _order)
         for (final l in _lists.lists)
-          if (l.address == at && _lists.nextOf(l, widget.has.contains) != null) at,
+          if (l.address == at && _lists.nextOf(l, widget.has.contains, shelf: widget.shelf) != null) at,
     ];
     return page < there.length ? there[page] : null;
   }

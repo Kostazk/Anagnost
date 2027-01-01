@@ -1,0 +1,101 @@
+import 'library_store.dart';
+import 'organise.dart';
+import 'reading_list.dart';
+import 'shared_text.dart' show articleIdOf;
+
+// One work under several addresses, and as a page and a file: the reader who
+// has read a paper's PDF has read what a list gives the address of its
+// abstract for.
+
+final _doiIn = RegExp(r'10\.\d{4,9}/[^\s?#&]+', caseSensitive: false);
+final _arxivIn = RegExp(r'arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5}|[a-z.-]+/\d{7})', caseSensitive: false);
+
+/// The DOI in the address [url] ("10.1145/3442188"), in small letters; null
+/// with none.
+String? doiOf(Uri url) {
+  final doi = _doiIn.stringMatch(Uri.decodeFull(url.path))?.toLowerCase();
+  return doi?.replaceFirst(RegExp(r'(?:\.pdf|/(?:full|pdf|epdf|abstract|html|epub))?/?$'), '');
+}
+
+/// The addresses the work at [url] may have been saved from: its own, and for
+/// a paper its publisher's others (what it is about, the whole of it, its file)
+/// and the one that leads there.
+List<Uri> addressesOf(Uri url) {
+  final at = '${url.host}${url.path}';
+  if (_arxivIn.firstMatch(at)?[1] case final paper?) {
+    return [
+      url,
+      for (final kind in const ['abs', 'html', 'pdf']) Uri.parse('https://arxiv.org/$kind/$paper'),
+      Uri.parse('https://doi.org/10.48550/arXiv.$paper'),
+    ];
+  }
+  final doi = doiOf(url);
+  if (doi == null) return [url];
+  final site = url.host.endsWith('doi.org') ? null : url.host;
+  // As it is written here: an address may mind its capitals.
+  final own = _doiIn.stringMatch(Uri.decodeFull(url.path))!.substring(0, doi.length);
+  return [
+    url,
+    Uri.parse('https://doi.org/$own'),
+    if (site != null && url.path.contains('/doi/'))
+      for (final kind in const ['', 'abs/', 'full/', 'pdf/', 'epdf/', 'fullHtml/']) Uri.parse('https://$site/doi/$kind$own'),
+  ];
+}
+
+/// The family names in [byline], however they are put: "A. Rose and B. Hill",
+/// "Rose, A.; Hill, B.", "A. Rose, B. Hill".
+Set<String> writersIn(Iterable<String> byline) => familyNames([
+      for (final b in byline)
+        for (final part in b.split(RegExp(r'\s*;\s*|\s+(?:and|&|και)\s+')))
+          // "Rose, Anna" is one; "Anna Rose, Ben Hill" are two.
+          if (RegExp(r'^[^,]*\s[^,]*,').hasMatch(part)) ...part.split(RegExp(r'\s*,\s*')) else part,
+    ]);
+
+/// What is in the library, to find a list's pieces in, whatever they were
+/// saved from.
+class Shelf {
+  Shelf(Iterable<LibraryEntry> entries) : byId = {for (final e in entries) e.id: e} {
+    for (final e in byId.values) {
+      if (e.isWeb || e.isAudiobook) continue;
+      final t = titleKey(e.title);
+      if (_says(t)) (_byTitle[t] ??= []).add(e);
+    }
+  }
+
+  static final none = Shelf(const []);
+
+  /// That of [index], made once however often its page is drawn.
+  static Shelf of(LibraryIndex index) => _made[index] ??= Shelf(index.entries);
+  static final _made = Expando<Shelf>();
+
+  final Map<String, LibraryEntry> byId;
+  final _byTitle = <String, List<LibraryEntry>>{};
+
+  /// Whether a title, as it is compared, is enough to go by: "Notes" is not.
+  static bool _says(String title) => title.length >= 12 && title.contains(' ');
+
+  /// What [piece] is here; of several copies the one that is finished. [id] is
+  /// that of what was added for it.
+  LibraryEntry? copyOf(ReadingPiece piece, {String? id}) {
+    final own = byId[id];
+    if (own != null && own.finished) return own;
+    final others = [
+      for (final at in addressesOf(piece.url))
+        if (byId[articleIdOf(at)] case final e?) e,
+      ..._alike(piece),
+    ];
+    return others.where((e) => e.finished).firstOrNull ?? own ?? others.firstOrNull;
+  }
+
+  /// The same title, and nobody named on the one who is not on the other.
+  Iterable<LibraryEntry> _alike(ReadingPiece piece) {
+    final t = titleKey(piece.title);
+    final all = _says(t) ? _byTitle[t] : null;
+    if (all == null) return const [];
+    final by = writersIn([if (piece.byline case final b?) b]);
+    return all.where((e) {
+      final of = writersIn(e.authors);
+      return by.isEmpty || of.isEmpty || by.intersection(of).isNotEmpty;
+    });
+  }
+}

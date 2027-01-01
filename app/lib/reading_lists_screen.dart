@@ -10,6 +10,7 @@ import 'library_store.dart';
 import 'motion.dart' show ChangeGlow;
 import 'reading_list.dart';
 import 'reading_lists.dart';
+import 'same_work.dart' show Shelf;
 import 'shared_text.dart' show ArticleAction;
 import 'theme.dart';
 import 'ui.dart';
@@ -51,7 +52,9 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
   final _toCome = GlobalKey();
 
   /// The library, by id: what is in it already is marked.
-  Map<String, LibraryEntry> _books = const {};
+  Shelf _books = Shelf.none;
+
+  LibraryEntry? _entryOf(ReadingPiece p) => _lists.entryOf(p, _books);
 
   @override
   void initState() {
@@ -90,7 +93,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
 
   Future<void> _readShelf() async {
     final idx = await widget.store.index();
-    if (mounted) setState(() => _books = {for (final e in idx.entries) e.id: e});
+    if (mounted) setState(() => _books = Shelf(idx.entries));
   }
 
   void _changed() {
@@ -359,8 +362,9 @@ class _Section extends StatelessWidget {
     final toCome = pieces.where((p) => lists.adding(p) != null && lists.adding(p)!.problem == null).length;
     final toAdd = [
       for (final p in pieces)
-        if (p.readable && !screen._books.containsKey(lists.entryIdOf(p)) && lists.adding(p) == null && !lists.onlyInBrowser(p)) p,
+        if (p.readable && screen._entryOf(p) == null && lists.adding(p) == null && !lists.onlyInBrowser(p)) p,
     ];
+    final read = pieces.where((p) => screen._entryOf(p)?.finished ?? false).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -387,8 +391,12 @@ class _Section extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: Gap.m),
-                    if (pieces.isNotEmpty)
-                      Text('${pieces.length}', style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
+                    if (pieces.isNotEmpty && read == pieces.length)
+                      Icon(Icons.check_circle_rounded,
+                          size: 20, color: Skin.accentInkOf(context), semanticLabel: 'All $read read')
+                    else if (pieces.isNotEmpty)
+                      Text(read == 0 ? '${pieces.length}' : '$read of ${pieces.length} read',
+                          style: Skin.ui(size: 14, weight: FontWeight.w600, color: soft)),
                     const SizedBox(width: Gap.xs),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
@@ -486,7 +494,7 @@ class _Piece extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = piece;
     final lists = screen._lists;
-    final entry = screen._books[lists.entryIdOf(p)];
+    final entry = screen._entryOf(p);
     final adding = entry == null ? lists.adding(p) : null;
     // Its site lets only a browser in: the app has one.
     final shut = entry == null && p.readable && (adding == null || adding.problem != null) && lists.onlyInBrowser(p);
@@ -559,7 +567,7 @@ class _Piece extends StatelessWidget {
               TextButton.icon(
                 style: _flush,
                 onPressed: () => screen._show(entry),
-                icon: const Icon(Icons.check_rounded, size: 18),
+                icon: Icon(entry.finished ? Icons.check_circle_rounded : Icons.check_rounded, size: 18),
                 label: Text(entry.finished ? 'Finished' : 'In your library'),
               )
             else if (adding != null && adding.problem == null)

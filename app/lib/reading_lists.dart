@@ -17,6 +17,7 @@ import 'prefs.dart';
 import 'reading_list.dart';
 import 'reading_next.dart';
 import 'safe_file.dart';
+import 'same_work.dart';
 import 'shared_text.dart';
 import 'sources/net.dart';
 import 'speech_service.dart' show PickedFile;
@@ -29,9 +30,13 @@ import 'x_thread.dart' show xPostOf;
 
 /// One of the lists as it was last read.
 class KeptList {
-  KeptList(this.address, this.list, {this.body, this.etag, this.fresh = const {}, this.problem});
+  KeptList(this.address, this.list, {this.body, this.etag, this.fresh = const {}, this.problem, Uri? file})
+      : file = file ?? address;
 
   final Uri address;
+
+  /// The file it is in, where that has more than one (see [listsIn]).
+  final Uri file;
   final ReadingList list;
 
   /// Its file; null when it could not be read yet.
@@ -47,6 +52,55 @@ class KeptList {
   KeptList _but({Set<String>? fresh, String? Function()? problem}) => KeptList(address, list,
       body: body, etag: etag, fresh: fresh ?? this.fresh, problem: problem == null ? this.problem : problem());
 }
+
+/// The lists in the file [f]. A digest kept in a list of something else, as a
+/// part of it, is a list of its own: what came out this month is not read as a
+/// syllabus is. The file stays as its keeper has it.
+List<KeptList> listsIn(KeptList f) {
+  bool digest(ReadingSection s) => _digest.hasMatch(s.title) || _digest.hasMatch(s.id);
+  final all = f.list.sections;
+  final apart = all.where(digest).toList();
+  if (apart.isEmpty || apart.length == all.length || _digest.hasMatch(f.list.title)) return [f];
+
+  // "Town planning digest, March 2026": what it is called, and its month.
+  (String, String) named(ReadingSection s) {
+    final end = _digest.firstMatch(s.title)?.end;
+    if (end == null) return ('', s.title);
+    final month = s.title.substring(end).replaceFirst(RegExp(r'^[\s,:;.–—-]+(?:(?:for|of)\s+)?'), '');
+    return (s.title.substring(0, end), month.isEmpty ? '' : month[0].toUpperCase() + month.substring(1));
+  }
+
+  KeptList part(Uri address, String title, String? short, String description, List<ReadingSection> sections) {
+    final ids = {for (final s in sections) for (final p in s.pieces) p.id};
+    return KeptList(
+      address,
+      ReadingList(title: title, shortTitle: short, description: description, sections: sections),
+      body: f.body,
+      etag: f.etag,
+      fresh: f.fresh.intersection(ids),
+      problem: f.problem,
+      file: f.address,
+    );
+  }
+
+  final name = apart.map((s) => named(s).$1).firstWhere((n) => n.isNotEmpty, orElse: () => '');
+  return [
+    part(f.address, f.list.title, f.list.shortTitle, f.list.description, [for (final s in all) if (!digest(s)) s]),
+    part(f.address.replace(fragment: 'digest'), name.isEmpty ? '${f.list.title}: digest' : name, null, '', [
+      for (final s in apart)
+        ReadingSection(
+          id: s.id,
+          // Alone and with no month, it needs no name under the list's own.
+          title: named(s).$2.isNotEmpty || apart.length == 1 ? named(s).$2 : s.title,
+          shortTitle: named(s).$2.isEmpty ? s.shortTitle : null,
+          note: s.note,
+          pieces: s.pieces,
+        ),
+    ]),
+  ];
+}
+
+final _digest = RegExp(r'\bdigest\b', caseSensitive: false);
 
 /// Why an article is worth reading, from the list it was on.
 typedef ReadingReason = ({String why, String list, Uri page});
@@ -87,7 +141,11 @@ class ReadingLists extends ChangeNotifier {
 
   /// Where they are; null with none.
   Uri? address;
-  List<KeptList> lists = const [];
+
+  /// The files as they were last read, and the lists in them.
+  List<KeptList> _files = const [];
+  List<KeptList> get lists => _lists;
+  List<KeptList> _lists = const [];
 
   /// When they were last read, and why not since.
   DateTime? checked;
@@ -155,7 +213,7 @@ class ReadingLists extends ChangeNotifier {
           if (DateTime.tryParse('$value') case final then?) _shut['$key'] = then;
         }
       }
-      lists = [
+      _files = [
         for (final l in (raw['lists'] as List).whereType<Map<Object?, Object?>>())
           if (_kept(l) case final kept?) kept,
       ];
@@ -194,7 +252,7 @@ class ReadingLists extends ChangeNotifier {
           for (final n in _names) {'address': '${n.address}', 'title': n.title},
         ],
         'lists': [
-          for (final l in lists)
+          for (final l in _files)
             if (l.body case final body?)
               {
                 'address': '${l.address}',
@@ -212,6 +270,7 @@ class ReadingLists extends ChangeNotifier {
   }
 
   void _index() {
+    _lists = [for (final f in _files) ...listsIn(f)];
     _pieces = {
       for (final l in lists.reversed)
         for (final p in l.list.pieces) entryIdOf(p): (l, p),
@@ -255,7 +314,7 @@ class ReadingLists extends ChangeNotifier {
     address = at;
     _names = names;
     _etag = etag;
-    lists = got;
+    _files = got;
     checked = _tried = DateTime.now();
     problem = null;
     _index();
@@ -273,7 +332,7 @@ class ReadingLists extends ChangeNotifier {
     _places.clear();
     _elsewhere.clear();
     address = null;
-    lists = const [];
+    _files = const [];
     _names = const [];
     _etag = null;
     checked = null;
@@ -301,7 +360,7 @@ class ReadingLists extends ChangeNotifier {
       if (address != at) return;
       // Those the reader looked at meanwhile have been looked at.
       final seen = {
-        for (final l in lists)
+        for (final l in _files)
           l.address: {
             for (final p in l.list.pieces)
               if (!l.fresh.contains(p.id)) p.id,
@@ -309,7 +368,7 @@ class ReadingLists extends ChangeNotifier {
       };
       _names = names;
       _etag = etag;
-      lists = [
+      _files = [
         for (final l in got) l._but(fresh: l.fresh.difference(seen[l.address] ?? const {})),
       ];
       problem = null;
@@ -326,7 +385,7 @@ class ReadingLists extends ChangeNotifier {
   /// tell what is new; what has not changed is not sent again. Throws when
   /// [at] itself cannot be read.
   Future<({_Names names, String? etag, List<KeptList> lists})> _gather(Uri at, {bool again = false}) async {
-    final had = {if (again) for (final l in lists) l.address: l};
+    final had = {if (again) for (final l in _files) l.address: l};
     var names = again ? _names : const <({Uri address, String title})>[];
     // One list by itself, not a file that names some.
     final alone = names.length == 1 && names.single.address == at ? had[at] : null;
@@ -411,7 +470,11 @@ class ReadingLists extends ChangeNotifier {
   Future<void> seen([Uri? at]) async {
     bool isOf(KeptList l) => l.fresh.isNotEmpty && (at == null || l.address == at);
     if (!lists.any(isOf)) return;
-    lists = [for (final l in lists) isOf(l) ? l._but(fresh: const {}) : l];
+    final looked = [for (final l in lists) if (isOf(l)) (l.file, l.fresh)];
+    _files = [
+      for (final f in _files)
+        f._but(fresh: f.fresh.difference({for (final (file, ids) in looked) if (file == f.address) ...ids})),
+    ];
     _index();
     notifyListeners();
     await _keep();
@@ -420,23 +483,37 @@ class ReadingLists extends ChangeNotifier {
   // ------------------------------------------------------------ what is next
 
   /// What to read next from [l]; null when there is nothing left on it. [has]
-  /// tells what is in the library. One added and removed since was taken.
-  NextPiece? nextOf(KeptList l, bool Function(String id) has) =>
-      nextOn(l.list, taken: _taken(has), places: _places['${l.address}'] ?? const {});
+  /// tells what is in the library by its id, and [shelf] by what it is. One
+  /// added and removed since was taken.
+  NextPiece? nextOf(KeptList l, bool Function(String id) has, {Shelf? shelf}) =>
+      nextOn(l.list, taken: _taken(has, shelf), places: _placesOf(l));
 
   /// Whether [l] has a week that has not been gone through.
-  bool weekWaits(KeptList l, bool Function(String id) has) =>
-      weekToRead(l.list, taken: _taken(has), places: _places['${l.address}'] ?? const {});
+  bool weekWaits(KeptList l, bool Function(String id) has, {Shelf? shelf}) =>
+      weekToRead(l.list, taken: _taken(has, shelf), places: _placesOf(l));
 
-  bool Function(ReadingPiece) _taken(bool Function(String id) has) => (p) {
+  bool Function(ReadingPiece) _taken(bool Function(String id) has, Shelf? shelf) => (p) {
         final at = normalUrl(p.url);
-        return _added.containsKey(at) || _elsewhere.contains(at) || has(articleIdOf(p.url));
+        return _added.containsKey(at) ||
+            _elsewhere.contains(at) ||
+            has(articleIdOf(p.url)) ||
+            shelf?.copyOf(p) != null;
       };
+
+  /// Kept by the file, whichever of its lists a part is in.
+  Map<String, String> _placesOf(KeptList l) => {
+        for (final e in (_places['${l.file}'] ?? const <String, String>{}).entries)
+          if (l.list.sections.any((s) => s.id == e.key)) e.key: e.value,
+      };
+
+  /// What [piece] is in the library: what was added for it, or another copy,
+  /// and that which is finished before one that is not.
+  LibraryEntry? entryOf(ReadingPiece piece, Shelf shelf) => shelf.copyOf(piece, id: entryIdOf(piece));
 
   void _placeAt(KeptList of, ReadingPiece p) {
     final section = of.list.sections.where((s) => s.pieces.any((o) => o.id == p.id)).firstOrNull;
     if (section == null) return;
-    (_places['${of.address}'] ??= {})
+    (_places['${of.file}'] ??= {})
       ..remove(section.id)
       ..[section.id] = p.id;
   }

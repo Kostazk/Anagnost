@@ -216,6 +216,58 @@ void main() {
     expect(again.nextOf(again.lists.last, (_) => false)?.piece.id, 'c');
   });
 
+  test('a digest in a list of something else is a list of its own, and the file stays whole', () async {
+    site
+      ..put('course', 'A course', {
+        'Unit 1': [site.piece('c', '/short')],
+        'Town planning digest, March 2026': [site.piece('m', '/m'), site.piece('n', '/n')],
+      })
+      ..name(['course']);
+    await lists.connect(store, '${site.base}/all.opml');
+    expect([for (final l in lists.lists) l.list.title], ['A course', 'Town planning digest']);
+    expect([for (final l in lists.lists) [for (final s in l.list.sections) s.title]], [
+      ['Unit 1'],
+      ['March 2026'],
+    ]);
+    expect({for (final l in lists.lists) l.address}, hasLength(2));
+
+    // What is new on it is its own, and looked at by itself.
+    site.put('course', 'A course', {
+      'Unit 1': [site.piece('c', '/short'), site.piece('d', '/d')],
+      'Town planning digest, March 2026': [site.piece('m', '/m'), site.piece('n', '/n'), site.piece('o', '/o')],
+    });
+    await lists.refresh(store);
+    expect(fresh(lists), {
+      'A course': {'d'},
+      'Town planning digest': {'o'},
+    });
+    await lists.seen(lists.lists.last.address);
+    expect(fresh(lists), {
+      'A course': {'d'},
+    });
+
+    // Where the reader is on it is its own too, also after a restart.
+    await lists.readElsewhere(lists.lists.last, lists.lists.last.list.pieces.first);
+    await safeWritesSettled();
+    final again = ReadingLists.forTests();
+    await again.open(store);
+    expect([for (final l in again.lists) again.nextOf(l, (_) => false)?.piece.id], ['c', 'n']);
+    expect(fresh(again), {
+      'A course': {'d'},
+    });
+  });
+
+  test('a list that is a digest, or is called one, stays as it is', () async {
+    site
+      ..put('course', 'The digest', {
+        'March digest': [site.piece('c', '/short')],
+        'Others': [site.piece('m', '/m')],
+      })
+      ..name(['course']);
+    await lists.connect(store, '${site.base}/all.opml');
+    expect([for (final l in lists.lists) l.list.title], ['The digest']);
+  });
+
   test('one that came another way is known by its address', () async {
     final got = await readShared(store, '${site.base}/news?utm_source=x') as SharedBook;
     await lists.connect(store, '${site.base}/all.opml');
