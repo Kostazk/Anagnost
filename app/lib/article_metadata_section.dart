@@ -188,6 +188,10 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
             ),
             const SizedBox(height: Gap.s),
             Text(_jobs.phase, style: faint),
+            if (_jobs.whyOnPhone(id) case final why?) ...[
+              const SizedBox(height: Gap.xs),
+              Text('The phone is writing this one. $why', style: faint),
+            ],
             quiet('Cancel', _leaveOut),
           ] else if (waiting) ...[
             const SizedBox(height: Gap.xs),
@@ -195,7 +199,7 @@ class _ArticleMetadataSectionState extends State<ArticleMetadataSection> {
                 _jobs.forCharger(id)
                     ? 'It will be written while the phone charges.'
                     : _jobs.forService(id)
-                        ? 'The online service cannot write it just now.'
+                        ? '${_jobs.serviceProblem ?? 'The online service cannot write it just now.'}'
                             '${_jobs.serviceBack == null ? '' : ' It is asked again at ${wakeTime(_jobs.serviceBack!)}.'}'
                         : 'Waiting for its turn.',
                 style: faint),

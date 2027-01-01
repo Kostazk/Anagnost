@@ -267,15 +267,19 @@ void main() {
     final neither = await probeModel(_Probe(tools: false, json: false), to);
     expect(neither, contains('did not call a tool'));
     expect(neither, contains('did not keep to JSON'));
+    // One that did not answer: what the provider said, not a fault of its JSON.
+    final none = await probeModel(_Probe(tools: true, json: true, fails: 'Quota exceeded'), to, forSummaries: true);
+    expect(none, 'mercury-3 did not answer: Quota exceeded');
   });
 }
 
 /// A provider that calls tools, or keeps to JSON, or not.
 class _Probe extends AiClient {
-  _Probe({required this.tools, required this.json});
+  _Probe({required this.tools, required this.json, this.fails});
 
   final bool tools;
   final bool json;
+  final String? fails;
 
   @override
   Future<AiReply> chat(
@@ -288,6 +292,7 @@ class _Probe extends AiClient {
     void Function(String piece)? onText,
     bool Function()? stopped,
   }) async {
+    if (fails case final why?) throw AiError(AiFailure.quota, why, status: 429);
     if (tools.isNotEmpty) {
       return AiReply(text: '', toolCalls: [if (this.tools) const AiToolCall(id: '1', name: 'ping', arguments: '{}')]);
     }

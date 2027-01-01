@@ -88,6 +88,17 @@ void main() {
       expect(sent.body['max_tokens'], 50);
     });
 
+    test('Gemini is asked to think little for JSON, and only the models that can be', () async {
+      provider.answer = (req, key, body) => reply(req, 200, said('{}'));
+      AiEndpoint to(String model) =>
+          AiEndpoint(baseUrl: at('k').baseUrl, key: 'k', model: model, style: AiProvider.gemini.style);
+      await client.chat(to('gemini-4-helium'), [aiMessage('user', 'Hi')], json: true);
+      await client.chat(to('gemini-4-helium'), [aiMessage('user', 'Hi')]);
+      await client.chat(to('gemma-4-31b-it'), [aiMessage('user', 'Hi')], json: true);
+      await client.chat(at('k'), [aiMessage('user', 'Hi')], json: true);
+      expect([for (final r in provider.requests) r.body['reasoning_effort']], ['low', null, null, null]);
+    });
+
     test('streamed: each piece as it comes, the whole at the end, tool calls put together', () async {
       provider.answer = (req, key, body) async {
         req.response.headers.contentType = ContentType('text', 'event-stream');

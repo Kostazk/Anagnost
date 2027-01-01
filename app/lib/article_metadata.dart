@@ -681,8 +681,13 @@ class ArticleMetadataJobs extends ChangeNotifier {
   final _phoneOnly = <String>{};
 
   /// Why the last of them was not written online, for their reader to put
-  /// right: the key refused, or a model it has not got.
+  /// right: the key refused or its quota spent, a model it has not got, or
+  /// a service that did not answer.
   String? serviceProblem;
+
+  /// Why the phone is writing [id], which was to be written online; null
+  /// when it is not.
+  String? whyOnPhone(String id) => id == activeId && !_tagging && !_sent && _mayGoOnline(id) ? serviceProblem : null;
 
   /// Goes on when a key that rests is to be asked again.
   Timer? _wakes;
@@ -1486,7 +1491,7 @@ class ArticleMetadataJobs extends ChangeNotifier {
     _partOf = entry.id;
     if (tagsOnly && !first) _work[entry.id] = _tagWork;
     _sent = !tagsOnly && _goesOnline(entry.id);
-    phase = 'Loading the local model…';
+    phase = _sent ? 'Reading the article…' : 'Loading the local model…';
     _keep.begin(_keepJob(store), hint: byHand);
     notifyListeners();
     // Removed while it is read: there is nothing to write it for.
@@ -1686,9 +1691,12 @@ class ArticleMetadataJobs extends ChangeNotifier {
         // Every key rests: the phone's, or for when one wakes. Anything else
         // would come out the same if it were asked again.
         final later = e is AiResting && e.until != null;
-        if (!later) {
-          _phoneOnly.add(entry.id);
-          serviceProblem = e is AiResting ? '$e.' : 'The service gave no summary that could be used.';
+        if (!later) _phoneOnly.add(entry.id);
+        if (e is! AiResting) {
+          serviceProblem = 'The service gave no summary that could be used.';
+        } else if (e.last != null || serviceProblem == null) {
+          // One that finds the key resting already keeps what put it to rest.
+          serviceProblem = whyNotOnline(e);
         }
         if (later || _phoneWrites) {
           _moved = true;

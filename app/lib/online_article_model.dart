@@ -98,6 +98,20 @@ class OnlineArticleSession implements ArticleModelSession {
   }
 }
 
+/// Why no key of the reader's could write a summary now, as they are told it.
+String whyNotOnline(AiResting e) {
+  final last = e.last;
+  if (last == null) return e.until == null ? 'No key of yours can write summaries now.' : 'Your key is resting.';
+  if (last.slow) return 'The service took too long to answer.';
+  return switch (last.kind) {
+    AiFailure.network => 'The service could not be reached.',
+    AiFailure.quota => 'The service says the key has used its quota for now: ${last.message}',
+    AiFailure.refused => 'The service refused the key: ${last.message}',
+    AiFailure.server => 'The service failed: ${last.message}',
+    AiFailure.request => 'The service turned it down: ${last.message}',
+  };
+}
+
 /// What a model online answered, in the shape of [schema], which nothing
 /// makes it keep to: a list too long is cut, and a label not offered left
 /// out. One that is no answer is thrown out (a [NotesFormatException]), to

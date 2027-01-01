@@ -44,6 +44,7 @@ class AiStyle {
     this.embedBatch = 64,
     this.reasoning = false,
     this.noThinkingForJson = false,
+    this.littleThinkingForJson,
     this.anthropic = false,
   });
 
@@ -69,6 +70,12 @@ class AiStyle {
   /// Thinking turned off for JSON calls (DeepSeek's: the notes come faster
   /// and cost less without it).
   final bool noThinkingForJson;
+
+  /// Little thinking for JSON calls to the models whose names begin so, for
+  /// a provider whose thinking cannot be turned off (Gemini's newest think
+  /// hard unless told, and it is paid for and waited for). Its other models
+  /// may turn a call down for asking.
+  final String? littleThinkingForJson;
 
   /// Spoken to in its own format (Anthropic's Messages API), not OpenAI's.
   final bool anthropic;
@@ -394,6 +401,8 @@ class AiClient {
       if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
       if (json && style.jsonObject) 'response_format': {'type': 'json_object'},
       if (json && style.noThinkingForJson) 'thinking': {'type': 'disabled'},
+      if (style.littleThinkingForJson case final named? when json && to.model.startsWith(named))
+        'reasoning_effort': 'low',
       if (maxTokens != null) 'max_tokens': maxTokens,
       if (temperature != null && style.temperature) 'temperature': temperature,
       if (onText != null) 'stream': true,
@@ -664,7 +673,8 @@ AiError errorFromResponse(int status, String body, {String? retryAfter, DateTime
   if (v is List && v.isNotEmpty && v.first is Map) err = (v.first as Map)['error'];
   if (err is Map && err['message'] is String) message = err['message'] as String;
   if (err is String) message = err;
-  if (message.length > 300) message = '${message.substring(0, 300)}…';
+  // Google's says which quota it was only after two addresses.
+  if (message.length > 600) message = '${message.substring(0, 600)}…';
   final lower = body.toLowerCase();
 
   Duration? rest;

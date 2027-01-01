@@ -17,7 +17,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   PDFs you have are read again the next time you open them.
 - **Summaries in seconds, online, if you choose that.** Settings, Article models: with a key of your own for an AI
   service, long articles are summarised as you add them, charger or not. When the service cannot be reached the phone
-  writes them, as it does now. Tags stay on the phone, and so does anything on a secret shelf. Off until you choose it.
+  writes them, as it does now, and the article's page says why. Tags stay on the phone, and so does anything on a secret
+  shelf. Off until you choose it.
 - **Shake the phone to note something about the app.** A window opens over the page you are on and keeps your words with
   a picture of that page; copy them all out from Settings, About, App notes. Off until you turn it on there. The
   phone feels for a shake only while Anagnost is on the screen, and nothing is sent.

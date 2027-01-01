@@ -1049,11 +1049,14 @@ Future<String> probeModel(AiClient client, AiEndpoint to, {bool forSummaries = f
       'required': ['word'],
     },
   );
+  // Room to think first: with little, a model that does had none left for
+  // its answer, and was said not to keep to JSON.
+  const room = 2000;
   bool? tools, json;
   if (!forSummaries) {
     try {
       final r = await client.chat(to, [aiMessage('user', 'Call the tool ping with the word "hello". Do nothing else.')],
-          tools: const [ping], maxTokens: 400);
+          tools: const [ping], maxTokens: room);
       tools = r.toolCalls.any((c) => c.name == 'ping');
     } on Object {
       tools = false;
@@ -1061,9 +1064,12 @@ Future<String> probeModel(AiClient client, AiEndpoint to, {bool forSummaries = f
   }
   try {
     final r = await client.chat(to, [aiMessage('user', 'Reply with the JSON object {"ok": true} and nothing else.')],
-        json: true, maxTokens: 400);
+        json: true, maxTokens: room);
     final t = r.text.trim().replaceAll(RegExp(r'^```(json)?|```$'), '').trim();
     json = jsonDecode(t) is Map;
+  } on AiError catch (e) {
+    // It did not answer at all: that is no fault of its JSON.
+    return '${to.model} did not answer: ${e.message}';
   } on Object {
     json = false;
   }

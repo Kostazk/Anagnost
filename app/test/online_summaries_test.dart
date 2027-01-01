@@ -225,6 +225,38 @@ void main() {
     expect(service.sent, hasLength(1));
   });
 
+  test('a key whose quota is spent leaves it to the phone, and its page says why', () async {
+    service.answer = (_) =>
+        throw const AiError(AiFailure.quota, 'Enough for now', status: 429, retryAfter: Duration(hours: 1));
+    slow = true;
+    final jobs = made();
+    final rice = await article('rice');
+    unawaited(jobs.summarise(store, rice));
+    await until(() => phone.contains('summary'));
+    expect(jobs.whyOnPhone(rice.id), contains('Enough for now'));
+    expect(jobs.serviceProblem, contains('quota'));
+    await jobs.leaveOut(store, rice.id);
+    await until(() => jobs.activeId == null);
+
+    // The next finds the key resting: what put it to rest is still said.
+    slow = false;
+    final maize = await article('maize');
+    await jobs.summarise(store, maize);
+    expect(await summaryOf(jobs, maize), 'The phone says.');
+    expect(service.sent, hasLength(1));
+    expect(jobs.serviceProblem, contains('Enough for now'));
+  });
+
+  test('why a service did not write it, in words', () {
+    String why(AiError? last, [DateTime? until]) => whyNotOnline(AiResting(AiJob.summariser, until, last: last));
+    expect(why(const AiError(AiFailure.network, 'errno 7')), 'The service could not be reached.');
+    expect(why(const AiError(AiFailure.server, 'Late', slow: true)), 'The service took too long to answer.');
+    expect(why(const AiError(AiFailure.server, 'Overloaded')), 'The service failed: Overloaded');
+    expect(why(const AiError(AiFailure.request, 'No such model')), contains('No such model'));
+    expect(why(null), contains('No key'));
+    expect(why(null, DateTime(2027)), contains('resting'));
+  });
+
   test('an answer that is none is asked for again, and then it is the phone that writes', () async {
     service.answer = (_) => 'I would rather talk about something else.';
     final jobs = made();

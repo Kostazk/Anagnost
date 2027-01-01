@@ -14,7 +14,8 @@ enum AiProvider {
   gemini('Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai',
       note: "A free key from Google AI Studio. Its free quota is per Google project, so keys from one project "
           'share it. Google may use free-tier requests to improve its models.',
-      embeds: true),
+      embeds: true,
+      style: AiStyle(littleThinkingForJson: 'gemini-')),
   inception('Inception (Mercury)', 'https://api.inceptionlabs.ai/v1',
       note: 'Mercury models: fast, with a context of a million tokens. Good for building memories.'),
   openrouter('OpenRouter', 'https://openrouter.ai/api/v1',
