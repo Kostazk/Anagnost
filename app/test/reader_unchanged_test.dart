@@ -35,6 +35,7 @@ import 'package:tomevoice_spike/page_curl.dart';
 import 'package:tomevoice_spike/page_tone.dart';
 import 'package:tomevoice_spike/paged_view.dart';
 import 'package:tomevoice_spike/pages_view.dart';
+import 'package:tomevoice_spike/lit_words.dart' show litRest;
 import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_player_bar.dart' show ReaderPlayerBar;
 import 'package:tomevoice_spike/reader_screen.dart';
@@ -1665,6 +1666,73 @@ void main() {
   });
 
   group('reading aloud', () {
+    testWidgets('lit, and not washed: the page dims while the voice reads, and is itself again when it stops',
+        (tester) async {
+      await open(tester, numbered());
+      ListeningPrefs.memory
+        ..litWords = true
+        ..save();
+      await tester.tap(find.byTooltip('Next sentence'));
+      await tester.pumpAndSettle();
+      final read = washed(tester);
+      expect(read, isNotEmpty);
+      // The ink of the paragraph being read, and of one further on; and what
+      // is washed.
+      ({double rest, double spoken, double wash}) inks() {
+        final texts = [
+          for (final t in tester.widgetList<Text>(find.byType(Text)))
+            if (t.textSpan case final TextSpan s? when s.toPlainText().startsWith('Paragraph')) (t.style!.color!.a, s),
+        ];
+        var spoken = -1.0, wash = -1.0;
+        for (final (_, s) in texts) {
+          s.visitChildren((span) {
+            final style = span.style;
+            if (style?.backgroundColor case final b?) {
+              wash = b.a;
+              spoken = style!.color?.a ?? -1;
+            }
+            return true;
+          });
+        }
+        return (rest: texts.last.$1, spoken: spoken, wash: wash);
+      }
+
+      final before = inks();
+      expect(before.rest, closeTo(1, 0.01));
+      expect(before.wash, greaterThan(0), reason: 'the place is marked as ever with no voice');
+      await playing(tester);
+      await tester.pump(const Duration(seconds: 1));
+      final now = inks();
+      expect(now.rest, closeTo(litRest, 0.01));
+      expect(now.spoken, closeTo(1, 0.01));
+      expect(now.wash, closeTo(0, 0.001));
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(inks().rest, closeTo(1, 0.01));
+      expect(inks().wash, closeTo(before.wash, 0.001));
+      await finish(tester);
+    });
+
+    testWidgets('lit, pages dim too', (tester) async {
+      ListeningPrefs.memory
+        ..litWords = true
+        ..pages = true;
+      await open(tester, numbered());
+      Finder slices() => find.byWidgetPredicate((w) => w is CustomPaint && '${w.painter.runtimeType}' == '_SlicePainter');
+      final dim = paints
+        ..something((method, args) =>
+            method == #saveLayer && args.last is Paint && ((args.last as Paint).color.a - litRest).abs() < 0.01);
+      expect(slices().last, isNot(dim));
+      await tester.tapAt(tester.getCenter(find.byType(PagedBook)));
+      await tester.pumpAndSettle();
+      await playing(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(slices().last, dim);
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).litWords, isTrue);
+      await finish(tester);
+    });
+
     testWidgets('listening, a scroll is a look around; Back to reading brings the page back to the voice',
         (tester) async {
       await open(tester, numbered());

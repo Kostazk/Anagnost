@@ -10,6 +10,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'greek_text.dart';
 import 'highlights.dart';
 import 'hyphenation.dart';
+import 'lit_words.dart';
 import 'marks.dart';
 import 'page_curl.dart';
 import 'reader_links.dart';
@@ -391,10 +392,15 @@ class PagedBook extends StatefulWidget {
     this.corner,
     this.leaveOut = const {},
     this.textDirection = TextDirection.ltr,
+    this.dim,
   });
 
   final ReadingLayout layout;
   final PageLook look;
+
+  /// How far the page is dimmed round the sentence being read (0 to 1, see
+  /// lit_words.dart); null for never.
+  final ValueListenable<double>? dim;
 
   /// The book's own: an Arabic or Hebrew book is set and turned right to left.
   final TextDirection textDirection;
@@ -1698,6 +1704,9 @@ class _PagedBookState extends State<PagedBook> {
                 sentenceWash: look.sentenceWash,
                 wordWash: look.wordWash,
                 wordInk: look.wordInk,
+                dim: widget.dim,
+                // The accent, in an ink that reads on the paper.
+                litInk: look.chapterHeading.color,
                 highlights: widget.highlights,
                 links: links,
                 accent: look.accent,
@@ -1728,7 +1737,9 @@ class _SlicePainter extends CustomPainter {
     this.highlights,
     this.links = const [],
     this.accent = const Color(0x00000000),
-  }) : super(repaint: Listenable.merge([marked, word, if (highlights != null) highlights]));
+    this.dim,
+    this.litInk,
+  }) : super(repaint: Listenable.merge([marked, word, if (highlights != null) highlights, if (dim != null) dim]));
 
   final _Laid laid;
   final double top;
@@ -1742,6 +1753,10 @@ class _SlicePainter extends CustomPainter {
   final ValueListenable<Map<int, Mark>>? highlights;
   final List<TextLink> links;
   final Color accent;
+
+  /// How far the rest of the page is dimmed, and the ink of its word then.
+  final ValueListenable<double>? dim;
+  final Color? litInk;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1770,7 +1785,10 @@ class _SlicePainter extends CustomPainter {
             Path()..addRect(Rect.fromLTWH(-8, top - 8, size.width + 16, size.height + 16)),
             spoken,
           );
-    if (around != null) {
+    final d = dim?.value ?? 0;
+    // A word lit, and not washed, leaves a quote's colour under it whole.
+    final washed = around != null && d < 1;
+    if (washed) {
       canvas.save();
       canvas.clipPath(around);
     }
@@ -1798,13 +1816,15 @@ class _SlicePainter extends CustomPainter {
         }
       }
     }
-    if (se > ss) _wash(canvas, ss, se, sentenceWash);
+    if (se > ss && d < 1) _wash(canvas, ss, se, washAt(sentenceWash, d));
     final ink = wordInk;
-    if (around != null) {
+    if (washed) {
       canvas.restore();
-      _wash(canvas, ws, we, wordWash);
+      _wash(canvas, ws, we, washAt(wordWash, d));
     }
-    if (spoken != null && around != null && ink != null && ink != laid.painter.text?.style?.color) {
+    if (d > 0) {
+      _paintLit(canvas, size, d, se > ss ? _shape(ss, se) : null, spoken);
+    } else if (spoken != null && around != null && ink != null && ink != laid.painter.text?.style?.color) {
       // The paragraph but the word, then the word in its own ink.
       canvas.save();
       canvas.clipPath(around);
@@ -1834,6 +1854,38 @@ class _SlicePainter extends CustomPainter {
       }
     }
     canvas.restore();
+  }
+
+  /// The paragraph dimmed by [d], with its [sentence] in the page's own ink
+  /// and its [word] in the accent.
+  void _paintLit(Canvas canvas, Size size, double d, Path? sentence, Path? word) {
+    void within(Path? shape, VoidCallback draw) {
+      canvas.save();
+      if (shape != null) canvas.clipPath(shape);
+      draw();
+      canvas.restore();
+    }
+
+    void words(Paint through) {
+      canvas.saveLayer(null, through);
+      laid.painter.paint(canvas, Offset.zero);
+      canvas.restore();
+    }
+
+    final page = Path()..addRect(Rect.fromLTWH(-8, top - 8, size.width + 16, size.height + 16));
+    within(sentence == null ? null : Path.combine(PathOperation.difference, page, sentence),
+        () => words(Paint()..color = Color.fromRGBO(0, 0, 0, restOf(d))));
+    if (sentence == null) return;
+    within(word == null ? sentence : Path.combine(PathOperation.difference, sentence, word),
+        () => laid.painter.paint(canvas, Offset.zero));
+    if (word == null) return;
+    final own = laid.painter.text?.style?.color;
+    final ink = Color.lerp(wordInk ?? own, litInk ?? wordInk ?? own, d);
+    within(
+        word,
+        () => ink == null
+            ? laid.painter.paint(canvas, Offset.zero)
+            : words(Paint()..colorFilter = ColorFilter.mode(ink, BlendMode.srcIn)));
   }
 
   /// The boxes of [from] to [to] as [_wash] rounds them, as one shape.
@@ -1887,6 +1939,8 @@ class _SlicePainter extends CustomPainter {
       old.word != word ||
       old.highlights != highlights ||
       old.links != links ||
+      old.dim != dim ||
+      old.litInk != litInk ||
       old.accent != accent;
 }
 

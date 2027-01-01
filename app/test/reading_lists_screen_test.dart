@@ -184,10 +184,10 @@ void main() {
     keep(
       {
         'weekly': _feed('The weekly', ['First week'], [_piece('a', 'First week')]),
-        'course': _feed('A course', ['Unit 1', 'Digest'], [
+        'course': _feed('A course', ['Unit 1', 'Unit 2'], [
           _piece('b', 'Unit 1', title: 'An old one'),
-          _piece('c', 'Digest', title: 'A new one'),
-          _piece('e', 'Digest', title: 'Beside it'),
+          _piece('c', 'Unit 2', title: 'A new one'),
+          _piece('e', 'Unit 2', title: 'Beside it'),
         ]),
       },
       fresh: {

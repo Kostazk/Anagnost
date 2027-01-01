@@ -27,6 +27,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   to the book.
 - **The app's own browser** has "Open in my browser" beside "Extract article".
 - **A PDF's pages, zoomed in:** a tap has the bars again, and the player makes itself small.
+- **The page lit, as on the Now screen:** under Aa, "As the voice reads" can be Lit in place of Highlighted. While the
+  voice reads the page dims, and its sentence and word stay bright.
 - **Following the voice:** the sentence being read stays clear of the player in a paragraph that nearly fills the
   screen. It went on behind it.
 - Papers from the ACM, IEEE, ACL and a few other publishers are known as papers, and what you have is looked at again.

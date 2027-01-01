@@ -7,6 +7,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 
 import 'highlights.dart';
 import 'hyphenation.dart';
+import 'lit_words.dart';
 import 'marks.dart';
 import 'reader_links.dart';
 import 'scheduler.dart';
@@ -39,6 +40,8 @@ class BlockText extends StatefulWidget {
     this.headingInk,
     this.hyphenator,
     this.onLink,
+    this.dim,
+    this.litInk,
   });
 
   final LayoutItem item;
@@ -58,6 +61,11 @@ class BlockText extends StatefulWidget {
   /// What a [heading] being read turns to: the accent, in an ink that reads
   /// on its wash; null for the accent's ink.
   final Color? headingInk;
+
+  /// How far the page is dimmed round the sentence being read (0 to 1, see
+  /// lit_words.dart), and the ink its word is lit in then.
+  final ValueListenable<double>? dim;
+  final Color? litInk;
   final ValueChanged<int> onTapUnit;
 
   /// Press and hold: the sentence, and the word under the finger.
@@ -198,12 +206,16 @@ class _BlockTextState extends State<BlockText> {
 
   @override
   Widget build(BuildContext context) {
-    final body = _current < 0
-        ? _span(context, WordMark.none)
+    Widget lit(double dim) => _current < 0
+        ? _span(context, WordMark.none, dim)
         : ValueListenableBuilder<WordMark>(
             valueListenable: widget.word,
-            builder: (context, w, _) => _span(context, w.unit == _current ? w : WordMark.none),
+            builder: (context, w, _) => _span(context, w.unit == _current ? w : WordMark.none, dim),
           );
+    final dim = widget.dim;
+    final body = dim == null
+        ? lit(0)
+        : ValueListenableBuilder<double>(valueListenable: dim, builder: (context, d, _) => lit(d));
     // A tap does nothing: taps while scrolling kept sending the voice
     // somewhere else. Press and hold, then Read from here. A screen reader's
     // double tap still reads from the paragraph. Only a paragraph holding a
@@ -229,7 +241,7 @@ class _BlockTextState extends State<BlockText> {
     );
   }
 
-  Widget _span(BuildContext context, WordMark word) {
+  Widget _span(BuildContext context, WordMark word, double dim) {
     final text = shownText(widget.item.block!);
     final align = widget.justify ? TextAlign.justify : TextAlign.start;
     final lead = <InlineSpan>[
@@ -240,7 +252,9 @@ class _BlockTextState extends State<BlockText> {
     String part(int start, int end) =>
         set == null ? text.substring(start, end) : set.text.substring(set.shown(start), set.shown(end));
     final links = _links;
-    final line = linkStyle(widget.style.color);
+    final ink = widget.style.color;
+    final style = dim <= 0 || ink == null ? widget.style : widget.style.copyWith(color: dimmed(ink, dim));
+    final line = linkStyle(style.color);
     if (_current < 0 && _quotes.isEmpty) {
       return _hyphens(
           context,
@@ -254,13 +268,15 @@ class _BlockTextState extends State<BlockText> {
                   for (final (s, e, linked) in cutAtLinks(links, 0, text.length))
                     TextSpan(text: part(s, e), style: linked ? line : null),
               ]),
-              key: _key, style: widget.style, textAlign: align, semanticsLabel: set == null ? null : text));
+              key: _key, style: style, textAlign: align, semanticsLabel: set == null ? null : text));
     }
     // Saved quotes in their colours, and the voice's sentence and word over
     // them.
     final accent = widget.wash.withValues(alpha: 1);
     final dark = darkPage(widget.style.color);
-    final spoken = widget.heading ? widget.headingInk ?? Skin.accentInkOf(context) : null;
+    // On a dimmed page the sentence keeps the page's own ink.
+    final spoken = widget.heading ? widget.headingInk ?? Skin.accentInkOf(context) : (dim > 0 ? ink : null);
+    final wordInk = dim > 0 ? Color.lerp(widget.wordInk ?? spoken, widget.litInk ?? spoken, dim) : widget.wordInk ?? spoken;
     final runs = washRuns(
       layout: widget.layout,
       item: widget.item,
@@ -268,8 +284,8 @@ class _BlockTextState extends State<BlockText> {
       quoteWash: (m) => highlightWash(m.colour, accent: accent, dark: dark),
       quoteLine: (m) => highlightLine(m.colour, accent: accent, dark: dark),
       spoken: _current,
-      sentenceWash: widget.heading ? widget.wash.withValues(alpha: 0.08) : widget.wash,
-      wordWash: widget.wordWash,
+      sentenceWash: washAt(widget.heading ? widget.wash.withValues(alpha: 0.08) : widget.wash, dim),
+      wordWash: washAt(widget.wordWash, dim),
       wordStart: word.start,
       wordEnd: word.end,
     );
@@ -283,7 +299,7 @@ class _BlockTextState extends State<BlockText> {
                 ? (linked ? line : null)
                 : TextStyle(
                     backgroundColor: r.wash,
-                    color: r.word ? widget.wordInk ?? spoken : (r.spoken ? spoken : null),
+                    color: r.word ? wordInk : (r.spoken ? spoken : null),
                     decoration: r.line == null && !linked ? null : TextDecoration.underline,
                     decorationColor: r.line ?? (linked ? line.decorationColor : null),
                     decorationThickness: r.line != null ? 2 : (linked ? line.decorationThickness : null),
@@ -294,7 +310,7 @@ class _BlockTextState extends State<BlockText> {
         context,
         set,
         Text.rich(TextSpan(children: spans),
-            key: _key, style: widget.style, textAlign: align, semanticsLabel: set == null ? null : text));
+            key: _key, style: style, textAlign: align, semanticsLabel: set == null ? null : text));
   }
 
   /// [text] with a hyphen's width kept free at its lines' ends, and the

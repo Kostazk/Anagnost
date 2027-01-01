@@ -48,6 +48,7 @@ import 'library_store.dart';
 import 'listening_session.dart' show BackgroundReading, primaryLanguage;
 import 'book_search.dart';
 import 'listen_sheet.dart';
+import 'lit_words.dart';
 import 'marks.dart';
 import 'novel_move.dart' show chapterNumberOf;
 import 'neural_voices.dart';
@@ -578,7 +579,9 @@ class _WindowWish {
   }
 }
 
-class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver implements ReaderView {
+class _ReaderScreenState extends State<ReaderScreen>
+    with WidgetsBindingObserver, TickerProviderStateMixin
+    implements ReaderView {
   /// The chapters shown: the reading's, which grow with a web novel's
   /// window of them (see [ReaderScreen.layouts]).
   ReadingLayout get _l => _reader.layout;
@@ -838,6 +841,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       _detached.value = true;
       _viewChapter.value = _l.items[_startItem].chapter;
     }
+    _detached.addListener(_dimToVoice);
     _catalog.addListener(_onCatalog);
     unawaited(_catalog.ensureLoaded());
     _loadHyphenation();
@@ -1059,6 +1063,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   @override
   void playStateChanged() {
     _applyReadingMode();
+    _dimToVoice();
     final state = _player.state.value;
     if (state != _lastPlayerState) {
       if (state == PlayState.loading || state == PlayState.playing) _readOn();
@@ -1093,6 +1098,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _syncPlayerWithBars();
     _layoutKey = _layoutOf(p.typeFor(_reader.language));
     _applyScreenOn();
+    _dimToVoice();
     _applyReadingMode();
     _warmVoice();
     _findPeople();
@@ -1207,6 +1213,23 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   /// A pronunciation was fixed: say the current sentence again with it.
   void _onRules() => _reader.settingsChanged(restart: true);
 
+  /// How far the page is dimmed round the sentence being read, when its
+  /// words are lit and not washed (lit_words.dart): only while the voice
+  /// reads, and the page is with it.
+  late final _dim = AnimationController(vsync: this, duration: Motion.page);
+
+  void _dimToVoice() {
+    if (!mounted) return;
+    final state = _player.state.value;
+    final to = _prefs.litWords && !_detached.value && (state == PlayState.playing || state == PlayState.loading) ? 1.0 : 0.0;
+    if (to == _dim.value && !_dim.isAnimating) return;
+    if (Motion.reduced(context)) {
+      _dim.value = to;
+    } else {
+      unawaited(_dim.animateTo(to, curve: Motion.out));
+    }
+  }
+
   void _applyScreenOn() => _screenOn.set(this, _prefs.keepScreenOn && !_over);
 
   /// Read to its end, or marked as finished, and not touched since: nobody is
@@ -1264,6 +1287,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   void _onPrefs() {
     if (!mounted) return;
     _applyScreenOn();
+    _dimToVoice();
     _light.value = PageLight.of(_prefs);
     final paged = _inPages;
     if (paged != _wasPaged) {
@@ -1401,6 +1425,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _eyesTimer?.cancel();
     _chapterNoteTimer?.cancel();
     _chapterNote.dispose();
+    _detached.removeListener(_dimToVoice);
+    _dim.dispose();
     _backTimer?.cancel();
     _insetsTimer?.cancel();
     _peopleTimer?.cancel();
@@ -3268,6 +3294,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           _tapStopsScroll = !_autoMoving &&
               moved != null &&
               DateTime.now().difference(moved) < const Duration(milliseconds: 150);
+          _readOn();
           _autoTouch(true);
         },
         onPointerUp: (_) => _autoTouch(false),
@@ -3797,6 +3824,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             startUnit: _pageUnit ?? _pageStart ?? (_detached.value ? _l.items[_startItem].firstUnit : _cursor.value),
             marked: _marked,
             word: _player.word,
+            dim: _dim,
             chapterName: _l.chapterTitle,
             chapterLabel: _chapterLabel,
             onPage: _onPage,
@@ -4488,7 +4516,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           if (label != null) label,
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
-            child: Text(item.title ?? '', style: look.title),
+            child: Dimmed(dim: _dim, child: Text(item.title ?? '', style: look.title)),
           ),
         ],
       );
@@ -4506,11 +4534,14 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             child: setApart(
               item.block!.role == BlockRole.grid
                   ? TableView(block: item.block!, look: look)
-                  : LinkedText(
-                      text: shownText(item.block!),
-                      links: item.block!.links,
-                      style: noteStyle(look),
-                      onLink: (l) => _onLink(item.block!, l),
+                  : Dimmed(
+                      dim: _dim,
+                      child: LinkedText(
+                        text: shownText(item.block!),
+                        links: item.block!.links,
+                        style: noteStyle(look),
+                        onLink: (l) => _onLink(item.block!, l),
+                      ),
                     ),
             ),
           ),
@@ -4553,6 +4584,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             // A heading being read turns to the chapter's colour, which reads
             // on the washes (see PageStyle).
             headingInk: look.chapterHeading.color,
+            dim: _dim,
+            litInk: look.chapterHeading.color,
             heading: heading && !chapterStart,
             // A poem's lines end where its writer ended them.
             justify: _type.justify && !heading && !boxTitle && item.block!.look.lines.isEmpty,

@@ -225,7 +225,8 @@ List<WashRun> washRuns({
     final inSentence = a >= ss && a < se;
     final inWord = a >= ws && a < we;
     final over = inSentence ? sentenceWash : null;
-    final wash = inWord ? wordWash : (over == null ? base : (base == null ? over : Color.alphaBlend(over, base)));
+    // A word lit, and not washed, leaves a quote's colour under it whole.
+    final wash = inWord && wordWash.a > 0 ? wordWash : (over == null ? base : (base == null ? over : Color.alphaBlend(over, base)));
     final last = out.lastOrNull;
     if (last != null &&
         last.wash == wash &&

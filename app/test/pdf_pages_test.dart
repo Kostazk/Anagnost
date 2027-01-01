@@ -244,12 +244,16 @@ void main() {
     // The player has made room, and a tap has the bars as on a whole page.
     final bar = find.byType(ReaderPlayerBar);
     expect(tester.widget<ReaderPlayerBar>(bar).expanded!.value, isFalse);
-    await tester.tapAt(c);
-    await tester.pumpAndSettle();
-    final away = tester.getTopLeft(bar).dy;
-    await tester.tapAt(c);
-    await tester.pumpAndSettle();
-    expect(tester.getTopLeft(bar).dy, isNot(away));
+    Future<double> tapped() async {
+      await tester.tapAt(c);
+      // No second tap came.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      return tester.getTopLeft(bar).dy;
+    }
+
+    final away = await tapped();
+    expect(await tapped(), isNot(away));
     expect(zoomOf(tester).getMaxScaleOnAxis(), greaterThan(2), reason: 'and it stays zoomed in');
     final top = tester.getTopLeft(first).dy;
     final y = zoomOf(tester).storage[13];

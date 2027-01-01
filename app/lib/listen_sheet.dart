@@ -1091,6 +1091,14 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
           setState(() {});
           widget.controller.onChanged(restart: false);
         }),
+        const SizedBox(height: Gap.l),
+        _WhileItReads(
+          prefs: _prefs,
+          onChanged: () {
+            setState(() {});
+            widget.controller.onChanged(restart: false);
+          },
+        ),
         const SizedBox(height: Gap.xl),
         if (widget.controller.light case final light?) ..._light(context, light),
         ReadingControls(
@@ -1543,6 +1551,8 @@ class ReadingControls extends StatelessWidget {
             const SectionTitle('Page'),
             const SizedBox(height: Gap.m),
             _PageTones.of(prefs, language, onChanged),
+            const SizedBox(height: Gap.l),
+            _WhileItReads(prefs: prefs, onChanged: onChanged),
             const SizedBox(height: Gap.xl),
             const SectionTitle('Text size'),
             const SizedBox(height: Gap.m),
@@ -1715,6 +1725,45 @@ class ReadingControls extends StatelessWidget {
         ],
       );
   }
+}
+
+/// How the sentence being read is told from the rest: washed in colour, or
+/// lit on a dimmed page, as on the Now screen.
+class _WhileItReads extends StatelessWidget {
+  const _WhileItReads({required this.prefs, required this.onChanged});
+
+  final ListeningPrefs prefs;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('As the voice reads', style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context))),
+          const SizedBox(height: Gap.s),
+          ChoiceRow<bool>(
+            options: const [(false, 'Highlighted'), (true, 'Lit')],
+            value: prefs.litWords,
+            onChanged: (v) {
+              prefs.litWords = v;
+              prefs.save();
+              onChanged();
+            },
+          ),
+          growIn(
+            context,
+            !prefs.litWords
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.s),
+                    child: Text(
+                      'The page dims and the sentence and its word stay bright, as on the Now screen.',
+                      style: Skin.ui(size: 13, weight: FontWeight.w400, color: Skin.inkSoftOn(context)),
+                    ),
+                  ),
+          ),
+        ],
+      );
 }
 
 /// The page tones side by side, each a little page of its own paper and

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import 'article_browser.dart' show openArticleBrowser, showArticlePreview;
@@ -61,6 +62,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
     super.initState();
     _lists.addListener(_changed);
     widget.store.changes.addListener(_readShelf);
+    widget.store.placeChanges.addListener(_placeSaved);
     unawaited(_begin());
   }
 
@@ -68,6 +70,7 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
   void dispose() {
     _lists.removeListener(_changed);
     widget.store.changes.removeListener(_readShelf);
+    widget.store.placeChanges.removeListener(_placeSaved);
     super.dispose();
   }
 
@@ -93,7 +96,20 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
 
   Future<void> _readShelf() async {
     final idx = await widget.store.index();
+    _done = _finishedIn(idx);
     if (mounted) setState(() => _books = Shelf(idx.entries));
+  }
+
+  /// What was finished when the library was last looked at.
+  Set<String> _done = const {};
+
+  static Set<String> _finishedIn(LibraryIndex idx) => {for (final e in idx.entries) if (e.finished) e.id};
+
+  /// A place was saved, as one is every few seconds while something is read:
+  /// it counts here once that finishes a piece, or takes one up again.
+  Future<void> _placeSaved() async {
+    final now = _finishedIn(await widget.store.index());
+    if (mounted && !setEquals(now, _done)) await _readShelf();
   }
 
   void _changed() {
