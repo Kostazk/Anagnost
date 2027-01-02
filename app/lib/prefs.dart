@@ -189,6 +189,7 @@ class ListeningPrefs implements PageType {
     this.notesAloud = false,
     this.keepScreenOn = false,
     this.backIcon = true,
+    this.tapPictures = false,
     this.pageBrightness,
     this.pageWarmth = 0,
     this.autoScrollLines = 24,
@@ -702,6 +703,10 @@ class ListeningPrefs implements PageType {
   /// page has been scrolled away from it.
   bool backIcon;
 
+  /// A tap on a picture in the text shows it full screen. Off, a tap there is
+  /// one on the page, and the picture is held to see it whole.
+  bool tapPictures;
+
   /// The screen's brightness while a book is open, 0 (darker than the phone
   /// goes) to 1 (full); null leaves it as the phone has it (see PageLight).
   double? pageBrightness;
@@ -1064,6 +1069,7 @@ class ListeningPrefs implements PageType {
         if (notesAloud) 'notesAloud': true,
         'keepScreenOn': keepScreenOn,
         if (!backIcon) 'backIcon': false,
+        if (tapPictures) 'tapPictures': true,
         if (pageBrightness != null) 'pageBrightness': pageBrightness,
         if (pageWarmth > 0) 'pageWarmth': pageWarmth,
         if (autoScrollLines != 24) 'autoScrollLines': autoScrollLines,
@@ -1254,6 +1260,7 @@ class ListeningPrefs implements PageType {
         notesAloud: json['notesAloud'] == true,
         keepScreenOn: json['keepScreenOn'] == true,
         backIcon: json['backIcon'] != false,
+        tapPictures: json['tapPictures'] == true,
         pageBrightness: (json['pageBrightness'] as num?)?.toDouble().clamp(0.0, 1.0).toDouble(),
         pageWarmth: ((json['pageWarmth'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0).toDouble(),
         autoScrollLines: ((json['autoScrollLines'] as num?)?.toInt() ?? 24).clamp(4, 120),

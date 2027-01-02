@@ -5,6 +5,14 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## 1.8.1 (2027-01-02)
+
+- **An article's opening lines are no longer left out.** Many sites print the introduction over the picture, apart from the
+  text, and it was missing: on over a third of the 230 pages tried. It is now the first paragraph. An article saved
+  before has it after "Get it again from the site", in its menu.
+- **A tap on a picture is a tap on the page**: it shows or hides the controls, and no longer opens the picture full screen.
+  Hold the picture for that, or have the tap back with "Tap a picture to enlarge it", in the reading settings.
+
 ## 1.8.0 (2027-01-02)
 
 - **Merging keeps the best of both copies.** The fullest text is kept, and the title, the writers, the date and the picture

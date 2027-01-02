@@ -1729,6 +1729,14 @@ class ReadingControls extends StatelessWidget {
             padding: EdgeInsets.zero,
             onChanged: (v) => _apply(() => prefs.backIcon = v),
           ),
+          const SizedBox(height: Gap.s),
+          SwitchRow(
+            title: 'Tap a picture to enlarge it',
+            subtitle: 'Off: hold the picture instead, and a tap shows or hides the controls',
+            value: prefs.tapPictures,
+            padding: EdgeInsets.zero,
+            onChanged: (v) => _apply(() => prefs.tapPictures = v),
+          ),
           if (isPdf) ...[
             const SizedBox(height: Gap.s),
             SwitchRow(

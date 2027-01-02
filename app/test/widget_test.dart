@@ -1788,8 +1788,51 @@ void main() {
       return book;
     }
 
-    testWidgets('a picture sits in the text and opens full screen', (tester) async {
+    testWidgets('a tap on a picture is one on the page; held, it opens full screen', (tester) async {
+      for (final pages in [false, true]) {
+        phone(tester);
+        ListeningPrefs.reset();
+        ListeningPrefs.memory
+          ..pages = pages
+          ..pageTurn = 'none';
+        await tester.pumpWidget(MaterialApp(
+          key: ValueKey(pages),
+          home: ReaderScreen(layout: ReadingLayout.build(illustrated()), bookDir: _tmp.path),
+        ));
+        await tester.pumpAndSettle();
+        final picture = find.bySemanticsLabel('The Seven Kingdoms');
+        for (var i = 0; pages && i < 20 && picture.hitTestable().evaluate().isEmpty; i++) {
+          await tester.tapAt(Offset(tester.getSize(find.byType(ReaderScreen)).width - 20, 300));
+          await tester.pumpAndSettle();
+        }
+        if (!pages) await tester.ensureVisible(picture);
+        await tester.pumpAndSettle();
+        // A tap as the page comes to rest only stops it. (Not waited for
+        // with runAsync: the made-up picture would fail to load meanwhile.)
+        sleep(const Duration(milliseconds: 200));
+        final shown = find.byTooltip('Back').hitTestable().evaluate().length;
+        await tester.tapAt(tester.getCenter(picture));
+        await tester.pumpAndSettle();
+        expect(find.byType(PictureViewer), findsNothing, reason: 'pages: $pages');
+        expect(find.byTooltip('Back').hitTestable().evaluate(), hasLength(1 - shown), reason: 'the bars, pages: $pages');
+        await tester.longPressAt(tester.getCenter(picture));
+        await tester.pumpAndSettle();
+        expect(find.byType(PictureViewer), findsOneWidget, reason: 'pages: $pages');
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        await finish(tester);
+      }
+      ListeningPrefs.reset();
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).tapPictures, isFalse);
+      ListeningPrefs.memory.tapPictures = true;
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).tapPictures, isTrue);
+      ListeningPrefs.reset();
+    });
+
+    testWidgets('a picture sits in the text and opens full screen, by a tap when that is asked for', (tester) async {
       phone(tester);
+      ListeningPrefs.memory.tapPictures = true;
+      addTearDown(ListeningPrefs.reset);
       await tester.pumpWidget(MaterialApp(
         home: ReaderScreen(layout: ReadingLayout.build(illustrated()), bookDir: _tmp.path),
       ));

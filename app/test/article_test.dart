@@ -77,6 +77,51 @@ void main() {
   });
 
   // Each of these lost some or all of an article on a real site.
+  group('the lines that open an article, printed over it and apart from its text:', () {
+    String words(int n) => List.filled(n, 'The story of the low harbour goes on for a good while longer here.').join(' ');
+    const opening = 'The harbour has been low for a year, and nobody has said why, which brings us to the question:';
+    Article read(String between, {String said = '', String first = '', String heads = ''}) => extractArticle(
+          '<html><head><title>The low harbour</title>${said.isEmpty ? '' : '<meta property="og:description" content="$said">'}</head>'
+          '<body>$heads<main><header><h1>The low harbour</h1></header><div class="entry">$between'
+          '<div class="photo"><img width="1200" height="800" src="/p.jpg"><div class="label">Ada Reed / Example</div></div>'
+          '<div class="share"><ul><li><a href="#">Share</a></li></ul></div>'
+          '<div id="maintext" class="article-content"><p>$first${words(9)}</p><p>${words(9)}</p><p>${words(9)}</p></div></div></main></body></html>',
+          url: Uri.parse('https://example.org/low'),
+        );
+
+    test('kept, told by what the page is described by, whatever it calls them', () {
+      for (final said in [opening, '${opening.substring(0, 60)}…']) {
+        final a = read('<div class="x1">$opening</div>', said: said);
+        expect(a.text, startsWith(opening));
+        expect(spoken(bookOf(a)), contains(opening));
+        expect(opening.allMatches(a.html), hasLength(1));
+      }
+    });
+
+    test('kept, told by what the page calls them, in all their paragraphs', () {
+      for (final name in ['subtitle article-summary', 'c-standfirst', 'post__dek', 'sub-head']) {
+        final a = read('<div class="$name"><p>$opening</p><p>It is a question for everyone here.</p></div>');
+        expect(a.text, startsWith('$opening\n\nIt is a question for everyone here.\n\nThe story'), reason: name);
+      }
+      // The site's own name a heading too.
+      expect(read('<div class="subtitle">$opening</div>', heads: '<h1>Example</h1>').text, startsWith(opening));
+    });
+
+    test('not said twice, and nothing else there taken for them', () {
+      expect(opening.allMatches(read('<div class="x1">$opening</div>', said: opening, first: '$opening ').text), hasLength(1));
+      for (final other in [
+        '<div class="x1">$opening</div>',
+        '<div class="lede"><p>Some of it is said here.</p><p class="byline">Ada Reed is a writer on harbours and on boats.</p></div>',
+        '<div class="subtitle">Ada Reed | The Example Review | 9 February 2023 | 5,253 words</div>',
+        '<aside class="subtitle">$opening</aside>',
+        '<div class="subtitle">If you like this piece, you should subscribe to my newsletter for a small sum.</div>',
+        '<div class="subtitle"><a href="/other">$opening</a></div>',
+      ]) {
+        expect(read(other).text, startsWith('The story of the low harbour'), reason: other);
+      }
+    });
+  });
+
   group('an article laid out in its own way is read whole:', () {
     final url = Uri.parse('https://example.org/story');
     String para(String name) =>

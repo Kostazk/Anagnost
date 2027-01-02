@@ -4881,11 +4881,16 @@ class _ReaderScreenState extends State<ReaderScreen>
         ),
       );
     }
+    void whole() => unawaited(PictureViewer.open(context, file, caption: block.text));
+    final tap = _prefs.tapPictures;
     return GestureDetector(
-      onTap: () => PictureViewer.open(context, file, caption: block.text),
+      // Held, unless a tap is asked to do it: most taps there are meant for
+      // the page, to put the bars away or turn it.
+      onTap: tap ? whole : null,
+      onLongPress: tap ? null : whole,
       child: Semantics(
         image: true,
-        label: block.text.isEmpty ? 'Picture. Double tap to enlarge' : block.text,
+        label: block.text.isEmpty ? 'Picture. ${tap ? 'Double tap' : 'Double tap and hold'} to enlarge' : block.text,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(6),
           child: image,

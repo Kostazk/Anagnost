@@ -1703,6 +1703,79 @@ List<Uri> _shownPictures(HtmlNode doc, Uri base) {
   return found;
 }
 
+/// What a page calls the lines that open its article.
+final _opensIt = RegExp(
+  r'(?<![a-z])(standfirst|sub-?titles?|sub-?head(er|ing|line)?|dek|lede|(article|post|entry|story)[-_]*(summary|excerpt|intro|lead|description)|strap-?line)(?![a-z])',
+);
+
+/// What [doc] is described by where it is shared, as [_norm] has it.
+List<String> _descriptions(HtmlNode doc) => [
+      for (final e in doc.elements)
+        if (e.tag == 'meta' &&
+            const {'description', 'og:description', 'twitter:description'}
+                .contains((e.attr('property') ?? e.attr('name') ?? '').trim().toLowerCase()))
+          if (_norm(e.attr('content') ?? '') case final said when said.length >= 30) said,
+    ];
+
+/// Whether [e] is what stands by an article's opening lines and is none of
+/// them: its picture, its date, its writer, a heading, a button.
+bool _besideIt(HtmlNode e) =>
+    const {'figure', 'figcaption', 'img', 'picture', 'time', 'button', 'h1', 'h2', 'h3', 'nav', 'ul'}.contains(e.tag) ||
+    (e.attr('rel') ?? '').toLowerCase().split(' ').contains('author') ||
+    _nameWords(e).any((w) => w == 'byline' || w == 'author' || w == 'authors');
+
+/// The paragraphs that open [doc]'s article under its headline, many a site
+/// printing them over its picture and apart from the text: what the page is
+/// described by where it is shared, or what it calls its standfirst.
+List<String> _standfirst(HtmlNode doc, String title, List<String> given) {
+  bool described(String said) =>
+      said.length >= 30 && given.any((d) => d.startsWith(said) || said.startsWith(d.substring(0, math.min(60, d.length))));
+
+  // A site's name is often a heading of its own.
+  final all = doc.elements.where((e) => e.tag == 'h1').toList(), called = _norm(title);
+  final heads = all.length == 1
+      ? all
+      : [
+          for (final e in all)
+            if (_norm(e.textContent) case final t when t.length > 8 && (called.contains(t) || t.contains(called))) e,
+        ];
+  if (heads.isEmpty) return const [];
+  final head = heads.first;
+  var under = false;
+  for (final e in doc.elements) {
+    if (identical(e, head)) under = true;
+    if (!under || !_blockTags.contains(e.tag) || head.contains(e)) continue;
+    final says = _clean(e.textContent), words = countWords(says);
+    if (words < 6) continue;
+    final said = _norm(says);
+    final named = _opensIt.hasMatch('${_named(e)} ${e.attr('itemprop') ?? ''} ${e.attr('data-testid') ?? ''}'.toLowerCase());
+    final it = described(said);
+    final parts = e.children.where((c) => c.isElement && _blockTags.contains(c.tag)).toList();
+    if ((named || it) && words <= 160) {
+      var away = false;
+      for (HtmlNode? p = e; p != null && !away; p = p.parent) {
+        away = const {'nav', 'aside', 'footer', 'form', 'figure', 'ul', 'ol', 'table', 'a', 'button'}.contains(p.tag);
+      }
+      final linked = e.elements.where((a) => a.tag == 'a').fold(0, (n, a) => n + countWords(a.textContent));
+      // A box that begins with them and goes on, or has who wrote it and the
+      // picture in it too, is looked into.
+      final more = e.elements.any((c) => !identical(c, e) && _besideIt(c)) ||
+          (!named && parts.any((c) => described(_norm(c.textContent))) && !given.any((d) => said.length <= d.length * 1.2));
+      // Nor is a line of data, an advertisement or a plea to subscribe.
+      final other = '|'.allMatches(says).length > 1 || _asksMoney.hasMatch(says) || (words < 12 && says == says.toUpperCase());
+      if (!away && linked * 2 < words && !more && !other) {
+        return [
+          for (final p in _plainText(e).split(RegExp(r'\n+')).map(_clean))
+            if (countWords(p) > 3 && !isDateline(p)) p,
+        ];
+      }
+    }
+    // The article itself has begun.
+    if (e.tag == 'p' && words >= 30) break;
+  }
+  return const [];
+}
+
 // --------------------------------------------------------------- extraction
 
 /// The article in [page], the HTML of [url], picked out the way reader
@@ -1727,6 +1800,7 @@ Article extractArticle(String page, {
   if (page.contains('ltx_document')) _tidyPaper(doc, titled: fallbackTitle != null);
   final meta = _Meta.read(doc, url, fallbackTitle);
   final canonical = canonicalArticleUrl(doc, url);
+  final described = _descriptions(doc);
   for (final n in doc.descendants.where((n) => n.isText)) {
     n.text = _cleanInvisible(n.text);
   }
@@ -1759,6 +1833,7 @@ Article extractArticle(String page, {
   // The block with the most paragraph text, found before anything else
   // goes: whatever holds it is kept, whatever it is called.
   final densest = _Scores(doc, fair).best;
+  final opening = meta.scholarly || meta.doi != null ? const <String>[] : _standfirst(doc, meta.title, described);
   _prune(doc, (e) => _isJunk(e, fair) && (densest == null || !e.contains(densest)));
   final scores = _Scores(doc, fair);
   var root = scores.content(doc);
@@ -1786,6 +1861,13 @@ Article extractArticle(String page, {
     throw _signIn;
   }
   if (words < _minWords) throw _empty;
+  // What opens it, where the article's own block leaves it out.
+  final within = _norm(text), called = _norm(meta.title);
+  final missing = [
+    for (final p in opening)
+      if (_norm(p) case final said when !called.contains(said) && !within.contains(said.substring(0, math.min(50, said.length)))) p,
+  ];
+  if (missing.isNotEmpty) text = '${missing.join('\n\n')}\n\n$text';
   // No part of what is weighed above, nor of what the article says.
   if (notes != null) root.append(notes);
 
@@ -1795,7 +1877,8 @@ Article extractArticle(String page, {
       includeImages ? _leadPictures(root, meta, canonical, shown) : (pictures: const <Uri>[], opens: false);
   final lead = opens ? null : leads.firstOrNull;
   if (lead != null) images['images/article-0'] = lead;
-  final body = (lead == null ? '' : '<figure><img src="images/article-0" alt=""/></figure>\n') +
+  final body = [for (final p in missing) '<p>${_escape(p)}</p>\n'].join() +
+      (lead == null ? '' : '<figure><img src="images/article-0" alt=""/></figure>\n') +
       _xhtml(root, canonical, images: images);
   return Article(
     title: meta.title,
