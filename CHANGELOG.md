@@ -28,6 +28,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **A site's own recording without its asking.** Where a recording says what the article does not, and that is "consider
   becoming a paid subscriber" or the like, it is passed over. Such lines also go from the text of copies that came
   through Instapaper.
+- **A site's recording no longer jumps ahead.** When it said something the article does not, a few words of that could be
+  taken for a sentence much further on, and all between was passed over the first time it was played.
 - **Merging says when you have ticked the short copy** and the long text would go.
 - **Notes have their numbers.** At the end of an article from the web, notes and references stood without the numbers
   the text calls them by; now each has its own. Where paragraphs are only indented, there is some room over the first.

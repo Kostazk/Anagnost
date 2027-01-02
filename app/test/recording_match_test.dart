@@ -122,6 +122,43 @@ void main() {
         expect(f.stretches[10]!.to, lessThan(f.stretches[11]!.from));
       });
 
+      test('a few letters alike further on do not pass over all between', () async {
+        // "With Th" of the site's own line is also in "with the old kettle".
+        const sentences = [
+          'The Bees on the Bakery Roof.',
+          'By Tomas Verrel.',
+          'My grandmother kept bees on the roof of a bakery.',
+          'Every morning she carried a kettle of warm water up the ladder, because she believed that bees disliked '
+              'the cold as much as she did.',
+          'The baker never complained.',
+          'He said that the smell of bread kept the bees in a good mood, and that the honey tasted faintly of raisins.',
+          'Nobody else in the street could taste them.',
+          'When the bakery closed, the hives were moved to an allotment near the canal.',
+          'Half of them settled at once.',
+          'The other half flew back to the empty roof and waited there for three days.',
+          'I went up to look for them with the old kettle.',
+          'It was raining a little, and the door to the roof was stuck.',
+          'They were gone by the time I got it open.',
+          'I still think about the raisins.',
+        ];
+        final read = MadeReading(
+          sentences,
+          beside: {
+            3: ["Small Hours with Thomas's reader supported publication.", ...asks.skip(1), 'Subscribe.'],
+          },
+          drawn: drawn,
+        );
+        final m = matchOf(sentences, read);
+        while (await m.step(early: (f) => expect(f.stretches[m.wanted], isNotNull))) {
+          final f = m.following;
+          for (var i = 0; i < sentences.length; i++) {
+            if (f.known[i]) expect(f.stretches[i], isNotNull, reason: 'sentence $i');
+          }
+        }
+        expectPlaced(m.following, read);
+        expect(m.following.stretches[3]!.to / 1000, lessThan(read.besideAt[3]!));
+      });
+
       test('anything else is heard', () async {
         final other = madeSentences(3, other: true);
         final (f, _) = await heardWith({10: other});

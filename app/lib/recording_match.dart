@@ -281,7 +281,7 @@ Map<String, int> _single(String s, int from, int to, int k) {
 
 /// One sentence as it was found.
 class _Found {
-  _Found(this.share, this.time, this.first, this.last, this.missed, this.unheard);
+  _Found(this.share, this.time, this.first, this.last, this.missed, this.unheard, this.firm);
 
   /// How much of it was made out.
   final double share;
@@ -297,6 +297,10 @@ class _Found {
 
   /// How many letters come after the last of those.
   final int unheard;
+
+  /// How much of it was made out four letters running and more: of two texts
+  /// that have nothing to do with each other, next to nothing is.
+  final double firm;
 
   /// When it begins, once the pauses have been looked at.
   double start = 0;
@@ -594,13 +598,24 @@ class RecordingMatch {
     final found = [for (var i = 0; i < n; i++) if (_found[i].time != null) i];
     final share = found.fold<int>(0, (s, i) => s + text._letters(i)) / text._all.length;
     if (heard.all && share < _foundEnough) return _spread(share);
-    return _stretch(found, share);
+    return _stretch(_surely(found), share);
+  }
+
+  /// [found], less what was hardly made out with others unheard before it:
+  /// a few letters alike by chance, in what the recording says beside the
+  /// text, would have all between passed over as left out of it.
+  List<int> _surely(List<int> found) {
+    final out = <int>[];
+    for (final i in found) {
+      if (i == (out.isEmpty ? 0 : out.last + 1) || _found[i].firm >= .3) out.add(i);
+    }
+    return out;
   }
 
   static _Found _sentence(int from, int to, Int32List m, List<double> times) {
     final hit = [for (var p = from; p < to; p++) if (m[p] >= 0) p];
     final share = hit.length / math.max(1, to - from);
-    if (hit.isEmpty || share < .35) return _Found(share, null, null, null, 0, 0);
+    if (hit.isEmpty || share < .35) return _Found(share, null, null, null, 0, 0, 0);
     bool together(int p, int by) => p + by >= 0 && p + by < m.length && m[p + by] >= 0 && m[p + by] == m[p] + by;
     // From the first of it that was surely heard, less what comes before
     // that, at the pace it goes there.
@@ -611,6 +626,16 @@ class RecordingMatch {
     final on = run.last - f >= 8 ? run.last : null;
     final pace = on == null ? .065 : ((times[m[on]] - at) / (on - f)).clamp(.03, .12);
     final sure = [for (final p in hit) if (together(p, 2) || together(p, -2)) p];
+    var firm = 0;
+    for (var p = from; p < to; p++) {
+      if (m[p] < 0) continue;
+      var q = p + 1;
+      while (q < to && m[q] == m[p] + q - p) {
+        q++;
+      }
+      if (q - p >= 4) firm += q - p;
+      p = q - 1;
+    }
     return _Found(
       share,
       math.max(0, at - math.min(f - from, 60) * pace),
@@ -618,6 +643,7 @@ class RecordingMatch {
       sure.isEmpty ? null : times[m[sure.last]],
       sure.isEmpty ? 0 : sure.first - from,
       sure.isEmpty ? 0 : to - 1 - sure.last,
+      firm / math.max(1, to - from),
     );
   }
 
