@@ -19,6 +19,7 @@ import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reading_list.dart' show ReadingPiece;
 import 'package:tomevoice_spike/same_work.dart';
 import 'package:tomevoice_spike/shared_text.dart';
+import 'package:tomevoice_spike/speech_service.dart' show PickedFile;
 
 /// Sentences no two of which are alike.
 List<String> sentences(String of, int count) => [
@@ -48,13 +49,13 @@ void main() {
   });
 
   /// A page saved from [address].
-  Future<LibraryEntry> save(String address, List<String> text, {String title = 'Tall Harbours', List<String> dois = const []}) async {
+  Future<LibraryEntry> save(String address, List<String> text, {String title = 'Tall Harbours', List<String> dois = const [], List<String> authors = const ['Ada Reed'], String? site, String? when}) async {
     final url = Uri.parse(address);
     final made = await store.importMade(
       id: articleIdOf(url),
       name: '$title.html',
       bytes: utf8.encode('<html><body><h1>$title</h1>${[for (final s in text) '<p>$s</p>'].join()}</body></html>'),
-      details: BookMetadata(title: title, authors: const ['Ada Reed'], identifier: address, description: 'From Example\n$address', dois: dois),
+      details: BookMetadata(title: title, authors: authors, identifier: address, publisher: site, description: 'From ${[site ?? 'Example', if (when != null) when].join(' · ')}\n$address', dois: dois),
     );
     await store.noteWorks();
     return (await store.list(all: true)).firstWhere((e) => e.id == made.id);
@@ -250,6 +251,132 @@ void main() {
     expect(whySame(back[a.id]!, back[b.id]!), isNotNull, reason: 'merged by hand: it is still offered');
   });
 
+  group('the best of each', () {
+    LibraryEntry piece(String title, {String? site, SourceKind source = SourceKind.html, List<String> by = const [], String? own}) => LibraryEntry(
+        id: title, title: title, ownTitle: own, authors: by, source: source, wordCount: 9, sourcePath: '', addedAt: DateTime(2027), site: site);
+    int title(String t, {String? site, SourceKind source = SourceKind.html, String? own, bool pasted = false}) =>
+        titleWorth(piece(t, site: site, source: source, own: own), pasted: pasted);
+    int by(List<String> names, {String? site, SourceKind source = SourceKind.html}) =>
+        authorsWorth(piece('T', site: site, source: source, by: names), pasted: false);
+
+    test('a title: a file\'s name is none, a page says its own, and the name given to it stands', () {
+      for (final none in ['3442188.3445922', 'harbours_final', 'harbours-final-2', 'Microsoft Word - harbours', 'Tall Harbours.pdf', 'Untitled', 'The wall of the harbour was…']) {
+        expect(title(none, source: SourceKind.pdf), 0, reason: none);
+      }
+      expect(title('Tall Harbours', source: SourceKind.pdf), 2);
+      expect(title('TALL HARBOURS', source: SourceKind.pdf), 1);
+      expect(title('Tall Harbours', site: 'Example'), 3);
+      expect(title('My harbours', source: SourceKind.pdf, own: 'x'), 4);
+      expect(title('Harbours, perhaps', own: 'x', pasted: true), 2, reason: 'it may only have been suggested');
+    });
+
+    test('who wrote it: nobody\'s name is none', () {
+      expect(by(const []), 0);
+      expect(by(const ['admin']), 0);
+      expect(by(const ['Example'], site: 'Example'), 0);
+      expect(by(const ['desk@example.org']), 0);
+      expect(by(const ['Reed']), 1);
+      expect(by(const ['Ada Reed'], source: SourceKind.pdf), 2);
+      expect(by(const ['Ada Reed'], site: 'Example'), 3);
+    });
+
+    /// The long text with a file's name and nobody's, and the short one with
+    /// all that is right about it.
+    Future<(LibraryEntry, LibraryEntry)> two() async {
+      final short = await save('https://www.example.org/tall', abstract,
+          title: 'Tall Harbours', authors: const ['Ada Reed', 'Bo Lind'], site: 'Example Review', when: '9 February 2023');
+      final long = await save('https://files.example.net/1', [...abstract, ...body], title: '3442188.3445922', authors: const ['admin']);
+      final photo = File('${tmp.path}/photo.png')
+        ..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+      await store.setCover(short.id, CoverMode.custom, picture: PickedFile(path: photo.path, name: 'photo.png'));
+      LibraryEntry now(List<LibraryEntry> all, String id) => all.firstWhere((e) => e.id == id);
+      final all = await here();
+      return (now(all, short.id), now(all, long.id));
+    }
+
+    test('the long text, with the title, the writers, the date and the picture of the short one; and back', () async {
+      final (short, long) = await two();
+      expect(fullest([short, long]).id, long.id);
+      expect(bestParts(store, [short, long], text: long.id), {for (final p in Part.values) p: short.id});
+      final now = await mergeCopies(store, keep: long.id, other: short.id);
+      expect((now.id, now.wordCount, now.title, now.authorLine), (long.id, long.wordCount, 'Tall Harbours', 'Ada Reed, Bo Lind'));
+      expect((now.from, now.site), ('Example Review · 9 February 2023', 'Example Review'));
+      expect(now.shownCover, startsWith('${store.bookDir(long.id)}/'));
+      expect(File(now.shownCover!).existsSync(), isTrue);
+      final kept = LibraryEntry.fromJson(Map<String, Object?>.from(jsonDecode(jsonEncode(now.toJson())) as Map));
+      expect((kept.authorLine, kept.ownAuthors!.single, kept.from), (now.authorLine, 'admin', now.from));
+      final read = (await store.loadLayout(long.id)).book.metadata;
+      expect((read.title, read.authorLine), ('Tall Harbours', 'Ada Reed, Bo Lind'));
+      // Its file read again, it is called the same.
+      final again = long.organisedAs(now);
+      expect((again.title, again.authorLine, again.from), (now.title, now.authorLine, now.from));
+
+      await undoMerge(store, lastMerged(store, now)!);
+      final back = (await here()).firstWhere((e) => e.id == long.id);
+      expect((back.title, back.authorLine, back.ownTitle, back.ownAuthors), ('3442188.3445922', 'admin', null, null));
+      expect((back.from, back.site, back.shownCover), (null, long.site, long.shownCover));
+      final first = (await here()).firstWhere((e) => e.id == short.id);
+      expect((first.title, File(first.shownCover!).existsSync()), ('Tall Harbours', true));
+    });
+
+    test('all of its writers, over the first of them alone', () async {
+      final page = await save('https://www.example.org/a', abstract, site: 'Example Review');
+      final paper = await save('https://files.example.net/2', [...abstract, ...body], authors: const ['Ada Reed', 'Bo Lind', 'Cy Moss']);
+      expect(bestParts(store, [page, paper], text: paper.id)[Part.authors], paper.id);
+    });
+
+    testWidgets('shown as it will be, and each to be chosen', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      late LibraryEntry short, long;
+      await tester.runAsync(() async => (short, long) = await two());
+      MergeAnswer? answer;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => answer = await askMerge(context, store, [short, long]),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      String shown(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
+      expect((shown('merged-title'), shown('merged-authors')), ('Tall Harbours', 'Ada Reed, Bo Lind'));
+      expect(find.text('Example Review'), findsOneWidget);
+      expect(find.text('Picture'), findsNothing, reason: 'only one has any');
+      // The text, the title and who wrote it, one of each ticked.
+      expect(find.byIcon(Icons.check_circle_rounded), findsNWidgets(3));
+      // The wrong one tapped: it says so at once, in sight, and what was
+      // best of each stays.
+      await tester.tap(find.text('Example Review'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You have ticked the short text').hitTestable(), findsOneWidget);
+      expect(shown('merged-title'), 'Tall Harbours');
+      await tester.tap(find.textContaining(', saved ').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You have ticked the short text'), findsNothing);
+      await tester.ensureVisible(find.text('admin'));
+      await tester.tap(find.text('admin'));
+      await tester.pumpAndSettle();
+      expect(shown('merged-authors'), 'admin');
+      await tester.tap(find.text('Merge'));
+      for (var i = 0; i < 200 && answer == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      final into = answer!.into!;
+      expect((into.id, into.title, into.authorLine), (long.id, 'Tall Harbours', 'admin'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 12));
+    });
+  });
+
   group('the window', () {
     Future<void> io(WidgetTester tester, bool Function() until) async {
       for (var i = 0; i < 200 && !until(); i++) {
@@ -310,10 +437,10 @@ void main() {
       });
       expect(a.wordCount * 2, lessThan(b.wordCount));
       await open(tester, [a, b]);
-      expect(find.textContaining('You have ticked the short one'), findsNothing);
+      expect(find.textContaining('You have ticked the short text'), findsNothing);
       await tester.tap(find.byIcon(Icons.radio_button_unchecked_rounded));
       await tester.pumpAndSettle();
-      expect(find.textContaining('You have ticked the short one: ${a.wordCount} words'), findsOneWidget);
+      expect(find.textContaining('You have ticked the short text: ${a.wordCount} words'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());

@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
-import 'package:tomevoice_document/tomevoice_document.dart' show Book, ReadingCursor, ReadingLayout, SourceKind;
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:tomevoice_document/tomevoice_document.dart' show Book, ReadingCursor, ReadingLayout, SourceKind, imageSize;
 
 import 'ai/memory/memory_db.dart';
 import 'ai/memory/memory_service.dart';
@@ -19,8 +21,10 @@ import 'work_log.dart';
 
 // Two copies of one piece made one: the paper's page saved for its abstract,
 // and then its PDF. One text stays, and what its reader gave the other (tags,
-// quotes, notes, journal, its place when it is as long) goes to it. The other
-// is kept aside for a month, and Undo has both as they were.
+// quotes, notes, journal, its place when it is as long) goes to it. Its title,
+// who wrote it and its picture are each of the copy that has them best, which
+// is often the one with fewer words ([bestParts]). The other is kept aside for
+// a month, and Undo has both as they were.
 //
 // By itself only when it is certain ([certainly]): both give the same DOI, and
 // one is a short text nearly all of whose words are in the other, many times
@@ -57,6 +61,96 @@ LibraryEntry fullest(List<LibraryEntry> copies) {
   final most = copies.fold(0, (n, e) => e.wordCount > n ? e.wordCount : n);
   final long = [for (final e in copies) if (e.wordCount * 10 >= most * 9) e];
   return long.reduce((a, b) => b.progress > a.progress || (b.progress == a.progress && b.wordCount > a.wordCount) ? b : a);
+}
+
+/// What a piece has besides its text, each to be had from any of its copies.
+enum Part { title, authors, picture }
+
+/// Which of [copies], by its id, has each [Part] best; of those as good, the
+/// one whose text ([text]) is kept.
+Map<Part, String> bestParts(LibraryStore store, List<LibraryEntry> copies, {required String text}) {
+  final inOrder = [
+    for (final e in copies) if (e.id == text) e,
+    for (final e in copies) if (e.id != text) e,
+  ];
+  LibraryEntry best(int Function(LibraryEntry e) worth) {
+    final each = {for (final e in inOrder) e: worth(e)};
+    return inOrder.reduce((a, b) => each[b]! > each[a]! ? b : a);
+  }
+
+  // All who wrote it, over the first of them alone.
+  var by = best((e) => authorsWorth(e, pasted: store.isPasted(e)));
+  for (final e in inOrder) {
+    final some = _surnames(by), all = _surnames(e);
+    if (some.isNotEmpty && all.length > some.length && all.containsAll(some)) by = e;
+  }
+  return {
+    Part.title: best((e) => titleWorth(e, pasted: store.isPasted(e))).id,
+    Part.authors: by.id,
+    Part.picture: best(pictureWorth).id,
+  };
+}
+
+final _letters = RegExp(r'\p{L}', unicode: true);
+final _unnamed = RegExp(
+    r'^untitled\b|^microsoft word - |\.(pdf|docx?|html?|txt|epub|rtf|odt|indd|tex)$',
+    caseSensitive: false);
+final _asFile = RegExp(r'\d|_|-.*-');
+
+/// How good [e]'s title is: nothing for a file's name or a text's first words
+/// cut short; a page says its own, where a PDF's or a pasted text's is made
+/// out; and over them all a name its reader gave it. (A pasted text's may
+/// only have been suggested for it.)
+int titleWorth(LibraryEntry e, {required bool pasted}) {
+  final t = e.title.trim();
+  if (e.isRenamed && !pasted) return 4;
+  if (!_letters.hasMatch(t) || t.endsWith('…') || _unnamed.hasMatch(t) || (!t.contains(' ') && _asFile.hasMatch(t))) return 0;
+  final shouted = t == t.toUpperCase() && t != t.toLowerCase();
+  return (_says(e, pasted) ? 3 : 2) - (shouted ? 1 : 0);
+}
+
+/// Whether [e] came with what it is called and who wrote it, as a page and an
+/// EPUB do.
+bool _says(LibraryEntry e, bool pasted) => !pasted && (e.site != null || e.source == SourceKind.epub);
+
+const _nobody = {'admin', 'administrator', 'editor', 'editors', 'staff', 'unknown', 'anonymous', 'author', 'user', 'owner'};
+
+/// Those [e] says wrote it that are somebody's names.
+List<String> _names(LibraryEntry e) => [
+      for (final a in e.authors)
+        if (_letters.hasMatch(a) &&
+            !a.contains(RegExp(r'[@\d/]')) &&
+            !_nobody.contains(a.trim().toLowerCase()) &&
+            a.trim().toLowerCase() != e.site?.toLowerCase())
+          a.trim(),
+    ];
+
+Set<String> _surnames(LibraryEntry e) => {for (final n in _names(e)) n.toLowerCase().split(RegExp(r'\s+')).last};
+
+/// How well [e] says who wrote it: not at all, by one word, or by name.
+int authorsWorth(LibraryEntry e, {required bool pasted}) {
+  final names = _names(e);
+  if (names.isEmpty) return 0;
+  if (!names.any((n) => n.contains(' '))) return 1;
+  return _says(e, pasted) ? 3 : 2;
+}
+
+/// How good the picture [e] shows is: one its reader chose, then an article's
+/// or a book's own, a very small one, and the first page of a PDF; nothing
+/// for none.
+int pictureWorth(LibraryEntry e) {
+  final path = e.shownCover;
+  if (path == null) return 0;
+  try {
+    final file = File(path);
+    if (!file.existsSync()) return 0;
+    if (e.coverMode == CoverMode.custom && e.customCover != null) return 4;
+    if (e.source == SourceKind.pdf) return 1;
+    final size = imageSize(file.readAsBytesSync());
+    return size != null && math.min(size.width, size.height) < 200 ? 2 : 3;
+  } on FileSystemException {
+    return 0;
+  }
 }
 
 /// How much of [part] is in [whole], from 0 to 1: of its runs of five words,
@@ -153,6 +247,8 @@ class MergedCopy {
     this.settings = const {},
     this.rules = false,
     this.itself = false,
+    this.took = const {},
+    this.picture,
   });
 
   final LibraryEntry keep;
@@ -175,8 +271,13 @@ class MergedCopy {
   /// Made without its reader having asked.
   final bool itself;
 
+  /// What of the other's [keep] was given, besides what its reader had added;
+  /// and where the other's picture was copied to for it.
+  final Set<Part> took;
+  final String? picture;
+
   MergedCopy letGo(Set<String> same) => MergedCopy(
-      keep: keep, other: other, marks: marks, journal: journal, at: at, same: same, placed: placed, settings: settings, rules: rules, itself: itself);
+      keep: keep, other: other, marks: marks, journal: journal, at: at, same: same, placed: placed, settings: settings, rules: rules, itself: itself, took: took, picture: picture);
 
   Map<String, Object?> toJson() => {
         'at': at.toUtc().toIso8601String(),
@@ -189,16 +290,19 @@ class MergedCopy {
         if (settings.isNotEmpty) 'settings': [...settings],
         if (rules) 'rules': true,
         if (itself) 'itself': true,
+        'took': [for (final p in took) p.name],
+        if (picture != null) 'picture': picture,
       };
 
   static MergedCopy? fromJson(Map<String, Object?>? json) {
     if (json == null) return null;
     try {
       Map<String, Object?> map(Object? o) => Map<String, Object?>.from(o as Map);
+      final keep = LibraryEntry.fromJson(map(json['keep'])), other = LibraryEntry.fromJson(map(json['other']));
       return MergedCopy(
         at: DateTime.parse(json['at'] as String),
-        keep: LibraryEntry.fromJson(map(json['keep'])),
-        other: LibraryEntry.fromJson(map(json['other'])),
+        keep: keep,
+        other: other,
         marks: [for (final m in json['marks'] as List) Mark.fromJson(m)].nonNulls.toList(),
         journal: [for (final e in json['journal'] as List) JournalEntry.fromJson(e)].nonNulls.toList(),
         same: {for (final s in json['same'] as List? ?? const []) '$s'},
@@ -206,6 +310,12 @@ class MergedCopy {
         settings: {for (final s in json['settings'] as List? ?? const []) '$s'},
         rules: json['rules'] == true,
         itself: json['itself'] == true,
+        took: switch (json['took']) {
+          final List<Object?> took => {for (final p in Part.values) if (took.contains(p.name)) p},
+          // From before they were chosen: the name its reader gave it alone.
+          _ => {if (keep.ownTitle == null && other.ownTitle != null) Part.title},
+        },
+        picture: json['picture'] as String?,
       );
     } on Object {
       return null;
@@ -222,8 +332,10 @@ MergedCopy? lastMerged(LibraryStore store, LibraryEntry e) {
 }
 
 /// [other] merged into [keep]: see the top of this file. [keep] as it is now;
-/// [itself] when nobody asked for it.
-Future<LibraryEntry> mergeCopies(LibraryStore store, {required String keep, required String other, bool itself = false}) async {
+/// [take] is what it has from [other], what [other] has best when that is not
+/// said; [itself] when nobody asked for it.
+Future<LibraryEntry> mergeCopies(LibraryStore store,
+    {required String keep, required String other, Set<Part>? take, bool itself = false}) async {
   await store.attached;
   // Its voice stops before its text goes.
   if (BackgroundReading.current.value case final reading? when reading.bookId == other) await reading.stop();
@@ -243,6 +355,15 @@ Future<LibraryEntry> mergeCopies(LibraryStore store, {required String keep, requ
   final rules = await ReadingRules.instance.lendBook(other, keep);
   final marks = MarkStore.instance.forBook(other);
   final journal = JournalStore.instance.forBook(other);
+  final took = take ??
+      {
+        for (final MapEntry(key: part, value: of) in bestParts(store, [a, b], text: keep).entries)
+          if (of == other) part,
+      };
+  final picture = took.contains(Part.picture) ? await _pictureFor(store, keep, b) : null;
+  final source = _dated(a.from ?? sourceLineOf(into.book, site: a.site)) != null
+      ? null
+      : _dated(b.from ?? sourceLineOf(from.book, site: b.site));
   final record = MergedCopy(
     keep: a,
     other: b,
@@ -253,9 +374,11 @@ Future<LibraryEntry> mergeCopies(LibraryStore store, {required String keep, requ
     settings: settings,
     rules: rules,
     itself: itself,
+    took: took,
+    picture: picture,
   );
   final address = addressOf(from.book);
-  final now = await store.takeIn(keep, other, note: record.toJson(), join: (a, b) => _joined(a, b, placed, address));
+  final now = await store.takeIn(keep, other, note: record.toJson(), join: (a, b) => _joined(a, b, placed, address, source, took, picture));
   final units = from.units.length;
   final went = await MarkStore.instance.mergeBook(other, keep, now.title, into,
       (m) => units == 0 ? 0 : unitOfMark(from, m) * into.units.length ~/ units);
@@ -267,6 +390,7 @@ Future<LibraryEntry> mergeCopies(LibraryStore store, {required String keep, requ
     'copy': WorkLog.book(other),
     'words': '${b.wordCount} into ${a.wordCount}',
     'by': itself ? 'itself' : 'hand',
+    if (took.isNotEmpty) 'took': [for (final p in took) p.name].join(', '),
     'highlights': marks.length,
     'moved': went.moved.length,
     'same': went.same.length,
@@ -302,7 +426,37 @@ Future<void> undoMerge(LibraryStore store, MergedCopy m) async {
   WorkLog.instance.note('merge undone', {'into': WorkLog.book(m.keep.id), 'copy': WorkLog.book(m.other.id)});
 }
 
-LibraryEntry _joined(LibraryEntry keep, LibraryEntry other, ReadingCursor? placed, String? address) {
+/// [line], where a piece is from, when it says when too.
+String? _dated(String? line) => line != null && line.contains(' · ') ? line : null;
+
+/// [other]'s picture copied to where [keep]'s chosen ones are; null when there
+/// is none to copy.
+Future<String?> _pictureFor(LibraryStore store, String keep, LibraryEntry other) async {
+  final from = other.shownCover;
+  if (from == null) return null;
+  try {
+    final dir = await Directory('${store.bookDir(keep)}/img').create(recursive: true);
+    final name = from.split('/').last, dot = name.lastIndexOf('.');
+    final to = '${dir.path}/custom_cover_${DateTime.now().millisecondsSinceEpoch}${dot < 0 ? '' : name.substring(dot)}';
+    await File(from).copy(to);
+    return to;
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// [e] as it is with what [others] have of these parts: [title]'s name,
+/// [authors]' writers, and the picture at [picture].
+LibraryEntry dressed(LibraryEntry e, {LibraryEntry? title, LibraryEntry? authors, String? picture}) {
+  var now = e;
+  if (title != null) now = now.renamed(title.title);
+  if (authors != null) now = now.credited(authors.authors);
+  if (picture != null) now = now.withCover(CoverMode.custom, picture);
+  return now;
+}
+
+LibraryEntry _joined(LibraryEntry keep, LibraryEntry other, ReadingCursor? placed, String? address, String? source,
+    Set<Part> took, String? picture) {
   final tags = {for (final t in keep.tags) tagKey(t)};
   final now = keep.copyWith(
     tags: [...keep.tags, for (final t in other.tags) if (!tags.contains(tagKey(t))) t],
@@ -317,9 +471,16 @@ LibraryEntry _joined(LibraryEntry keep, LibraryEntry other, ReadingCursor? place
     progress: placed == null ? null : other.progress,
     openedAt: placed == null ? null : _later(keep.openedAt, other.openedAt),
     movedAt: placed == null ? null : other.movedAt ?? other.openedAt,
+    from: source,
+    // A PDF is a file of its own, not a page of a site.
+    site: keep.site ?? (keep.source == SourceKind.pdf ? null : other.site),
   );
-  // The name its reader gave it stands over the one it came with.
-  return keep.ownTitle == null && other.ownTitle != null ? now.renamed(other.title) : now;
+  return dressed(
+    now,
+    title: took.contains(Part.title) ? other : null,
+    authors: took.contains(Part.authors) ? other : null,
+    picture: picture,
+  );
 }
 
 LibraryEntry _parted(LibraryEntry now, MergedCopy m) {
@@ -331,7 +492,9 @@ LibraryEntry _parted(LibraryEntry now, MergedCopy m) {
       now.cursor.sectionIndex == m.placed!.sectionIndex &&
       now.cursor.blockIndex == m.placed!.blockIndex &&
       now.cursor.sentenceIndex == m.placed!.sentenceIndex;
-  final back = now.copyWith(
+  var back = now.copyWith(
+    clearFrom: m.keep.from == null,
+    clearSite: m.keep.site == null && now.site == m.other.site,
     tags: [for (final t in now.tags) if (!came.contains(tagKey(t))) t],
     anthology: now.anthology && (m.keep.anthology || !m.other.anthology),
     clearSide: m.keep.side == null && now.side == m.other.side,
@@ -343,7 +506,15 @@ LibraryEntry _parted(LibraryEntry now, MergedCopy m) {
     where: still ? m.keep.where : null,
     movedAt: still ? m.keep.movedAt ?? m.keep.openedAt ?? m.keep.addedAt : null,
   );
-  return m.keep.ownTitle == null && m.other.ownTitle != null && now.title == m.other.title ? back.renamed('') : back;
+  // What came from the other goes with it, unless it has been changed since.
+  if (m.took.contains(Part.title) && now.title == m.other.title) {
+    back = back.renamed(m.keep.ownTitle == null ? '' : m.keep.title);
+  }
+  if (m.took.contains(Part.authors) && listEquals(now.authors, m.other.authors)) {
+    back = back.credited(m.keep.ownAuthors == null ? back.ownAuthors ?? back.authors : m.keep.authors);
+  }
+  if (m.picture != null && now.customCover == m.picture) back = back.withCover(m.keep.coverMode, m.keep.customCover);
+  return back;
 }
 
 DateTime? _later(DateTime? a, DateTime? b) => a == null || (b != null && b.isAfter(a)) ? b : a;

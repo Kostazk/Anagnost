@@ -207,12 +207,13 @@ class ReadingLayout {
   final String? _ownTitle;
 
   /// This layout with its book called [title] (a name the reader gave it),
-  /// all else shared with this one. A title page is still known by the
-  /// book's own title.
-  ReadingLayout retitled(String title) => title == book.metadata.title
+  /// and by [authors] when they are given, all else shared with this one. A
+  /// title page is still known by the book's own title.
+  ReadingLayout retitled(String title, {List<String>? authors}) => title == book.metadata.title &&
+          (authors == null || authors.join('\n') == book.metadata.authors.join('\n'))
       ? this
       : ReadingLayout._(
-          book: book.copyWith(metadata: book.metadata.copyWith(title: title)),
+          book: book.copyWith(metadata: book.metadata.copyWith(title: title, authors: authors)),
           units: units,
           items: items,
           chapters: chapters,

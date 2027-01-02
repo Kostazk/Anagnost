@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'book_card.dart';
-import 'journal.dart';
 import 'library_store.dart';
 import 'marks.dart';
 import 'merge_copies.dart';
@@ -20,9 +19,11 @@ import 'ui.dart';
 /// were kept apart.
 typedef MergeAnswer = ({LibraryEntry? into});
 
-/// [copies] side by side, the fullest ticked as the one to keep: merged, or,
-/// when it is the app that thinks them alike ([why]), kept as they are and
-/// not asked about again. Null when it was closed with nothing done.
+/// What [copies] would be as one: the fullest text, and the best title,
+/// writers and picture there are, each to be had from another of them
+/// instead. Merged, or, when it is the app that thinks them alike ([why]), kept
+/// as they are and not asked about again. Null when it was closed with nothing
+/// done.
 /// [onUndone] is called when a merge was undone from its message.
 Future<MergeAnswer?> askMerge(BuildContext context, LibraryStore store, List<LibraryEntry> copies,
     {String? why, VoidCallback? onUndone}) async {
@@ -76,7 +77,9 @@ class _MergeSheet extends StatefulWidget {
 }
 
 class _MergeSheetState extends State<_MergeSheet> {
+  /// The one whose text is kept, and the ones the rest is from.
   late String _keep = fullest(widget.copies).id;
+  late final Map<Part, String> _from = bestParts(widget.store, widget.copies, text: _keep);
   bool _busy = false;
 
   /// How much was saved from the others that is not in the text of each, once
@@ -111,6 +114,39 @@ class _MergeSheetState extends State<_MergeSheet> {
     unawaited(_look(id));
   }
 
+  LibraryEntry _by(String id) => widget.copies.firstWhere((e) => e.id == id);
+
+  /// What they would be.
+  LibraryEntry get _result => dressed(
+        _by(_keep),
+        title: _by(_from[Part.title]!),
+        authors: _by(_from[Part.authors]!),
+        picture: _from[Part.picture] == _keep ? null : _by(_from[Part.picture]!).shownCover,
+      );
+
+  /// What [e] has for [part]; empty for nothing.
+  static String _has(Part part, LibraryEntry e) => switch (part) {
+        Part.title => e.title.trim(),
+        Part.authors => e.authorLine.trim(),
+        Part.picture => e.shownCover ?? '',
+      };
+
+  /// The copies that differ in [part]: none when there is nothing to choose.
+  List<LibraryEntry> _differing(Part part) {
+    final each = <String, LibraryEntry>{};
+    for (final e in [_by(_from[part]!), ...widget.copies]) {
+      final has = _has(part, e);
+      if (has.isNotEmpty) each.putIfAbsent(part == Part.picture ? has : has.toLowerCase(), () => e);
+    }
+    return each.length < 2 ? const [] : [for (final e in widget.copies) if (each.containsValue(e)) e];
+  }
+
+  void _take(Part part, String id) {
+    if (_busy || id == _from[part]) return;
+    HapticFeedback.selectionClick();
+    setState(() => _from[part] = id);
+  }
+
   Future<void> _merge() async {
     setState(() => _busy = true);
     final merged = <String>[];
@@ -118,7 +154,8 @@ class _MergeSheetState extends State<_MergeSheet> {
     try {
       for (final e in widget.copies) {
         if (e.id == _keep) continue;
-        into = await mergeCopies(widget.store, keep: _keep, other: e.id);
+        into = await mergeCopies(widget.store,
+            keep: _keep, other: e.id, take: {for (final p in Part.values) if (_from[p] == e.id) p});
         merged.insert(0, e.id);
       }
     } on Object catch (e) {
@@ -164,30 +201,35 @@ class _MergeSheetState extends State<_MergeSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var i = 0; i < copies.length; i += 2) ...[
-                    if (i > 0) const SizedBox(height: Gap.m),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                  _preview(context),
+                  _heading(context, 'Text'),
+                  for (final e in copies)
+                    _option(
+                      context,
+                      on: e.id == _keep,
+                      onTap: () => _choose(e.id),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(child: _card(context, copies[i])),
-                          const SizedBox(width: Gap.m),
-                          Expanded(child: i + 1 < copies.length ? _card(context, copies[i + 1]) : const SizedBox()),
+                          Text(_kind(e), style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context))),
+                          Text(
+                            [
+                              '${_words(e)} words',
+                              _howLong(e),
+                              'saved ${relativeDay(e.addedAt)}',
+                              if (e.finished) 'finished' else if (e.progress > 0) '${(e.progress * 100).round()}% read',
+                            ].join(', '),
+                            style: Skin.label(context, size: 13),
+                          ),
                         ],
                       ),
                     ),
-                  ],
-                  const SizedBox(height: Gap.l),
-                  Text(
-                    'The text you tick is kept, with the tags, highlights, notes and journal of ${two ? 'both' : 'all'}. '
-                    'You can undo it for 30 days.',
-                    style: Skin.label(context, size: 14).copyWith(height: 1.4),
-                  ),
+                  // Where the finger is: at the window's foot they were out of sight.
                   if (shorter)
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.s),
                       child: Text(
-                        'You have ticked the short one: ${_words(kept)} words, where the longest has ${_words(longest)}. '
+                        'You have ticked the short text: ${_words(kept)} words, where the longest has ${_words(longest)}. '
                         'The long text would go.',
                         style: Skin.label(context, size: 14, color: Skin.dangerOn(context)).copyWith(height: 1.4),
                       ),
@@ -202,6 +244,31 @@ class _MergeSheetState extends State<_MergeSheet> {
                         style: Skin.label(context, size: 14, color: Skin.inkOn(context)).copyWith(height: 1.4),
                       ),
                     ),
+                  for (final (part, name) in const [(Part.title, 'Title'), (Part.authors, 'By')])
+                    if (_differing(part) case final some when some.isNotEmpty) ...[
+                      _heading(context, name),
+                      for (final e in some)
+                        _option(
+                          context,
+                          on: e.id == _from[part],
+                          onTap: () => _take(part, e.id),
+                          child: Text(
+                            _has(part, e),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: Skin.ui(size: 15, weight: FontWeight.w500, color: Skin.inkOn(context)).copyWith(height: 1.25),
+                          ),
+                        ),
+                    ],
+                  if (_differing(Part.picture) case final some when some.isNotEmpty) ...[
+                    _heading(context, 'Picture'),
+                    Wrap(spacing: Gap.m, runSpacing: Gap.m, children: [for (final e in some) _picture(context, e)]),
+                  ],
+                  const SizedBox(height: Gap.l),
+                  Text(
+                    'The tags, highlights, notes and journal of ${two ? 'both' : 'all'} are kept. You can undo it for 30 days.',
+                    style: Skin.label(context, size: 14).copyWith(height: 1.4),
+                  ),
                 ],
               ),
             ),
@@ -232,60 +299,102 @@ class _MergeSheetState extends State<_MergeSheet> {
   String _howLong(LibraryEntry e) =>
       tileTime(math.max(1, e.wordCount), speed: ListeningPrefs.loaded?.speedFor(null) ?? 1);
 
-  Widget _card(BuildContext context, LibraryEntry e) {
-    final on = e.id == _keep;
-    final ground = Skin.capsuleOn(context);
-    final soft = Skin.label(context, size: 13);
-    final saved = MarkStore.instance.forBook(e.id).where((m) => m.kind == MarkKind.quote).length, written = JournalStore.instance.forBook(e.id).length;
-    final from = e.site ?? (e.authorLine.isEmpty ? null : e.authorLine);
-    return Semantics(
-      selected: on,
-      button: true,
-      label: on ? 'Kept' : 'Keep this one',
-      child: Material(
-        // A breath of the accent: its words are as plain to read as the other's.
-        color: on ? Color.alphaBlend(Skin.accentOf(context).withValues(alpha: 0.1), ground) : ground,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.row),
-          side: BorderSide(color: on ? Skin.accentOf(context) : Colors.transparent, width: 2),
+  /// What kind of thing [e] is, as the two are told apart.
+  String _kind(LibraryEntry e) =>
+      e.site ??
+      (widget.store.isPasted(e)
+          ? 'Pasted text'
+          : e.formatLabel == 'HTML'
+              ? 'Web page'
+              : e.formatLabel);
+
+  /// The article as it would be, as the library shows one.
+  Widget _preview(BuildContext context) {
+    final e = _result;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        BookCover(key: ValueKey(e.shownCover), entry: e, width: 72, shadow: false),
+        const SizedBox(width: Gap.l),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                e.title,
+                key: const Key('merged-title'),
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: Skin.title(context, size: 19).copyWith(height: 1.2),
+              ),
+              if (e.authorLine.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: Gap.xs),
+                  child: Text(e.authorLine,
+                      key: const Key('merged-authors'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Skin.label(context, size: 14)),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.xs),
+                child: Text(_howLong(e), style: Skin.label(context, size: 14)),
+              ),
+            ],
+          ),
         ),
-        clipBehavior: Clip.antiAlias,
+      ],
+    );
+  }
+
+  Widget _heading(BuildContext context, String name) => Padding(
+        padding: const EdgeInsets.only(top: Gap.l, bottom: Gap.xs),
+        child: Text(name, style: Skin.ui(size: 14, weight: FontWeight.w700, color: Skin.inkSoftOn(context))),
+      );
+
+  Widget _option(BuildContext context, {required bool on, required VoidCallback onTap, required Widget child}) => Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: on,
         child: InkWell(
-          onTap: () => _choose(e.id),
-          child: Padding(
-            padding: const EdgeInsets.all(Gap.m),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    BookCover(entry: e, width: 44, shadow: false),
-                    const Spacer(),
-                    Icon(
-                      on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      size: 22,
-                      color: on ? Skin.accentOf(context) : Skin.inkFaintOn(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Gap.m),
-                Text(
-                  e.title,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context)).copyWith(height: 1.25),
-                ),
-                const SizedBox(height: Gap.s),
-                Text('${e.formatLabel == 'HTML' ? 'Web page' : e.formatLabel}, ${_howLong(e)}', style: soft),
-                if (from != null) Text(from, maxLines: 1, overflow: TextOverflow.ellipsis, style: soft),
-                Text('Saved ${relativeDay(e.addedAt)}', style: soft),
-                if (e.finished) Text('Finished', style: soft) else if (e.progress > 0) Text('${(e.progress * 100).round()}% read', style: soft),
-                if (saved > 0) Text(saved == 1 ? '1 highlight' : '$saved highlights', style: soft),
-                if (written > 0) Text(written == 1 ? '1 journal entry' : '$written journal entries', style: soft),
-              ],
+          borderRadius: BorderRadius.circular(Radii.row),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.s),
+              child: Row(
+                children: [
+                  Icon(
+                    on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    size: 22,
+                    color: on ? Skin.accentOf(context) : Skin.inkFaintOn(context),
+                  ),
+                  const SizedBox(width: Gap.m),
+                  Expanded(child: child),
+                ],
+              ),
             ),
           ),
+        ),
+      );
+
+  Widget _picture(BuildContext context, LibraryEntry e) {
+    final on = e.id == _from[Part.picture];
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: on,
+      label: 'The picture of ${_kind(e)}',
+      child: InkWell(
+        key: ValueKey('picture ${e.id}'),
+        borderRadius: BorderRadius.circular(Radii.row),
+        onTap: () => _take(Part.picture, e.id),
+        child: Container(
+          padding: const EdgeInsets.all(Gap.xs),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.row),
+            border: Border.all(color: on ? Skin.accentOf(context) : Colors.transparent, width: 2),
+          ),
+          child: BookCover(entry: e, width: 64, shadow: false),
         ),
       ),
     );

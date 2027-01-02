@@ -14,6 +14,7 @@ import 'package:tomevoice_spike/page_style.dart';
 import 'package:tomevoice_spike/paged_view.dart';
 import 'package:tomevoice_spike/player_controls.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/reader_player_bar.dart';
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/scheduler.dart';
 import 'package:tomevoice_spike/speech_service.dart';
@@ -304,6 +305,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(capsule, findsOneWidget);
       expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('the way back beside it leaves it in the middle', (tester) async {
+      final away = ValueNotifier(false);
+      addTearDown(away.dispose);
+      var back = 0;
+      unfolded(tester);
+      ListeningPrefs.memory.tightPages = true;
+      await open(tester);
+      final mid = tester.getCenter(capsule);
+      // The reader's own, with the page moved away from the voice.
+      final bar = tester.widget<ReaderPlayerBar>(find.byType(ReaderPlayerBar));
+      await tester.pumpWidget(MaterialApp(
+        home: Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            child: ReaderPlayerBar(
+              layout: bar.layout,
+              cursor: ValueNotifier(0),
+              player: bar.player,
+              speed: 1,
+              voiceLabel: '',
+              onPlay: () {},
+              onPrevSentence: () {},
+              onNextSentence: () {},
+              onPrevChapter: () {},
+              onNextChapter: () {},
+              onSeekInChapter: (_) {},
+              onSpeed: () {},
+              onVoice: () {},
+              onExpand: () {},
+              capsule: true,
+              expanded: ValueNotifier(false),
+              away: away,
+              onBack: () => back++,
+            ),
+          ),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.getCenter(capsule).dx, closeTo(mid.dx, 1));
+      expect(find.byTooltip('Back to reading'), findsNothing);
+      away.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.getCenter(capsule).dx, closeTo(mid.dx, 1));
+      expect(tester.getRect(find.byTooltip('Back to reading')).left, greaterThanOrEqualTo(tester.getRect(capsule).right));
+      await tester.tap(find.byTooltip('Back to reading'));
+      expect(back, 1);
       await close(tester);
     });
 

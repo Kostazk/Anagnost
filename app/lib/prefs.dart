@@ -188,6 +188,7 @@ class ListeningPrefs implements PageType {
     this.finishSound = true,
     this.notesAloud = false,
     this.keepScreenOn = false,
+    this.backIcon = true,
     this.pageBrightness,
     this.pageWarmth = 0,
     this.autoScrollLines = 24,
@@ -697,6 +698,10 @@ class ListeningPrefs implements PageType {
   /// Keep the display awake while a book is open.
   bool keepScreenOn;
 
+  /// Beside the small player, the way back to what is read aloud, once the
+  /// page has been scrolled away from it.
+  bool backIcon;
+
   /// The screen's brightness while a book is open, 0 (darker than the phone
   /// goes) to 1 (full); null leaves it as the phone has it (see PageLight).
   double? pageBrightness;
@@ -1058,6 +1063,7 @@ class ListeningPrefs implements PageType {
         if (!finishSound) 'finishSound': false,
         if (notesAloud) 'notesAloud': true,
         'keepScreenOn': keepScreenOn,
+        if (!backIcon) 'backIcon': false,
         if (pageBrightness != null) 'pageBrightness': pageBrightness,
         if (pageWarmth > 0) 'pageWarmth': pageWarmth,
         if (autoScrollLines != 24) 'autoScrollLines': autoScrollLines,
@@ -1247,6 +1253,7 @@ class ListeningPrefs implements PageType {
         finishSound: json['finishSound'] != false,
         notesAloud: json['notesAloud'] == true,
         keepScreenOn: json['keepScreenOn'] == true,
+        backIcon: json['backIcon'] != false,
         pageBrightness: (json['pageBrightness'] as num?)?.toDouble().clamp(0.0, 1.0).toDouble(),
         pageWarmth: ((json['pageWarmth'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0).toDouble(),
         autoScrollLines: ((json['autoScrollLines'] as num?)?.toInt() ?? 24).clamp(4, 120),

@@ -5,6 +5,17 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## 1.8.0 (2027-01-02)
+
+- **Merging keeps the best of both copies.** The fullest text is kept, and the title, the writers, the date and the picture
+  each come from the copy that has them best, which is often the short one: no file's name for a title, and no first page
+  of a PDF where there is a photograph. The window shows the article as it will be, and where the copies differ you can
+  choose each of these for itself. Undo puts them all back.
+- **A way back beside the small player.** Scroll away from what is being read aloud and a small icon appears next to the
+  minimised controls; a tap brings the page back, and the icon goes. The full controls keep their "Back to reading"
+  button, which now also comes when they return without the top bar. The switch is "Back to reading icon", in the reading
+  settings.
+
 ## 1.7.0 (2027-01-02)
 
 - **Highlight without saving a quote.** Hold a word and draw across to the last one you want: the words are highlighted

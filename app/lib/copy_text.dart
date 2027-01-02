@@ -22,8 +22,8 @@ Future<void> copyArticle(BuildContext context, LibraryEntry entry, Book book) as
     book,
     title: entry.title,
     alsoCalled: [if (entry.ownTitle case final own?) own],
-    from: sourceLineOf(book, site: entry.site),
-    address: addressOf(book),
+    from: entry.from ?? sourceLineOf(book, site: entry.site),
+    address: addressOf(book) ?? entry.page,
   );
   if (text.length <= copiedAtMost) {
     await Clipboard.setData(ClipboardData(text: text));

@@ -1887,11 +1887,14 @@ class LibraryStore {
     // Always from the book's own layout: a named one named again (or its
     // name undone) would carry the old name's layout along.
     final own = _ownLayout[layout] ?? layout;
-    if (!entry.isRenamed) return own;
+    if (!entry.isRenamed && entry.ownAuthors == null) return own;
     // The same named layout for the same layout, as a book opened again
     // gets the same layout (the background reading knows it by that).
     final kept = _named[own];
-    final named = kept != null && kept.book.metadata.title == entry.title ? kept : own.retitled(entry.title);
+    final by = entry.ownAuthors == null ? own.book.metadata.authors : entry.authors;
+    final named = kept != null && kept.book.metadata.title == entry.title && listEquals(kept.book.metadata.authors, by)
+        ? kept
+        : own.retitled(entry.title, authors: by);
     if (identical(named, own)) return own;
     _named[own] = named;
     _ownLayout[named] = own;
@@ -4930,6 +4933,8 @@ class LibraryEntry {
     this.pdfColumns = PdfColumns.auto,
     this.notesAloud,
     this.ownTitle,
+    this.ownAuthors,
+    this.from,
     this.drawnFrom,
     this.site,
     this.siteIcon,
@@ -4957,6 +4962,15 @@ class LibraryEntry {
   /// can be gone back to.
   final String? ownTitle;
   final List<String> authors;
+
+  /// Who its own file says wrote it, when [authors] are as a copy merged into
+  /// it has them (merge_copies.dart); null when they are its own.
+  final List<String>? ownAuthors;
+
+  /// Where it is from, and when ("The New Yorker · 9 February 2023"), as a
+  /// copy merged into it says; null when that is to be had from its own text
+  /// ([sourceLineOf]), or not at all.
+  final String? from;
   final SourceKind source;
   final int wordCount;
   final String sourcePath;
@@ -5143,7 +5157,9 @@ class LibraryEntry {
   /// series or that it has none, the chapters it is cut into, and the columns
   /// its pages are read in. A PDF just read in TomeVoice's own columns, where
   /// [previous] had the reader's, is read again in theirs when it opens.
-  LibraryEntry organisedAs(LibraryEntry previous) => namedAs(previous).copyWith(
+  LibraryEntry organisedAs(LibraryEntry previous) =>
+      (previous.ownAuthors == null ? namedAs(previous) : namedAs(previous).credited(previous.authors)).copyWith(
+        from: previous.from,
         tags: previous.tags,
         series: previous.series,
         seriesIndex: previous.series == null ? null : previous.seriesIndex,
@@ -5181,6 +5197,14 @@ class LibraryEntry {
     final own = ownTitle ?? title;
     if (to.isEmpty || to == own) return copyWith(title: own, clearOwnTitle: true);
     return copyWith(title: to, ownTitle: own);
+  }
+
+  /// This book by [names], its own file's kept aside (see [ownAuthors]).
+  LibraryEntry credited(List<String> names) {
+    final own = ownAuthors ?? authors;
+    return listEquals(names, own)
+        ? copyWith(authors: own, clearOwnAuthors: true)
+        : copyWith(authors: names, ownAuthors: own);
   }
 
   /// Whether the reader named this book (see [ownTitle]).
@@ -5240,8 +5264,14 @@ class LibraryEntry {
     bool clearSide = false,
     String? ownTitle,
     bool clearOwnTitle = false,
+    List<String>? authors,
+    List<String>? ownAuthors,
+    bool clearOwnAuthors = false,
+    String? from,
+    bool clearFrom = false,
     String? drawnFrom,
     String? site,
+    bool clearSite = false,
     String? siteIcon,
     bool? paper,
     SaveKind? kind,
@@ -5258,7 +5288,9 @@ class LibraryEntry {
         id: id,
         title: title ?? this.title,
         ownTitle: clearOwnTitle ? null : (ownTitle ?? this.ownTitle),
-        authors: authors,
+        authors: authors ?? this.authors,
+        ownAuthors: clearOwnAuthors ? null : (ownAuthors ?? this.ownAuthors),
+        from: clearFrom ? null : (from ?? this.from),
         source: source,
         wordCount: wordCount ?? this.wordCount,
         sourcePath: sourcePath,
@@ -5289,7 +5321,7 @@ class LibraryEntry {
         pdfColumns: pdfColumns ?? this.pdfColumns,
         notesAloud: notesAloud ?? this.notesAloud,
         drawnFrom: drawnFrom ?? this.drawnFrom,
-        site: site ?? this.site,
+        site: clearSite ? null : (site ?? this.site),
         siteIcon: siteIcon ?? this.siteIcon,
         anthology: anthology ?? this.anthology,
         side: clearSide ? null : (literature ?? side),
@@ -5307,6 +5339,8 @@ class LibraryEntry {
         'title': title,
         if (ownTitle != null) 'ownTitle': ownTitle,
         'authors': authors,
+        if (ownAuthors != null) 'ownAuthors': ownAuthors,
+        if (from != null) 'from': from,
         'source': source.name,
         'wordCount': wordCount,
         'sourcePath': sourcePath,
@@ -5363,6 +5397,8 @@ class LibraryEntry {
         authors: [
           for (final a in (json['authors'] as List? ?? const [])) a.toString(),
         ],
+        ownAuthors: json['ownAuthors'] is List ? _strings(json['ownAuthors']) : null,
+        from: json['from'] is String ? json['from'] as String : null,
         source: SourceKind.values.firstWhere(
           (k) => k.name == json['source'],
           orElse: () => SourceKind.unknown,

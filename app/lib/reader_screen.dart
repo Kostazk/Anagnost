@@ -2995,6 +2995,8 @@ class _ReaderScreenState extends State<ReaderScreen>
         (_inPages ? _chrome : _scrollBars).value = true;
         _playerExpanded.value = true;
       },
+      away: _prefs.backIcon ? _detached : null,
+      onBack: () => _reader.follow(force: true),
       title: _book.metadata.title,
       cover: _cover,
       onSleep: () => showListenSheet(context, _listen),
@@ -3189,19 +3191,16 @@ class _ReaderScreenState extends State<ReaderScreen>
               // The page's light over the text (or the real pages), under
               // the pills.
               Positioned.fill(child: LightVeil(light: _light)),
-              ValueListenableBuilder<bool>(
-                valueListenable: _scrollBars,
-                builder: (context, shown, pill) => AnimatedPositioned(
+              ListenableBuilder(
+                listenable: Listenable.merge([_scrollBars, _playerExpanded]),
+                builder: (context, pill) => AnimatedPositioned(
                   duration: Motion.of(context, Motion.standard),
                   curve: Motion.out,
                   left: 0,
                   right: 0,
                   // Above the dock when it floats over the text.
                   bottom: rail ? _footBarHeight.value + 10 : 10,
-                  // Back to reading and the other pills come and go with the
-                  // bars, as on pages: left behind, it sat half faded at the
-                  // page's foot with the bars gone.
-                  child: _withBars(shown, pill!),
+                  child: pill!,
                 ),
                 child: _pillAndPen(
                   context,
@@ -3358,17 +3357,13 @@ class _ReaderScreenState extends State<ReaderScreen>
         ),
         ValueListenableBuilder<double>(
           valueListenable: _footBarHeight,
-          builder: (context, foot, pill) => ValueListenableBuilder<bool>(
-            valueListenable: _scrollBars,
-            builder: (context, shown, pill) => AnimatedPositioned(
-              duration: Motion.of(context, Motion.standard),
-              curve: Motion.out,
-              left: 0,
-              right: 0,
-              bottom: foot + 10,
-              child: _withBars(shown, pill!),
-            ),
-            child: pill,
+          builder: (context, foot, pill) => AnimatedPositioned(
+            duration: Motion.of(context, Motion.standard),
+            curve: Motion.out,
+            left: 0,
+            right: 0,
+            bottom: foot + 10,
+            child: pill!,
           ),
           child: _pillAndPen(
             context,
@@ -3629,16 +3624,27 @@ class _ReaderScreenState extends State<ReaderScreen>
     ));
   }
 
-  /// [pill] over the scroll, shown while the bars are ([shown]). Reading
-  /// alone, nothing covers the text or the pages.
-  Widget _withBars(bool shown, Widget pill) {
-    return IgnorePointer(
-      ignoring: !shown,
-      child: AnimatedOpacity(
-        opacity: shown ? 1 : 0,
-        duration: Motion.of(context, Motion.quick),
-        child: pill,
-      ),
+  /// [over] the page, shown while the bars are: reading alone, nothing covers
+  /// the text, and left behind it sat half faded at the page's foot. [back],
+  /// the way back to reading, is there with the large player instead, which a
+  /// scroll brings without the bars: the small one has its own beside it (see
+  /// [ReaderPlayerBar.away]).
+  Widget _withBars(Widget over, {bool back = false}) {
+    final bars = _inPages ? _chrome : _scrollBars;
+    return ListenableBuilder(
+      listenable: Listenable.merge([bars, _playerExpanded]),
+      builder: (context, over) {
+        final shown = back && _prefs.backIcon ? _playerExpanded.value : bars.value;
+        return IgnorePointer(
+          ignoring: !shown,
+          child: AnimatedOpacity(
+            opacity: shown ? 1 : 0,
+            duration: Motion.of(context, Motion.quick),
+            child: over,
+          ),
+        );
+      },
+      child: over,
     );
   }
 
@@ -3881,8 +3887,12 @@ class _ReaderScreenState extends State<ReaderScreen>
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             SizedBox(width: room),
-            Expanded(child: Center(child: pill)),
-            Padding(padding: const EdgeInsets.only(right: edge), child: group),
+            Expanded(
+              child: Center(
+                child: _withBars(pill, back: _hits.isEmpty && !_auto.on && _reader.returnTo == null),
+              ),
+            ),
+            Padding(padding: const EdgeInsets.only(right: edge), child: _withBars(group)),
           ],
           ),
         );
@@ -4033,24 +4043,15 @@ class _ReaderScreenState extends State<ReaderScreen>
             ),
           ),
         ),
-        // Back to reading and the other pills come and go with the bars:
-        // left on the page they covered its words.
-        ValueListenableBuilder<bool>(
-          valueListenable: _chrome,
-          builder: (context, shown, pill) => AnimatedPositioned(
+        ListenableBuilder(
+          listenable: Listenable.merge([_chrome, _playerExpanded]),
+          builder: (context, pill) => AnimatedPositioned(
             duration: Motion.of(context, Motion.standard),
             curve: Motion.out,
             left: 0,
             right: 0,
             bottom: _footBarHeight.value + 24,
-            child: IgnorePointer(
-              ignoring: !shown,
-              child: AnimatedOpacity(
-                opacity: shown ? 1 : 0,
-                duration: Motion.of(context, Motion.quick),
-                child: pill,
-              ),
-            ),
+            child: pill!,
           ),
           child: _pillAndPen(
             context,

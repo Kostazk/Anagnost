@@ -42,6 +42,8 @@ class ReaderPlayerBar extends StatelessWidget {
     this.capsule = false,
     this.expanded,
     this.onToggle,
+    this.away,
+    this.onBack,
     this.title = '',
     this.cover,
     this.onSleep,
@@ -108,6 +110,12 @@ class ReaderPlayerBar extends StatelessWidget {
   final ValueListenable<bool>? expanded;
   final VoidCallback? onToggle;
 
+  /// Whether the page has been moved [away] from what is read aloud: beside
+  /// the small player there is then the way back to it ([onBack]). Null for
+  /// none of that.
+  final ValueListenable<bool>? away;
+  final VoidCallback? onBack;
+
   /// The book and its shown cover, for the dock.
   final String title;
   final String? cover;
@@ -142,12 +150,14 @@ class ReaderPlayerBar extends StatelessWidget {
 
   Widget _compact(BuildContext context) {
     final onDark = Skin.onDark(context);
-    return Center(
-      heightFactor: 1,
-      child: Container(
+    return _withWayBack(
+      context,
+      below: Gap.s,
+      Container(
         key: const ValueKey('compact-player-card'),
         constraints: const BoxConstraints(maxWidth: 250),
-        margin: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
+        // With the way back beside it, as wide on a narrow screen.
+        margin: EdgeInsets.fromLTRB(away == null ? Gap.m : Gap.xs, 0, away == null ? Gap.m : Gap.xs, Gap.s),
         padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: Gap.xs),
         decoration: Skin.panel(context, BoxDecoration(
           color: Skin.darkOn(context),
@@ -194,9 +204,9 @@ class ReaderPlayerBar extends StatelessWidget {
     final onDark = Skin.onDark(context);
     const drawn = 40.0;
     const round = (tightFoot - drawn) / 2;
-    return Center(
-      heightFactor: 1,
-      child: SizedBox(
+    return _withWayBack(
+      context,
+      SizedBox(
         key: const ValueKey('player-capsule'),
         height: tightFoot,
         child: Stack(
@@ -271,6 +281,65 @@ class ReaderPlayerBar extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The [small] player in the middle, and beside it, while the page is
+  /// [away], the way back: a disc to go with it, and a finger's room around.
+  /// As much is left free on the other side, so the player never moves.
+  /// [below] is the small player's own margin at its foot.
+  Widget _withWayBack(BuildContext context, Widget small, {double below = 0}) {
+    final away = this.away;
+    if (away == null) return Center(heightFactor: 1, child: small);
+    const touch = 48.0, disc = 36.0;
+    return Center(
+      heightFactor: 1,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(width: touch),
+          Flexible(child: small),
+          Padding(
+            padding: EdgeInsets.only(bottom: below),
+            child: SizedBox.square(
+              dimension: touch,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: away,
+                builder: (context, away, _) => AnimatedSwitcher(
+                  duration: Motion.of(context, Motion.standard),
+                  transitionBuilder: (child, t) => FadeTransition(opacity: t, child: ScaleTransition(scale: t, child: child)),
+                  child: !away
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          key: const ValueKey('way-back'),
+                          tooltip: 'Back to reading',
+                          padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size.square(touch),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: onBack,
+                          icon: Container(
+                            width: disc,
+                            height: disc,
+                            decoration: Skin.panel(
+                              context,
+                              BoxDecoration(
+                                color: Skin.darkOn(context),
+                                borderRadius: BorderRadius.circular(disc / 2),
+                                boxShadow: Skin.lift(context),
+                              ),
+                              lit: true,
+                            ),
+                            child: Icon(Icons.my_location_rounded, size: 17, color: Skin.accentInkOf(context)),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

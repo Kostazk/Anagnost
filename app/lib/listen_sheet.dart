@@ -1721,6 +1721,14 @@ class ReadingControls extends StatelessWidget {
             padding: EdgeInsets.zero,
             onChanged: (v) => _apply(() => prefs.keepScreenOn = v),
           ),
+          const SizedBox(height: Gap.s),
+          SwitchRow(
+            title: 'Back to reading icon',
+            subtitle: 'Beside the small player, when you scroll away from what is read aloud',
+            value: prefs.backIcon,
+            padding: EdgeInsets.zero,
+            onChanged: (v) => _apply(() => prefs.backIcon = v),
+          ),
           if (isPdf) ...[
             const SizedBox(height: Gap.s),
             SwitchRow(

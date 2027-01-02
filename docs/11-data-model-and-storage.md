@@ -402,11 +402,15 @@ secret shelf out unless the reader says otherwise.
   not offered again.
 - **Copies merged** (`merge_copies.dart`): one text stays, with the tags, quotes, notes and
   journal of both, and the place when they are about as long; `also` lists the ids merged
-  into it, so an address saved again or on a reading list finds it. Without being asked
+  into it, so an address saved again or on a reading list finds it. The fullest text is
+  kept; the title, the writers (`ownAuthors` keeps the file's own) and the picture are each
+  of the copy that has them best (`bestParts`), and the line saying where and when it was
+  published (`from`) is the other's when its own text gives no date. Without being asked
   only when both give the same DOI and one is an abstract: at most 1,200 words, a quarter
   of the other or less, 80% of its runs of five words in it, and every quote of it found
   there. The copy that went is in `merged/<id>/` for 30 days: `book/`, its folder, and
-  `merge.json`, both entries as they were with what was saved in it. Undo puts it back.
+  `merge.json`, both entries as they were with what was saved in it and what was taken
+  from it (`took`). Undo puts it all back, but for what was changed since.
 
 ## 11.8 The journal, own fonts and a book's chapters (1.6.0)
 

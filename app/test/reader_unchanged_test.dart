@@ -1737,11 +1737,16 @@ void main() {
         (tester) async {
       await open(tester, numbered());
       await playing(tester);
+      // The small player's own, off here, leaves the button as it was.
+      ListeningPrefs.memory.backIcon = false;
+      ListeningPrefs.memory.save();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Back to reading').hitTestable(), findsNothing);
       await tester.drag(find.byType(ScrollablePositionedList), const Offset(0, -1200));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Back to reading').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Back to reading'), findsNothing);
       expect(find.byTooltip('Pause'), findsOneWidget, reason: 'the voice reads on');
       await tester.tap(find.text('Back to reading'));
       await tester.pump();
@@ -1750,6 +1755,63 @@ void main() {
       await tester.pump(const Duration(milliseconds: 700));
       expect(washed(tester), startsWith('Alpha'));
       expect(find.text('Back to reading').hitTestable(), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('beside the small player an icon is the way back, gone once tapped; the large one has the button',
+        (tester) async {
+      final icon = find.byTooltip('Back to reading'), button = find.text('Back to reading');
+      final card = find.byKey(const ValueKey('compact-player-card'));
+      final list = find.byType(ScrollablePositionedList);
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await open(tester, numbered());
+      tester.view.physicalSize = Size(360 * tester.view.devicePixelRatio, 780 * tester.view.devicePixelRatio);
+      await tester.pumpAndSettle();
+      await playing(tester);
+      // The bars away, as one reads: nothing to go back to yet.
+      await tester.tapAt(tester.getCenter(list));
+      await settle();
+      expect(card, findsOneWidget);
+      expect(icon, findsNothing);
+      final before = tester.getRect(card);
+
+      await tester.drag(list, const Offset(0, -1200));
+      await settle();
+      expect(icon.hitTestable(), findsOneWidget);
+      expect(button.hitTestable(), findsNothing, reason: 'one way back, not two');
+      expect(tester.getRect(card), before, reason: 'the player stays where it is');
+      final at = tester.getRect(icon);
+      expect(at.left, greaterThanOrEqualTo(before.right));
+      expect(at.right, lessThanOrEqualTo(360));
+      expect(at.center.dy, closeTo(before.center.dy, 6));
+      expect(at.shortestSide, greaterThanOrEqualTo(48));
+      expect(tester.takeException(), isNull);
+
+      // Scrolled up, the large player comes without the bars: it has its own.
+      await tester.drag(list, const Offset(0, 200));
+      await settle();
+      expect(card, findsNothing);
+      expect(icon, findsNothing);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Write in your journal').hitTestable(), findsNothing, reason: 'that comes with the bars');
+
+      await tester.drag(list, const Offset(0, -300));
+      await settle();
+      await tester.tap(icon);
+      await settle();
+      expect(washed(tester), startsWith('Alpha'));
+      expect(icon, findsNothing);
+      expect(button.hitTestable(), findsNothing);
+      expect(card, findsOneWidget, reason: 'and the player stays small');
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).backIcon, isTrue);
+      ListeningPrefs.memory.backIcon = false;
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).backIcon, isFalse);
       await finish(tester);
     });
 
