@@ -101,17 +101,35 @@ final _cited = Expando<Map<String, List<SaidStretch>>>('cited');
 
 /// What the voice says for the numbers that [unit], a sentence of [book] in
 /// [language], cannot do without ("As shown in [34], …"; see citationsSaid),
-/// as stretches of the unit's own text. Found once for a book.
+/// and nothing for the sources given by name and year ("(Brook et al., 2018)";
+/// see yearsPassed), as stretches of the unit's own text. Found once for a book.
 List<SaidStretch> citedIn(Book book, Speakable unit, {String? language}) {
-  if (!unit.text.contains('[')) return const [];
-  final said = (_cited[book] ??= citationsSaid(book, language: language))[unit.blockId];
+  // A closing one alone: a sentence too long to be said at once, cut inside its bracket.
+  if (!unit.text.contains(_brackets)) return const [];
+  final said = (_cited[book] ??= _citedOf(book, language))[unit.blockId];
   final at = said == null ? null : _placeOf(book, unit);
   if (said == null || at == null) return const [];
+  final from = at.start, to = at.start + unit.text.length;
   return [
     for (final r in said)
-      if (r.start >= at.start && r.end <= at.start + unit.text.length)
-        (start: r.start - at.start, end: r.end - at.start, say: r.say),
+      if (r.start < to && r.end > from && (r.say.isEmpty || (r.start >= from && r.end <= to)))
+        (start: math.max(r.start, from) - from, end: math.min(r.end, to) - from, say: r.say),
   ];
+}
+
+final _brackets = RegExp(r'[\[()]|\b(?:19|20)\d\d');
+
+Map<String, List<SaidStretch>> _citedOf(Book book, String? language) {
+  final said = {...citationsSaid(book, language: language)};
+  for (final MapEntry(key: id, value: years) in yearsPassed(book).entries) {
+    final numbers = said[id] ?? const [];
+    said[id] = [
+      ...numbers,
+      for (final y in years)
+        if (!numbers.any((n) => n.start < y.end && n.end > y.start)) y,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+  }
+  return said;
 }
 
 /// [stretches] in order, those that overlap or touch made one.

@@ -1,0 +1,26 @@
+name: quick
+on:
+  push:
+    branches: [tmp/quick]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: "3.47.8"
+          cache: true
+      - working-directory: app
+        run: flutter pub get
+      - name: One test
+        working-directory: app
+        run: |
+          flutter analyze --no-pub lib test
+          timeout 800 flutter test --no-pub -r expanded test/chapter_names_test.dart test/tight_pages_test.dart test/paged_view_test.dart test/reader_unchanged_test.dart

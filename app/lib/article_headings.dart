@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'chapter_names.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -72,6 +73,7 @@ class _ArticleHeadingsSectionState extends State<ArticleHeadingsSection> {
     // left out.
     final cut = !_all && headings.length > _few + 1 && current < _few;
     final shown = cut ? headings.take(_few).toList() : headings;
+    final names = chapterNames([for (final h in headings) h.text]);
     final line = Divider(height: 1, thickness: 1, indent: 50, color: Skin.outlineOn(context));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -87,7 +89,8 @@ class _ArticleHeadingsSectionState extends State<ArticleHeadingsSection> {
             children: [
               for (final (i, h) in shown.indexed) ...[
                 if (i > 0) line,
-                _row(context, i + 1, h, current: i == current),
+                _row(context, names == null ? '${i + 1}' : names[i].number ?? '', names?[i].name ?? h.text, h,
+                    current: i == current),
               ],
               if (cut) ...[
                 line,
@@ -109,7 +112,7 @@ class _ArticleHeadingsSectionState extends State<ArticleHeadingsSection> {
     );
   }
 
-  Widget _row(BuildContext context, int number, ArticleHeading h, {required bool current}) {
+  Widget _row(BuildContext context, String number, String name, ArticleHeading h, {required bool current}) {
     final accent = Skin.accentInkOf(context);
     return Semantics(
       button: true,
@@ -123,11 +126,11 @@ class _ArticleHeadingsSectionState extends State<ArticleHeadingsSection> {
             children: [
               SizedBox(
                 width: 34,
-                child: Text('$number', style: Skin.meta(context, size: 11.5, color: current ? accent : null)),
+                child: Text(number, style: Skin.meta(context, size: 11.5, color: current ? accent : null)),
               ),
               Expanded(
                 child: Text(
-                  h.text,
+                  name,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: Skin.ui(

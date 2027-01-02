@@ -5,6 +5,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 
 import 'audiobook_player.dart' show AudiobookSession;
 import 'cast.dart';
+import 'chapter_names.dart';
 import 'chimes.dart';
 import 'library_store.dart';
 import 'listen_sheet.dart';
@@ -1065,7 +1066,7 @@ class BackgroundReading {
       active: true,
       owner: this,
       title: secret ? 'Anagnost' : title,
-      subtitle: secret ? '' : layout.chapterTitle(chapter),
+      subtitle: secret ? '' : layout.chapterLine(chapter),
       // Moving into the next chapters counts as playing: the card (and the
       // phone kept awake) stay with it.
       playing: s == PlayState.playing || s == PlayState.loading || _rollingOn,

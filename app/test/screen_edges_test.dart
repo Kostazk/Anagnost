@@ -279,7 +279,7 @@ void main() {
     expect(full.bottom, greaterThan(normal.bottom));
     expect(find.byTooltip('Back').hitTestable(), findsNothing);
     final card = tester.getRect(find.byKey(const ValueKey('compact-player-card')));
-    expect(card.width, lessThanOrEqualTo(274), reason: '250 dp card and its two 12 dp transparent margins');
+    expect(card.width, lessThanOrEqualTo(316), reason: '292 dp card and its two 12 dp transparent margins');
     expect(card.left, greaterThan(full.left));
     expect(card.right, lessThan(full.right));
     expect(find.byTooltip('Expand player').hitTestable(), findsOneWidget);

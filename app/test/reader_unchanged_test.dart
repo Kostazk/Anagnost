@@ -1815,6 +1815,51 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('the small player goes a sentence back at a tap, and stays small; its switch takes the button away',
+        (tester) async {
+      final card = find.byKey(const ValueKey('compact-player-card')), back = find.byKey(const ValueKey('skip-back'));
+      final list = find.byType(ScrollablePositionedList);
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await open(tester, numbered());
+      tester.view.physicalSize = Size(360 * tester.view.devicePixelRatio, 780 * tester.view.devicePixelRatio);
+      await tester.pumpAndSettle();
+      await playing(tester);
+      expect(washed(tester), startsWith('Alpha'));
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byTooltip('Next sentence'));
+        await settle();
+      }
+      final third = washed(tester);
+      await tester.tapAt(tester.getCenter(list));
+      await settle();
+      expect(card, findsOneWidget);
+      expect(tester.getSize(back).height, greaterThanOrEqualTo(48));
+      // Whole beside it, on a phone's outer screen too: what is left, if not both.
+      expect(find.descendant(of: card, matching: find.textContaining('LEFT')), findsOneWidget);
+      await tester.tap(back);
+      await settle();
+      expect(washed(tester), isNot(third));
+      expect(card, findsOneWidget, reason: 'the player stays small');
+      await tester.tap(back);
+      await settle();
+      expect(washed(tester), startsWith('Alpha'));
+      expect(tester.widget<IconButton>(back).onPressed, isNull, reason: 'nothing before the first');
+      expect(tester.takeException(), isNull);
+
+      ListeningPrefs.memory.smallSkipBack = false;
+      ListeningPrefs.memory.save();
+      await settle();
+      expect(card, findsOneWidget);
+      expect(back, findsNothing);
+      expect(ListeningPrefs.fromJson(ListeningPrefs.memory.toJson()).smallSkipBack, isFalse);
+      await finish(tester);
+    });
+
     testWidgets('read aloud to its end: the words heard and the chapter finished are counted, and a calm card says so',
         (tester) async {
       StatsStore.instance.reset();
@@ -2156,6 +2201,32 @@ void main() {
       expect(lastOn('keepScreenOn'), isTrue);
       await finish(tester);
       expect(lastOn('keepScreenOn'), isFalse);
+    });
+
+    testWidgets('kept on, it may sleep all the same five minutes after the last touch, when nothing plays', (tester) async {
+      await open(tester, numbered());
+      ListeningPrefs.memory
+        ..keepScreenOn = true
+        ..save();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 4));
+      await tester.drag(find.byType(ScrollablePositionedList), const Offset(0, -100));
+      await tester.pump(const Duration(minutes: 4));
+      expect(lastOn('keepScreenOn'), isTrue, reason: 'touched four minutes ago');
+      await tester.pump(const Duration(minutes: 2));
+      expect(lastOn('keepScreenOn'), isFalse);
+      // Someone is back: on again, and for as long again.
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pump(const Duration(minutes: 1));
+      expect(lastOn('keepScreenOn'), isTrue);
+      await tester.pump(const Duration(minutes: 5));
+      expect(lastOn('keepScreenOn'), isFalse);
+      // So is the phone taken up again after it slept.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 1));
+      expect(lastOn('keepScreenOn'), isTrue);
+      await finish(tester);
     });
 
     testWidgets('finished where its text ends, over its references; then the screen may sleep, till it is touched',

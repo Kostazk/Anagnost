@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'chapter_names.dart';
 import 'library_store.dart';
 import 'listen_sheet.dart';
 import 'listening_session.dart';
@@ -793,7 +794,7 @@ class ReaderController {
       active: true,
       owner: this,
       title: secret ? 'Anagnost' : _book.metadata.title,
-      subtitle: secret ? '' : layout.chapterTitle(chapter),
+      subtitle: secret ? '' : layout.chapterLine(chapter),
       playing: s != PlayState.paused,
       cover: secret ? null : cover,
       positionMs: clock.positionMs,

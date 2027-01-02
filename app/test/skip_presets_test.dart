@@ -136,6 +136,29 @@ void main() {
         isNot(contains('Brook')));
   });
 
+  test('a source given by its writer and year is passed over, and a sentence’s own words are not', () {
+    final long = List.generate(30, (i) => 'Brook et al., ${1980 + i}').join('; ');
+    final layout = ReadingLayout.build(parseTextString(
+      '<html><body><p>The gate is older than the wall (Brook et al., 2018; Mill, 1953). It fell in a storm (that was in 1968).</p>'
+      '<p>Gates have been counted in many towns since they were first put up, by people who went from one to the next '
+      'with a notebook and wrote down the height of each ($long), and nobody has counted them since.</p></body></html>',
+      id: 'y',
+      filename: 'y.html',
+      kind: SourceKind.html,
+    ));
+    Respelled said(Speakable u) => respellUnit(u, const [], cited: citedIn(layout.book, u, language: 'en'));
+    final first = said(layout.units[0]);
+    expect(first.text, 'The gate is older than the wall.');
+    // The stop is the page's own, after the bracket: the highlight goes on from there.
+    expect(first.toOriginal(first.text.length - 1), layout.units[0].text.length - 1);
+    expect(said(layout.units[1]).text, 'It fell in a storm (that was in 1968).');
+    // Too long to be said at once, and cut inside its bracket: none of it is heard all the same.
+    final rest = layout.units.skip(2).toList();
+    expect(rest.length, greaterThan(1));
+    expect(rest.map(said).map((r) => r.text).join(' '), isNot(contains('Brook')));
+    expect(rest.map(said).map((r) => r.text).join(' '), endsWith('and nobody has counted them since.'));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(ReadingRules.instance.reset);

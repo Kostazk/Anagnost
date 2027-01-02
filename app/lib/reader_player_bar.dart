@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'chapter_names.dart';
 import 'greek_text.dart';
 import 'listen_sheet.dart' show trimSpeed;
 import 'now_playing.dart' show PlayerCoverHero;
@@ -42,6 +43,7 @@ class ReaderPlayerBar extends StatelessWidget {
     this.capsule = false,
     this.expanded,
     this.onToggle,
+    this.skipBack = false,
     this.away,
     this.onBack,
     this.title = '',
@@ -110,6 +112,9 @@ class ReaderPlayerBar extends StatelessWidget {
   final ValueListenable<bool>? expanded;
   final VoidCallback? onToggle;
 
+  /// The small player has the large one's Previous sentence too.
+  final bool skipBack;
+
   /// Whether the page has been moved [away] from what is read aloud: beside
   /// the small player there is then the way back to it ([onBack]). Null for
   /// none of that.
@@ -155,7 +160,7 @@ class ReaderPlayerBar extends StatelessWidget {
       below: Gap.s,
       Container(
         key: const ValueKey('compact-player-card'),
-        constraints: const BoxConstraints(maxWidth: 250),
+        constraints: BoxConstraints(maxWidth: skipBack ? 292 : 250),
         // With the way back beside it, as wide on a narrow screen.
         margin: EdgeInsets.fromLTRB(away == null ? Gap.m : Gap.xs, 0, away == null ? Gap.m : Gap.xs, Gap.s),
         padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: Gap.xs),
@@ -167,6 +172,7 @@ class ReaderPlayerBar extends StatelessWidget {
         child: Row(
           children: [
             PlayButton(player: player, voice: voice, onTap: layout.isEmpty ? null : onPlay),
+            if (skipBack) _skipBack(context, size: 26),
             Expanded(
               child: InkWell(
                 onTap: onToggle,
@@ -174,13 +180,21 @@ class ReaderPlayerBar extends StatelessWidget {
                   height: 48,
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: cursor,
-                      builder: (context, u, _) => Text(
-                        '${_at(u).pct}%  ·  ${durationLabel(_at(u).minutes)} LEFT',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Skin.meta(context, color: onDark, size: 12),
+                    child: LayoutBuilder(
+                      builder: (context, box) => ValueListenableBuilder<int>(
+                        valueListenable: cursor,
+                        builder: (context, u, _) {
+                          final style = Skin.meta(context, color: onDark, size: 12);
+                          final left = '${durationLabel(_at(u).minutes)} LEFT';
+                          final whole = '${_at(u).pct}%  ·  $left';
+                          // With little room, what is left and not half of both.
+                          return Text(
+                            _widthOf(context, whole, style) <= box.maxWidth ? whole : left,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -248,6 +262,10 @@ class ReaderPlayerBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (skipBack) ...[
+                  _skipBack(context, size: 22),
+                  const SizedBox(width: Gap.xs),
+                ],
                 Semantics(
                   button: true,
                   child: Tooltip(
@@ -283,6 +301,35 @@ class ReaderPlayerBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// A sentence back, as on the large player: a finger's width, and the
+  /// small player's own height.
+  Widget _skipBack(BuildContext context, {required double size}) => ValueListenableBuilder<int>(
+        valueListenable: cursor,
+        builder: (context, u, _) => IconButton(
+          key: const ValueKey('skip-back'),
+          tooltip: 'Previous sentence',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 44, height: kMinInteractiveDimension),
+          style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          onPressed: u > 0 ? onPrevSentence : null,
+          color: Skin.onDark(context),
+          disabledColor: Skin.onDark(context).withValues(alpha: 0.3),
+          icon: Icon(Icons.fast_rewind_rounded, size: size),
+        ),
+      );
+
+  double _widthOf(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   /// The [small] player in the middle, and beside it, while the page is
@@ -500,7 +547,7 @@ class ReaderPlayerBar extends StatelessWidget {
                                   children: [...previous, if (current != null) current],
                                 ),
                                 child: Text(
-                                  empty ? title : layout.chapterTitle(at.chapter),
+                                  empty ? title : layout.chapterLine(at.chapter),
                                   key: ValueKey(empty ? -1 : at.chapter),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -650,7 +697,7 @@ class ReaderPlayerBar extends StatelessWidget {
                                 key: const ValueKey('left'),
                                 // With a sleep timer there is no room for all three.
                                 [
-                                  if (away) 'READING ${inCapitals(layout.chapterTitle(chapter))}'
+                                  if (away) 'READING ${inCapitals(layout.chapterLine(chapter))}'
                                   else if (sleepNote == null) '$pct%',
                                   partial ? '${durationLabel(minutes)} LEFT IN CHAPTER' : '${durationLabel(minutes)} LEFT',
                                   if (sleepNote != null) sleepNote!,

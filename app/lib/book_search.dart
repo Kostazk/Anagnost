@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
 import 'book_tint.dart';
+import 'chapter_names.dart';
 import 'theme.dart';
 import 'ui.dart';
 
@@ -268,7 +269,7 @@ class _SearchSheetState extends State<_SearchSheet> {
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, Gap.xs),
                     child: Text(
-                      '${l.chapterTitle(chapter)}  ·  ${byChapter[chapter]!.length}',
+                      '${l.chapterLine(chapter)}  ·  ${byChapter[chapter]!.length}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Skin.title(context, size: 15),

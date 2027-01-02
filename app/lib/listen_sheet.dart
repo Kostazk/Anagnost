@@ -1716,7 +1716,7 @@ class ReadingControls extends StatelessWidget {
           const SizedBox(height: Gap.s),
           SwitchRow(
             title: 'Keep screen on',
-            subtitle: 'While an article or a book is open',
+            subtitle: 'While an article or a book is open. With nothing playing and no touch for five minutes, it may sleep',
             value: prefs.keepScreenOn,
             padding: EdgeInsets.zero,
             onChanged: (v) => _apply(() => prefs.keepScreenOn = v),
@@ -1728,6 +1728,14 @@ class ReadingControls extends StatelessWidget {
             value: prefs.backIcon,
             padding: EdgeInsets.zero,
             onChanged: (v) => _apply(() => prefs.backIcon = v),
+          ),
+          const SizedBox(height: Gap.s),
+          SwitchRow(
+            title: 'Skip back on the small player',
+            subtitle: 'A sentence back at each tap, without opening the large one',
+            value: prefs.smallSkipBack,
+            padding: EdgeInsets.zero,
+            onChanged: (v) => _apply(() => prefs.smallSkipBack = v),
           ),
           const SizedBox(height: Gap.s),
           SwitchRow(
