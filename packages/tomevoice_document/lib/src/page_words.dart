@@ -199,11 +199,12 @@ class PagePlaces {
   }
 
   /// The boxes of [units], sentences one after another, a line each and
-  /// across the spaces between them.
-  List<PageBox> boxesOf(Iterable<int> units) {
+  /// across the spaces between them; from letter [start] of the first, and to
+  /// [end] of the last, when they are given.
+  List<PageBox> boxesOf(List<int> units, {int start = 0, int? end}) {
     final out = <PageBox>[];
-    for (final unit in units) {
-      for (final (i, box) in boxes(unit).indexed) {
+    for (final (n, unit) in units.indexed) {
+      for (final (i, box) in boxes(unit, n == 0 ? start : 0, n == units.length - 1 ? end : null).indexed) {
         final last = i == 0 ? out.lastOrNull : null;
         final height = box.bottom - box.top;
         if (last == null || !_follows(last, box) || math.max(box.left - last.right, last.left - box.right) > height) {

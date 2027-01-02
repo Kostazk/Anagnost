@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
+import 'package:tomevoice_spike/highlights.dart';
 import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/page_crop.dart';
 import 'package:tomevoice_spike/paged_view.dart' show PageTurn;
@@ -19,6 +20,7 @@ import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/scheduler.dart' show WordMark;
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/word_range.dart';
 import 'package:tomevoice_spike/work_log.dart';
 
 const _channel = MethodChannel('tomevoice/tts');
@@ -82,6 +84,11 @@ Mark _quote(ReadingLayout l, int unit, {int span = 1, MarkColour colour = MarkCo
       underline: underline,
     );
 
+/// [q] on the sentences [units], all of them.
+QuotesOn _on(ReadingLayout l, Mark q, List<int> units) => {
+      for (final u in units) u: [(mark: q, start: 0, end: l.units[u].text.length)],
+    };
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -132,7 +139,7 @@ void main() {
     Future<Color Function(int x, int y)> paint({
       int voice = 0,
       WordMark word = WordMark.none,
-      Map<int, Mark> quotes = const {},
+      QuotesOn quotes = const {},
       double dim = 0,
       bool night = false,
     }) async {
@@ -203,7 +210,7 @@ void main() {
     test('a saved quote is washed in its colour across the space between its sentences', () async {
       final l = _layout();
       final quote = _quote(l, 2, span: 2);
-      final at = await paint(voice: -1, quotes: {2: quote, 3: quote});
+      final at = await paint(voice: -1, quotes: _on(l, quote, [2, 3]));
       final wash = at(300, 510);
       expect(wash, isNot(like(Colors.white)));
       expect(at(364, 550), like(wash), reason: 'between the two');
@@ -213,7 +220,8 @@ void main() {
     });
 
     test('an underlined one has a line under its words, and no wash', () async {
-      final at = await paint(voice: -1, quotes: {3: _quote(_layout(), 3, underline: true)});
+      final l = _layout();
+      final at = await paint(voice: -1, quotes: _on(l, _quote(l, 3, underline: true), [3]));
       expect(at(500, 545), like(Colors.white));
       expect(at(500, 559), isNot(like(Colors.white)));
     });
@@ -271,7 +279,7 @@ void main() {
     late ValueNotifier<int> cursor, marked;
     late ValueNotifier<WordMark> word;
     late ValueNotifier<bool> detached;
-    late ValueNotifier<Map<int, Mark>> quotes;
+    late ValueNotifier<QuotesOn> quotes;
     final held = <Object>[];
 
     void read(int unit) {
@@ -281,7 +289,7 @@ void main() {
     }
 
     Future<void> open(WidgetTester tester,
-        {Size size = const Size(400, 560), PageTurn? turn, int unit = 0, int? look, PdfPagesController? controller}) async {
+        {Size size = const Size(400, 560), PageTurn? turn, int unit = 0, int? look, PdfPagesController? controller, WordDrag? drag}) async {
       tester.view.physicalSize = size * 2;
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
@@ -306,6 +314,7 @@ void main() {
             onTapPage: (_) {},
             onHoldPage: held.add,
             onHoldWord: (unit, word) => held.add((unit, word)),
+            drag: drag,
             light: PdfLight(
               marked: marked,
               word: word,
@@ -492,11 +501,35 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('drawn over from where it is held, a few words are taken; held still, the sentence', (tester) async {
+      WordRange? picked;
+      final shown = <WordRange?>[];
+      await open(tester, drag: WordDrag(layout: () => layout, onShow: shown.add, onPicked: (w) => picked = w));
+      final text = layout.units[1].text;
+      final words = [for (final m in RegExp(r'\S+').allMatches(text)) m];
+      Offset on(Match m) => onScreen(tester, 1, m.start, m.end)!.center;
+      final finger = await tester.startGesture(on(words[1]));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(held, isEmpty, reason: 'not known yet what it is for');
+      await finger.moveTo(on(words[2]));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(wordsIn(layout, picked!), text.substring(words[1].start, words[2].end));
+      expect(shown.last, isNull);
+      expect(held, isEmpty);
+      picked = null;
+      await tester.longPressAt(on(words[1]));
+      await tester.pumpAndSettle();
+      expect(picked, isNull);
+      expect(held, [(1, words[1].group(0))]);
+      await finish(tester);
+    });
+
     testWidgets('a quote saved on a page far from the voice has that page looked at', (tester) async {
       await open(tester, turn: PageTurn.none);
       await tester.pumpAndSettle();
       expect(_askedFor(), isNot(contains(2)));
-      quotes.value = {7: _quote(layout, 7)};
+      quotes.value = _on(layout, _quote(layout, 7), [7]);
       detached.value = true;
       await tester.pumpAndSettle();
       expect(_askedFor(), isNot(contains(2)), reason: 'not on screen');

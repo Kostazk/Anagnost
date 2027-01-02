@@ -21,6 +21,7 @@ import 'scheduler.dart' show WordMark;
 import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'word_range.dart';
 
 const _svc = SpeechService();
 
@@ -109,6 +110,7 @@ class PdfPagesView extends StatefulWidget {
     required this.onTapPage,
     this.onHoldPage,
     this.onHoldWord,
+    this.drag,
     this.light,
     this.controller,
     this.turn,
@@ -145,6 +147,9 @@ class PdfPagesView extends StatefulWidget {
   /// Press and hold on a sentence of the page, and the word under the finger.
   /// Where none was found, it is [onHoldPage].
   final void Function(int unit, String word)? onHoldWord;
+
+  /// Held and drawn over words: those are to be kept. Null takes no drawing.
+  final WordDrag? drag;
 
   /// What is lit on the pages; null for nothing.
   final PdfLight? light;
@@ -908,6 +913,30 @@ class _PdfPagesViewState extends State<PdfPagesView> {
     );
   }
 
+  /// Where the finger is held: what it is for is known once it is up, held
+  /// still or drawn over other words (see [WordDrag]).
+  (int, Offset)? _held;
+
+  void _onHold(int page, Offset global) {
+    final drag = widget.drag;
+    if (drag == null) return unawaited(_hold(page, global));
+    _held = (page, global);
+    unawaited(_places?.want(page));
+    if (_lights[page]?.at(global) case final at?) drag.begin(at.unit, at.offset);
+  }
+
+  void _onDraw(Offset global, Offset moved) {
+    final held = _held;
+    final at = held == null ? null : _lights[held.$1]?.at(global);
+    if (at != null) widget.drag!.over(at.unit, at.offset, moved);
+  }
+
+  void _onLetGo() {
+    final held = _held;
+    _held = null;
+    if (held != null && !widget.drag!.end()) unawaited(_hold(held.$1, held.$2));
+  }
+
   /// Held: what to do with the sentence under the finger, or with the page
   /// where there is none.
   Future<void> _hold(int page, Offset global) async {
@@ -1014,7 +1043,9 @@ class _PdfPagesViewState extends State<PdfPagesView> {
             final page = i * per + side;
             if (page >= pages) return const SizedBox.shrink();
             return GestureDetector(
-              onLongPressStart: (d) => unawaited(_hold(page, d.globalPosition)),
+              onLongPressStart: (d) => _onHold(page, d.globalPosition),
+              onLongPressMoveUpdate: widget.drag == null ? null : (d) => _onDraw(d.globalPosition, d.offsetFromOrigin),
+              onLongPressEnd: widget.drag == null ? null : (_) => _onLetGo(),
               child: _ZoomPage(
                 key: ValueKey(page),
                 page: page,
@@ -1164,7 +1195,9 @@ class _PdfPagesViewState extends State<PdfPagesView> {
           // reads from the page, as its label says.
           return GestureDetector(
             onTap: widget.onTap,
-            onLongPressStart: (d) => unawaited(_hold(index, d.globalPosition)),
+            onLongPressStart: (d) => _onHold(index, d.globalPosition),
+            onLongPressMoveUpdate: widget.drag == null ? null : (d) => _onDraw(d.globalPosition, d.offsetFromOrigin),
+            onLongPressEnd: widget.drag == null ? null : (_) => _onLetGo(),
             child: Semantics(
               button: true,
               label: 'Page ${index + 1}. Double tap to read from here',

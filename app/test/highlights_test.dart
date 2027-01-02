@@ -18,6 +18,7 @@ import 'package:tomevoice_spike/prefs.dart';
 import 'package:tomevoice_spike/reader_screen.dart';
 import 'package:tomevoice_spike/scheduler.dart';
 import 'package:tomevoice_spike/speech_service.dart';
+import 'package:tomevoice_spike/word_range.dart';
 
 const _channel = MethodChannel('tomevoice/tts');
 
@@ -70,6 +71,9 @@ Mark _quote(ReadingLayout l, int unit, {int span = 1, MarkColour colour = MarkCo
       created: DateTime(2026, 10, 1, 9, unit),
       colour: colour,
     );
+
+/// [q] on sentence [unit], all of it.
+List<QuoteOn> _on(ReadingLayout l, int unit, Mark q) => [(mark: q, start: 0, end: l.units[unit].text.length)];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -188,8 +192,53 @@ void main() {
       // Saved newest first, as the store keeps them.
       final map = highlightUnits(l, [newer, older, bookmark, elsewhere]);
       expect(map.keys.toSet(), {1, 2});
-      expect(map[1]!.id, 'old');
-      expect(map[2]!.id, 'new');
+      expect(map[1]!.single.mark.id, 'old');
+      expect([for (final q in map[2]!) q.mark.id], ['old', 'new'], reason: 'the last is on top');
+    });
+
+    test('of a few words holds those alone, and they are found again', () {
+      final l = ReadingLayout.build(ingestString(
+          'The gate by the wall was green. The gate by the wall fell.\n\nNobody had opened it for years. It fell in June.',
+          filename: 'a.txt'));
+      Mark kept(WordRange r, {bool from = true}) => Mark.fromJson(Mark(
+            id: 'q',
+            bookId: l.book.id,
+            bookTitle: '',
+            kind: MarkKind.quote,
+            at: cursorOf(l.units[r.first]),
+            span: r.last - r.first + 1,
+            from: from ? r.start : null,
+            text: wordsIn(l, r),
+            created: DateTime(2026),
+          ).toJson())!;
+      final words = wordsBetween(l, (unit: 0, offset: 13), (unit: 0, offset: 5));
+      expect(wordsIn(l, words), 'gate by the');
+      expect(rangeOfMark(l, kept(words)), words);
+      // The same words are in it twice; the one they were taken from.
+      final the = wordsBetween(l, (unit: 1, offset: 12), (unit: 1, offset: 13));
+      expect((wordsIn(l, the), the.start), ('the', 12));
+      expect(rangeOfMark(l, kept(the)), the);
+      // Over two sentences, from the middle of one to the middle of the next.
+      final over = wordsBetween(l, (unit: 2, offset: 14), (unit: 3, offset: 4));
+      expect(wordsIn(l, over), 'opened it for years. It fell');
+      expect(rangeOfMark(l, kept(over)), over);
+      // Another app's, that does not say where in the sentence they are.
+      expect(rangeOfMark(l, kept(words, from: false)), words);
+      // Not there as they are written: its sentence.
+      final astray = Mark(
+          id: 'q', bookId: l.book.id, bookTitle: '', kind: MarkKind.quote, at: cursorOf(l.units[0]), text: 'a red gate', created: DateTime(2026));
+      expect(rangeOfMark(l, astray), wholeSentences(l, 0, 0));
+      // All its words are the sentence, with the stop that ends it.
+      expect(wordsBetween(l, (unit: 1, offset: 0), (unit: 1, offset: 22)), wholeSentences(l, 1, 1));
+    });
+
+    test('a word is found under the finger, its marks not with it; a sign alone where no space parts words', () {
+      const text = "It was 'well-known', she said.";
+      String at(int i) => text.substring(wordBounds(text, i).start, wordBounds(text, i).end);
+      expect([at(1), at(12), at(18), at(19)], ['It', 'well-known', 'well-known', 'well-known']);
+      expect(wordBounds('— — —', 2), (start: 2, end: 2));
+      final l = ReadingLayout.build(ingestString('昔々、山の中に庭があった。', filename: 'a.txt'));
+      expect(wordsIn(l, wordsBetween(l, (unit: 0, offset: 3), (unit: 0, offset: 5))), '山の中');
     });
   });
 
@@ -203,7 +252,7 @@ void main() {
     test("the voice's sentence lies over a quote; its word on its own wash alone", () {
       // Changed on purpose: the word lay over the quote too, and by night no
       // ink read on the two (see contrast.dart).
-      final quotes = {0: _quote(l, 0), 1: _quote(l, 1, id: 'two')};
+      final quotes = {0: _on(l, 0, _quote(l, 0)), 1: _on(l, 1, _quote(l, 1, id: 'two'))};
       final runs = washRuns(
         layout: l,
         item: item,
@@ -234,7 +283,7 @@ void main() {
       final runs = washRuns(
         layout: l,
         item: item,
-        quotes: {0: both, 1: both},
+        quotes: {0: _on(l, 0, both), 1: _on(l, 1, both)},
         quoteWash: (_) => hl,
         spoken: -1,
         sentenceWash: sentence,
@@ -249,7 +298,7 @@ void main() {
       final runs = washRuns(
         layout: l,
         item: item,
-        quotes: {0: _quote(l, 0).withUnderline(true), 1: _quote(l, 1, id: 'two')},
+        quotes: {0: _on(l, 0, _quote(l, 0).withUnderline(true)), 1: _on(l, 1, _quote(l, 1, id: 'two'))},
         quoteWash: (_) => hl,
         quoteLine: (_) => line,
         spoken: 0,
@@ -264,6 +313,21 @@ void main() {
       expect({for (final r in runs) if (r.line == line) r.wash}, {sentence});
       expect({for (final r in runs) if (r.wash == hl) text.substring(r.start, r.end)},
           {'Pack my box with five dozen liquor jugs.'});
+    });
+
+    test('a few words alone, two such in one sentence', () {
+      final runs = washRuns(
+        layout: l,
+        item: item,
+        quotes: {
+          0: [(mark: _quote(l, 0), start: 4, end: 15), (mark: _quote(l, 0, id: 'two'), start: 35, end: 43)],
+        },
+        quoteWash: (_) => hl,
+        spoken: -1,
+        sentenceWash: sentence,
+        wordWash: word,
+      );
+      expect([for (final r in runs) if (r.wash == hl) item.block!.text.substring(r.start, r.end)], ['quick brown', 'lazy dog']);
     });
 
     test('nothing saved and nothing read: one plain run', () {
@@ -361,6 +425,97 @@ void main() {
     });
   });
 
+  group('a few words', () {
+    /// Where [words] are on the scrolling page.
+    Rect at(WidgetTester tester, String words) {
+      final para = tester.renderObject<RenderParagraph>(find.textContaining(words).first);
+      final start = para.text.toPlainText().indexOf(words);
+      final box = para.getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: start + words.length)).first.toRect();
+      return para.localToGlobal(box.topLeft) & box.size;
+    }
+
+    Future<ReadingLayout> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.75;
+      addTearDown(tester.view.reset);
+      final l = ReadingLayout.build(specimenBook());
+      await tester.pumpWidget(MaterialApp(home: ReaderScreen(layout: l)));
+      await tester.pumpAndSettle();
+      return l;
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    }
+
+    testWidgets('held and drawn over, they are washed meanwhile, and saved', (tester) async {
+      await open(tester);
+      final finger = await tester.startGesture(at(tester, 'box').center);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Save a quote'), findsNothing);
+      await finger.moveTo(at(tester, 'five').center);
+      await tester.pump();
+      final lit = <String>[];
+      for (final t in tester.widgetList<Text>(find.byType(Text))) {
+        t.textSpan?.visitChildren((s) {
+          if (s is TextSpan && s.style?.backgroundColor != null) lit.add(s.text ?? '');
+          return true;
+        });
+      }
+      expect(lit, contains('box with five'));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Save a quote'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final m = MarkStore.instance.all.single;
+      expect((m.text, m.from, m.span), ('box with five', 8, 1));
+      await close(tester);
+    });
+
+    testWidgets('held still, it is the sentence as ever; its words are chosen on the sheet too', (tester) async {
+      await open(tester);
+      // As still as a finger is: at the word's edge, it trembles onto the next.
+      final held = await tester.startGesture(at(tester, 'box').centerRight - const Offset(2, 0));
+      await tester.pump(const Duration(milliseconds: 600));
+      await held.moveBy(const Offset(14, 0));
+      await tester.pump();
+      await held.up();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save as a quote'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      Rect on(String words) {
+        final para = tester.renderObject<RenderParagraph>(
+            find.descendant(of: sheet, matching: find.textContaining('Pack my', findRichText: true)).first);
+        final start = para.text.toPlainText().indexOf(words);
+        final box = para.getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: start + words.length)).first.toRect();
+        return para.localToGlobal(box.topLeft) & box.size;
+      }
+
+      // Drawn across "my box with".
+      final finger = await tester.startGesture(on('my').center);
+      for (final to in ['box', 'with']) {
+        await finger.moveTo(on(to).center);
+        await tester.pump();
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      // Its end alone moved on by a word.
+      final end = on('with').centerRight;
+      final drag = await tester.startGesture(end);
+      await drag.moveTo(on('five').center);
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(MarkStore.instance.all.single.text, 'my box with five');
+      await close(tester);
+    });
+  });
+
   group('in pages', () {
     final para = List.generate(40, (i) => 'Sentence number $i of the paragraph runs on a little.').join(' ');
     final layout = ReadingLayout.build(ingestString('# One\n\n${List.filled(6, para).join('\n\n')}', filename: 'b.md'));
@@ -389,7 +544,7 @@ void main() {
       final marked = ValueNotifier<int>(unit);
       final word = ValueNotifier<WordMark>(WordMark(unit, 0, 8));
       final controller = PagedController();
-      Widget book(ValueListenable<Map<int, Mark>> highlights) => MaterialApp(
+      Widget book(ValueListenable<QuotesOn> highlights) => MaterialApp(
             home: Scaffold(
               body: PagedBook(
                 layout: layout,
@@ -408,7 +563,7 @@ void main() {
               ),
             ),
           );
-      final none = ValueNotifier<Map<int, Mark>>(const {});
+      final none = ValueNotifier<QuotesOn>(const {});
       await tester.pumpWidget(book(none));
       await tester.pumpAndSettle();
 
@@ -422,7 +577,7 @@ void main() {
       // A quote saved (a new map, as the reader's Highlights gives), and the
       // page built again with it.
       final q = _quote(layout, unit, span: 2, colour: MarkColour.blue);
-      await tester.pumpWidget(book(ValueNotifier({unit: q, unit + 1: q})));
+      await tester.pumpWidget(book(ValueNotifier({unit: _on(layout, unit, q), unit + 1: _on(layout, unit + 1, q)})));
       await tester.pump();
 
       final blue = highlightWash(MarkColour.blue, accent: look.accent, dark: false).toARGB32();
@@ -473,7 +628,7 @@ void main() {
               onHold: (item, offset) {},
               pictureOf: (block, size) => SizedBox.fromSize(size: size),
               turn: PageTurn.none,
-              highlights: ValueNotifier({unit: q}),
+              highlights: ValueNotifier({unit: _on(layout, unit, q)}),
             ),
           ),
         ));

@@ -11,12 +11,12 @@ import 'greek_text.dart';
 import 'highlights.dart';
 import 'hyphenation.dart';
 import 'lit_words.dart';
-import 'marks.dart';
 import 'page_curl.dart';
 import 'reader_links.dart';
 import 'scheduler.dart';
 import 'set_apart.dart';
 import 'theme.dart';
+import 'word_range.dart';
 
 /// How the book is drawn on a page. Built by the reader from the same prefs
 /// as the scrolling page, so the two look alike.
@@ -368,6 +368,7 @@ class PagedBook extends StatefulWidget {
     required this.onPage,
     required this.onTapMiddle,
     required this.onHold,
+    this.drag,
     required this.pictureOf,
     this.chapterLabel,
     this.turn = PageTurn.curl,
@@ -425,6 +426,9 @@ class PagedBook extends StatefulWidget {
   /// Press and hold on text: the item and the offset in its block's text.
   final void Function(int item, int offset) onHold;
 
+  /// Held and drawn over words: those are to be kept. Null takes no drawing.
+  final WordDrag? drag;
+
   /// A picture block drawn in [size].
   final Widget Function(Block block, Size size) pictureOf;
 
@@ -471,7 +475,7 @@ class PagedBook extends StatefulWidget {
 
   /// Saved quotes by sentence, washed in their colours (painted only: the
   /// pages are cut the same with or without them).
-  final ValueListenable<Map<int, Mark>>? highlights;
+  final ValueListenable<QuotesOn>? highlights;
 
   /// A tap on words of a block that are a link; null draws and takes none.
   final void Function(Block block, TextLink link)? onLink;
@@ -1621,6 +1625,30 @@ class _PagedBookState extends State<PagedBook> {
     return _l.wordsBefore[end] - _l.wordsBefore[from];
   }
 
+  /// Where the finger is held: what it is for is known once it is up, held
+  /// still or drawn over other words (see [WordDrag]).
+  int? _held;
+
+  void _hold(int item, int offset) {
+    final drag = widget.drag;
+    if (drag == null) return widget.onHold(item, offset);
+    _held = offset;
+    final unit = _unitAt(item, offset);
+    drag.begin(unit, offset - _l.unitOffset[unit]);
+  }
+
+  void _draw(int item, int offset, Offset moved) {
+    if (_held == null) return;
+    final unit = _unitAt(item, offset);
+    widget.drag!.over(unit, offset - _l.unitOffset[unit], moved);
+  }
+
+  void _letGo(int item) {
+    final held = _held;
+    _held = null;
+    if (held != null && !widget.drag!.end()) widget.onHold(item, held);
+  }
+
   Widget _pieceView(BuildContext context, _Piece p, {required bool last}) {
     final look = _look;
     switch (p.kind) {
@@ -1690,7 +1718,10 @@ class _PagedBookState extends State<PagedBook> {
           Semantics(
             label: _sliceText(p, laid),
             child: GestureDetector(
-            onLongPressStart: silent ? null : (d) => widget.onHold(p.item, letterAt(d.localPosition)),
+            onLongPressStart: silent ? null : (d) => _hold(p.item, letterAt(d.localPosition)),
+            onLongPressMoveUpdate:
+                silent || widget.drag == null ? null : (d) => _draw(p.item, letterAt(d.localPosition), d.offsetFromOrigin),
+            onLongPressEnd: silent || widget.drag == null ? null : (_) => _letGo(p.item),
             onTapUp: silent || onTapText == null ? null : (d) => onTapText(p.item, letterAt(d.localPosition)),
             child: slice(CustomPaint(
               size: Size(_widthOf(p.item) - p.off, p.height),
@@ -1750,7 +1781,7 @@ class _SlicePainter extends CustomPainter {
   final Color sentenceWash;
   final Color wordWash;
   final Color? wordInk;
-  final ValueListenable<Map<int, Mark>>? highlights;
+  final ValueListenable<QuotesOn>? highlights;
   final List<TextLink> links;
   final Color accent;
 
@@ -1792,7 +1823,7 @@ class _SlicePainter extends CustomPainter {
       canvas.save();
       canvas.clipPath(around);
     }
-    final quotes = highlights?.value ?? const <int, Mark>{};
+    final quotes = highlights?.value ?? const <int, List<QuoteOn>>{};
     // Underlined quotes: drawn last, over every wash, so the voice's
     // sentence never hides them.
     final lines = <(int, int, Color)>[];
@@ -1802,17 +1833,23 @@ class _SlicePainter extends CustomPainter {
       // A quote's sentences in one wash, across the gaps between them: two
       // washes meeting overlapped in a darker seam.
       for (var v = item.firstUnit; v < end; v++) {
-        final m = quotes[v];
-        if (m == null) continue;
-        final s = layout.unitOffset[v].clamp(0, text.length);
-        while (v + 1 < end && quotes[v + 1]?.id == m.id) {
-          v++;
-        }
-        final e = (layout.unitOffset[v] + layout.units[v].text.length).clamp(s, text.length);
-        if (m.underline) {
-          lines.add((s, e, highlightLine(m.colour, accent: accent, dark: dark)));
-        } else {
-          _wash(canvas, s, e, highlightWash(m.colour, accent: accent, dark: dark));
+        for (final q in quotes[v] ?? const <QuoteOn>[]) {
+          final m = q.mark;
+          if (v > item.firstUnit && quoteOn(quotes, v - 1, m) != null) continue;
+          final s = (layout.unitOffset[v] + q.start).clamp(0, text.length);
+          var last = v, to = q.end;
+          while (last + 1 < end) {
+            final next = quoteOn(quotes, last + 1, m);
+            if (next == null) break;
+            last++;
+            to = next.end;
+          }
+          final e = (layout.unitOffset[last] + to).clamp(s, text.length);
+          if (m.underline) {
+            lines.add((s, e, highlightLine(m.colour, accent: accent, dark: dark)));
+          } else {
+            _wash(canvas, s, e, highlightWash(m.colour, accent: accent, dark: dark));
+          }
         }
       }
     }

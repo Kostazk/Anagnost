@@ -7,9 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'highlights.dart' show QuotesOn;
 import 'hyphenation.dart';
 import 'listen_sheet.dart' show trimSpeed;
-import 'marks.dart';
 import 'page_light.dart';
 import 'page_style.dart';
 import 'page_tone.dart';
@@ -54,7 +54,7 @@ class YoutubeVoicePage extends StatefulWidget {
   final ValueListenable<PageLight> light;
   final ValueChanged<int> onPlace;
   final Hyphenator? hyphenator;
-  final ValueListenable<Map<int, Mark>>? highlights;
+  final ValueListenable<QuotesOn>? highlights;
   final String? Function(int chapter)? chapterLabel;
 
   /// As when the app has just been opened.

@@ -95,6 +95,7 @@ import 'vocabulary.dart';
 import 'voice_offers.dart';
 import 'voice_sheet.dart';
 import 'voices.dart';
+import 'word_range.dart';
 import 'x_thread.dart' show xPostOf;
 import 'web_reader.dart';
 import 'motion.dart' show TapOrigin;
@@ -627,6 +628,16 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// Saved quotes, washed on the page in their colours.
   late final _highlights = Highlights(_l);
+
+  /// A few words held and drawn over, washed as they are, to be kept.
+  late final _drag = WordDrag(
+    layout: () => _l,
+    onShow: (words) {
+      if (words != null) unawaited(HapticFeedback.selectionClick());
+      _highlights.choose(words);
+    },
+    onPicked: (words) => unawaited(_keepWords(words)),
+  );
 
   /// Pages: turned from outside, and the reader's bars shown over them.
   final _paged = PagedController();
@@ -2250,18 +2261,19 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// Keep sentence [unit] (the one being read by default) as a quote or a
   /// bookmark. The message offers Undo, for a save made by mistake.
-  Future<Mark?> _save(MarkKind kind, {int? unit, int span = 1, String? note, bool hint = false}) async {
+  /// Of a few words alone when [words] are given.
+  Future<Mark?> _save(MarkKind kind, {int? unit, WordRange? words, String? note, bool hint = false}) async {
     if (_l.isEmpty) return null;
-    final u = (unit ?? _cursor.value).clamp(0, _l.units.length - 1);
-    final end = (u + span).clamp(u + 1, _l.units.length);
-    final text = [for (var i = u; i < end; i++) _l.units[i].text].join(' ');
+    final u = (words?.first ?? unit ?? _cursor.value).clamp(0, _l.units.length - 1);
+    final kept = words ?? wholeSentences(_l, u, u);
     final mark = await MarkStore.instance.add(
       bookId: _book.id,
       bookTitle: _book.metadata.title,
       kind: kind,
       at: cursorOf(_l.units[u]),
-      span: end - u,
-      text: text,
+      span: kept.last - kept.first + 1,
+      from: isWhole(_l, kept) ? null : kept.start,
+      text: wordsIn(_l, kept),
       chapter: _l.chapterTitle(_l.chapterOfUnit(u)),
       note: note,
     );
@@ -2315,10 +2327,20 @@ class _ReaderScreenState extends State<ReaderScreen>
     return url == null ? null : (at: clockTime(seconds!), url: url);
   }
 
+  /// A finger drawn over [words]: kept as a quote once looked at, with a note
+  /// if one is written. They stay lit meanwhile.
+  Future<void> _keepWords(WordRange words) async {
+    if (!mounted || _l.isEmpty) return;
+    _highlights.choose(words);
+    final choice = await showQuoteSheet(context, layout: _l, words: words);
+    if (!mounted) return;
+    _highlights.choose(null);
+    if (choice != null) await _save(MarkKind.quote, words: choice.words, note: choice.note);
+  }
+
   /// Press and hold on the text: what can be done with that sentence.
   Future<void> _onLongPress(int unit, String word) async {
     if (!mounted || _l.isEmpty) return;
-    unawaited(HapticFeedback.selectionClick());
     // Where the finger holds the word: what it opens comes from there.
     final from = TapOrigin.recent;
     // Look up may be next: the reader's dictionaries opened meanwhile.
@@ -2392,11 +2414,9 @@ class _ReaderScreenState extends State<ReaderScreen>
           openUrl: _svc.openUrl,
         );
       case 'quote':
-        // Widen it to the sentences around, add a note, then keep it.
-        final choice = await showQuoteSheet(context, layout: _l, unit: unit);
-        if (choice != null && mounted) {
-          await _save(MarkKind.quote, unit: choice.first, span: choice.count, note: choice.note);
-        }
+        // Widen it to the sentences around, or keep a few of its words; add
+        // a note, then keep it.
+        await _keepWords(wholeSentences(_l, unit, unit));
       case 'share':
         final mark = await _save(MarkKind.quote, unit: unit);
         if (mark != null && mounted) _share(mark);
@@ -2669,7 +2689,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           _autoTouch(true);
         },
         onPointerUp: (_) => _autoTouch(false),
-        onPointerCancel: (_) => _autoTouch(false),
+        onPointerCancel: (_) {
+          _autoTouch(false);
+          _drag.cancel();
+        },
         child: child,
       );
 
@@ -3144,6 +3167,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             onTapPage: (page) => _reader.goTo(_firstOnPage(page), play: true),
             onHoldPage: (page) => unawaited(_onHoldPage(page)),
             onHoldWord: _onLongPress,
+            drag: _drag,
             light: PdfLight(
               marked: _marked,
               word: _player.word,
@@ -3348,7 +3372,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           _autoTouch(true);
         },
         onPointerUp: (_) => _autoTouch(false),
-        onPointerCancel: (_) => _autoTouch(false),
+        onPointerCancel: (_) {
+          _autoTouch(false);
+          _drag.cancel();
+        },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
@@ -3368,9 +3395,9 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// A tap on a paragraph holding a saved quote. On the quote, while the
   /// voice is not reading, its note and actions; anywhere else, the bars.
-  void _onTapText(int unit) {
+  void _onTapText(int unit, int offset) {
     if (_tapStopsScroll) return;
-    final m = _player.isPlaying ? null : _highlights.at(unit);
+    final m = _player.isPlaying ? null : _highlights.at(unit, offset);
     if (m == null) {
       _scrollBars.value = !_scrollBars.value;
       return;
@@ -3884,6 +3911,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             onPage: _onPage,
             onTapMiddle: () => _chrome.value = !_chrome.value,
             onHold: _onHoldAt,
+            drag: _drag,
             pictureOf: (b, size) => _pictureImage(context, b, size.width, size.height),
             turn: _prefs.pages ? PageTurn.byName(_prefs.pageTurn) : PageTurn.slide,
             vertical: !_prefs.pages,
@@ -4646,6 +4674,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             hyphenator: heading || boxTitle ? null : _hyphenator,
             onTapUnit: (u) => _reader.goTo(u, play: true),
             onLongPressUnit: _onLongPress,
+            drag: _drag,
             highlights: _highlights,
             onTapAt: _onTapText,
             onLink: (l) => _onLink(item.block!, l),

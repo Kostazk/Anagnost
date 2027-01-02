@@ -4,26 +4,21 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'book_tint.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'word_picker.dart';
+import 'word_range.dart';
 
-/// What to keep: [count] sentences from [first], and a note if one was written.
-class QuoteChoice {
-  const QuoteChoice(this.first, this.count, this.note);
+/// What to keep, and a note if one was written.
+typedef QuoteChoice = ({WordRange words, String? note});
 
-  final int first;
-  final int count;
-  final String? note;
-}
-
-/// The most sentences one quote takes in.
-const _most = 8;
-
-/// Save the sentence [unit] as a quote: take in the sentences before or after
-/// it (within its chapter), add a note, then Save. Null if closed instead.
-Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayout layout, required int unit}) {
-  final (chapterFirst, chapterCount) = layout.chapterRange(layout.chapterOfUnit(unit));
+/// Save [words] as a quote: take in the sentences before or after them
+/// (within their chapter), or only a few of the words; add a note, then Save.
+/// Null if closed instead.
+Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayout layout, required WordRange words}) {
+  final (chapterFirst, chapterCount) = layout.chapterRange(layout.chapterOfUnit(words.first));
   final chapterEnd = chapterFirst + chapterCount;
-  var first = unit;
-  var end = unit + 1;
+  var first = words.first;
+  var end = words.last + 1;
+  var chosen = words;
   // Not disposed when the sheet closes: it is still drawn while it slides away.
   final note = TextEditingController();
   return showModalBottomSheet<QuoteChoice>(
@@ -38,8 +33,30 @@ Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayou
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: StatefulBuilder(
           builder: (ctx, setState) {
-            final text = [for (var i = first; i < end; i++) layout.units[i].text].join(' ');
             final count = end - first;
+            final whole = chosen.first == first && chosen.last == end - 1 && isWhole(layout, chosen);
+            // A sentence more is taken whole; one fewer takes its words along.
+            void before(int next) => setState(() {
+                  if (next < first || chosen.first < next) {
+                    chosen = chosen.last < next
+                        ? wholeSentences(layout, next, end - 1)
+                        : (first: next, start: 0, last: chosen.last, end: chosen.end);
+                  }
+                  first = next;
+                });
+            void after(int next) => setState(() {
+                  if (next > end || chosen.last >= next) {
+                    chosen = chosen.first >= next
+                        ? wholeSentences(layout, first, next - 1)
+                        : (
+                            first: chosen.first,
+                            start: chosen.start,
+                            last: next - 1,
+                            end: layout.units[next - 1].text.length,
+                          );
+                  }
+                  end = next;
+                });
             Widget step(String label, {required VoidCallback? less, required VoidCallback? more}) => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -71,8 +88,14 @@ Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayou
                     ConstrainedBox(
                       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.3),
                       child: SingleChildScrollView(
-                        child: Text(
-                          text,
+                        // Room for the marks at the words' two ends.
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                        child: WordPicker(
+                          layout: layout,
+                          first: first,
+                          last: end - 1,
+                          chosen: chosen,
+                          onChosen: (next) => setState(() => chosen = next),
                           style: TextStyle(
                             fontFamily: 'Newsreader',
                             fontStyle: FontStyle.italic,
@@ -83,6 +106,9 @@ Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayou
                         ),
                       ),
                     ),
+                    const SizedBox(height: Gap.xs),
+                    Text('Draw across words to keep only those.',
+                        style: Skin.ui(size: 13, weight: FontWeight.w500, color: Skin.inkSoftOn(ctx))),
                     const SizedBox(height: Gap.m),
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
@@ -91,13 +117,13 @@ Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayou
                       children: [
                         step(
                           'before',
-                          less: first < unit ? () => setState(() => first++) : null,
-                          more: first > chapterFirst && count < _most ? () => setState(() => first--) : null,
+                          less: first < words.first ? () => before(first + 1) : null,
+                          more: first > chapterFirst && count < mostSentences ? () => before(first - 1) : null,
                         ),
                         step(
                           'after',
-                          less: end > unit + 1 ? () => setState(() => end--) : null,
-                          more: end < chapterEnd && count < _most ? () => setState(() => end++) : null,
+                          less: end > words.last + 1 ? () => after(end - 1) : null,
+                          more: end < chapterEnd && count < mostSentences ? () => after(end + 1) : null,
                         ),
                       ],
                     ),
@@ -113,8 +139,8 @@ Future<QuoteChoice?> showQuoteSheet(BuildContext context, {required ReadingLayou
                     ),
                     const SizedBox(height: Gap.s),
                     FilledButton(
-                      onPressed: () => Navigator.pop(ctx, QuoteChoice(first, count, note.text)),
-                      child: Text(count == 1 ? 'Save' : 'Save $count sentences'),
+                      onPressed: () => Navigator.pop(ctx, (words: chosen, note: note.text)),
+                      child: Text(count == 1 || !whole ? 'Save' : 'Save $count sentences'),
                     ),
                   ],
                 ),

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
 import 'safe_file.dart';
+import 'word_range.dart';
 
 /// A quote kept to read again or share, or a bookmark: a place to come back to.
 enum MarkKind { quote, bookmark }
@@ -41,6 +42,7 @@ class Mark {
     required this.text,
     required this.created,
     this.span = 1,
+    this.from,
     this.chapter,
     this.note,
     this.colour = MarkColour.accent,
@@ -59,6 +61,11 @@ class Mark {
 
   /// How many sentences, from [at].
   final int span;
+
+  /// Of a quote of a few words, the letter of the first sentence they begin
+  /// at. Its [text] is what says it holds only those (see [rangeOfMark]);
+  /// this, which of them, where the sentence has the same words twice.
+  final int? from;
   final String text;
   final String? chapter;
   final String? note;
@@ -109,6 +116,7 @@ class Mark {
         text: text,
         created: created,
         span: span ?? this.span,
+        from: from,
         chapter: chapter ?? this.chapter,
         note: clearNote ? null : (note ?? this.note),
         colour: colour ?? this.colour,
@@ -155,6 +163,7 @@ class Mark {
         'kind': kind.name,
         'at': at.toJson(),
         if (span != 1) 'span': span,
+        if (from != null) 'from': from,
         'text': text,
         if (chapter != null) 'chapter': chapter,
         if (note != null) 'note': note,
@@ -184,6 +193,7 @@ class Mark {
         kind: MarkKind.values.where((k) => k.name == json['kind']).firstOrNull ?? MarkKind.quote,
         at: ReadingCursor.fromJson(Map<String, Object?>.from(at)),
         span: json['span'] as int? ?? 1,
+        from: json['from'] as int?,
         text: json['text'] as String? ?? '',
         chapter: json['chapter'] as String?,
         note: json['note'] as String?,
@@ -293,6 +303,7 @@ class MarkStore {
     required ReadingCursor at,
     required String text,
     int span = 1,
+    int? from,
     String? chapter,
     String? note,
     MarkColour colour = MarkColour.accent,
@@ -307,6 +318,7 @@ class MarkStore {
       at: at,
       text: text,
       span: span,
+      from: from,
       chapter: chapter,
       note: note == null || note.trim().isEmpty ? null : note.trim(),
       colour: colour,
@@ -552,6 +564,7 @@ class MarkStore {
             text: m.text,
             created: m.created,
             span: m.span,
+            from: m.from,
             chapter: m.chapter,
             note: m.note,
             colour: m.colour,
@@ -640,11 +653,50 @@ int unitOfMark(ReadingLayout layout, Mark m) {
   final want = m.text.split(RegExp(r'\s+')).take(6).join(' ');
   bool holds(int i) => i >= 0 && i < layout.units.length && layout.units[i].text.startsWith(want);
   if (want.isEmpty || holds(u)) return u;
+  // A few words from the middle of it.
+  if (m.from != null && _joined(layout, u, m.span).contains(want)) return u;
   for (var d = 1; d < 400; d++) {
     if (holds(u - d)) return u - d;
     if (holds(u + d)) return u + d;
   }
   return wordsOfMark(layout, m, u)?.unit ?? u;
+}
+
+/// [span] sentences of [layout] from [first], a space apart as a quote of
+/// them is kept.
+String _joined(ReadingLayout layout, int first, int span) =>
+    [for (var u = first; u < first + span && u < layout.units.length; u++) layout.units[u].text].join(' ');
+
+/// The words quote [m] holds in [layout]: its sentences, or only the few of
+/// them it was made of, here or in another app. Its sentences too when its
+/// words are not in them as they are written.
+WordRange rangeOfMark(ReadingLayout layout, Mark m) {
+  final first = unitOfMark(layout, m);
+  final int span = math.max(m.span, 1);
+  final last = math.min(first + span, layout.units.length) - 1;
+  final whole = wholeSentences(layout, first, last);
+  final said = m.text.trim(), all = _joined(layout, first, last - first + 1);
+  if (said.isEmpty || said.length >= all.length) return whole;
+  // Where they are there twice, the nearest to where they began.
+  final near = m.from ?? 0;
+  var at = -1;
+  for (var i = all.indexOf(said); i >= 0; i = all.indexOf(said, i + 1)) {
+    if (at < 0 || (i - near).abs() < (at - near).abs()) at = i;
+  }
+  if (at < 0) return whole;
+  (int, int) place(int offset, {bool end = false}) {
+    int left = offset;
+    for (var u = first; u < last; u++) {
+      final n = layout.units[u].text.length;
+      if (end ? left <= n : left < n) return (u, left);
+      left = left > n ? left - n - 1 : 0;
+    }
+    return (last, left);
+  }
+
+  final (a, start) = place(at);
+  final (b, end) = place(at + said.length, end: true);
+  return (first: a, start: start, last: b, end: end);
 }
 
 final _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
@@ -668,8 +720,9 @@ String _plain(String text) => text.toLowerCase().replaceAll(_notWord, ' ').trim(
     if (i < 0 || i >= units.length) return false;
     final own = _plain(units[i].text);
     if (own.isEmpty) return false;
-    // A word or two are in many a sentence that is not theirs.
-    if (words.length < 4) return own == said;
+    // A word or two are in many a sentence that is not theirs: the nearest,
+    // for a quote that was no more than those.
+    if (words.length < 4) return m.from == null ? own == said : ' $own '.contains(' $said ');
     if (' $own '.contains(opening)) return true;
     if (i + 1 >= units.length) return false;
     final at = ' $own ${_plain(units[i + 1].text)} '.indexOf(opening);

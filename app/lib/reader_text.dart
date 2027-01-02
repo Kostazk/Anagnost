@@ -8,10 +8,10 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'highlights.dart';
 import 'hyphenation.dart';
 import 'lit_words.dart';
-import 'marks.dart';
 import 'reader_links.dart';
 import 'scheduler.dart';
 import 'theme.dart';
+import 'word_range.dart';
 
 // The book's words as the scrolling page sets them: a paragraph with the
 // sentence being read washed in it, the word under a finger, and the way
@@ -36,6 +36,7 @@ class BlockText extends StatefulWidget {
     this.indent = 0,
     this.highlights,
     this.onTapAt,
+    this.drag,
     this.wordInk,
     this.headingInk,
     this.hyphenator,
@@ -72,10 +73,14 @@ class BlockText extends StatefulWidget {
   final void Function(int unit, String word) onLongPressUnit;
 
   /// Saved quotes, washed in their colours under the voice's washes.
-  final ValueListenable<Map<int, Mark>>? highlights;
+  final ValueListenable<QuotesOn>? highlights;
 
-  /// A tap on a paragraph holding a saved quote: the sentence tapped.
-  final ValueChanged<int>? onTapAt;
+  /// A tap on a paragraph holding a saved quote: the sentence tapped, and
+  /// where in it.
+  final void Function(int unit, int offset)? onTapAt;
+
+  /// Held and drawn over words: those are to be kept. Null takes no drawing.
+  final WordDrag? drag;
 
   /// A tap on words that are a link; null draws and takes none.
   final ValueChanged<TextLink>? onLink;
@@ -100,7 +105,7 @@ class _BlockTextState extends State<BlockText> {
   late int _current = _mine(widget.cursor.value);
 
   /// The saved quotes over this paragraph's sentences.
-  Map<int, Mark> _quotes = const {};
+  QuotesOn _quotes = const {};
 
   /// The paragraph as set with soft hyphens, when hyphenated, and where
   /// its hyphens were last found.
@@ -118,7 +123,7 @@ class _BlockTextState extends State<BlockText> {
 
   int _mine(int u) => widget.item.containsUnit(u) ? u : -1;
 
-  Map<int, Mark> _quotesHere() {
+  QuotesOn _quotesHere() {
     final all = widget.highlights?.value;
     if (all == null || all.isEmpty) return const {};
     final item = widget.item;
@@ -187,10 +192,36 @@ class _BlockTextState extends State<BlockText> {
     return (unit, offset);
   }
 
-  void _onLongPress(LongPressStartDetails d) {
-    final hit = _hit(d.globalPosition);
-    if (hit != null) widget.onLongPressUnit(hit.$1, wordAt(widget.item.block!.text, hit.$2));
+  /// Where the finger is held: what it is for is known once it is up, held
+  /// still or drawn over other words (see [WordDrag]).
+  (int, int)? _held;
+
+  void _onHold(LongPressStartDetails d) {
+    _held = _hit(d.globalPosition);
+    final held = _held;
+    if (held == null) return;
+    if (widget.drag case final drag?) {
+      drag.begin(held.$1, _inUnit(held));
+    } else {
+      _forSentence();
+    }
   }
+
+  void _onDraw(LongPressMoveUpdateDetails d) {
+    final hit = _held == null ? null : _hit(d.globalPosition);
+    if (hit != null) widget.drag!.over(hit.$1, _inUnit(hit), d.offsetFromOrigin);
+  }
+
+  void _onLetGo(LongPressEndDetails d) {
+    if (_held != null && !widget.drag!.end()) _forSentence();
+  }
+
+  void _forSentence() {
+    final (unit, offset) = _held!;
+    widget.onLongPressUnit(unit, wordAt(widget.item.block!.text, offset));
+  }
+
+  int _inUnit((int, int) hit) => hit.$2 - widget.layout.unitOffset[hit.$1];
 
   List<TextLink> get _links => widget.onLink == null ? const [] : widget.item.block!.links;
 
@@ -227,12 +258,14 @@ class _BlockTextState extends State<BlockText> {
       hint: 'Double tap to read from here',
       onTap: () => widget.onTapUnit(widget.item.firstUnit),
       child: GestureDetector(
-        onLongPressStart: _onLongPress,
+        onLongPressStart: _onHold,
+        onLongPressMoveUpdate: widget.drag == null ? null : _onDraw,
+        onLongPressEnd: widget.drag == null ? null : _onLetGo,
         onTapUp: tap == null || _quotes.isEmpty
             ? null
             : (d) {
                 final hit = _hit(d.globalPosition);
-                if (hit != null) tap(hit.$1);
+                if (hit != null) tap(hit.$1, _inUnit(hit));
               },
         child: _links.isEmpty
             ? body
@@ -392,23 +425,6 @@ TextDirection directionOfLanguage(String language) =>
 /// The word around [offset] in [text] (letters, digits, apostrophes,
 /// hyphens), or the one just beside it; empty far from any word.
 String wordAt(String text, int offset) {
-  // Marks too (\p{M}): Bengali and Hindi vowel signs and the virama are
-  // marks, and without them বাংলা came back as ব.
-  final letter = RegExp(r"[\p{L}\p{M}\p{N}'’-]", unicode: true);
-  bool isLetter(int i) => i >= 0 && i < text.length && letter.hasMatch(text[i]);
-  var i = offset.clamp(0, text.length);
-  // A finger on a space or a comma means the word beside it.
-  if (!isLetter(i)) {
-    i = [i - 1, i + 1, i - 2, i + 2].firstWhere(isLetter, orElse: () => -1);
-    if (i < 0) return '';
-  }
-  var s = i;
-  var e = i;
-  while (isLetter(s - 1)) {
-    s--;
-  }
-  while (isLetter(e)) {
-    e++;
-  }
-  return text.substring(s, e).replaceAll(RegExp(r"^['’-]+|['’-]+$"), '');
+  final (:start, :end) = wordBounds(text, offset);
+  return text.substring(start, end);
 }

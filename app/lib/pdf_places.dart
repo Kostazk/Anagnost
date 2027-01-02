@@ -179,7 +179,7 @@ class PdfLight {
   final ValueListenable<WordMark> word;
 
   /// Saved quotes, by the sentences they hold.
-  final ValueListenable<Map<int, Mark>>? highlights;
+  final ValueListenable<QuotesOn>? highlights;
 
   /// How far the page is dimmed round the sentence being read, and the ink
   /// its word is lit in then (see lit_words.dart).
@@ -393,7 +393,7 @@ class PdfLightPainter extends CustomPainter {
         Paint()..color = paper.withValues(alpha: 1 - restOf(dim)),
       );
     }
-    final quotes = light.highlights?.value ?? const <int, Mark>{};
+    final quotes = light.highlights?.value ?? const <int, List<QuoteOn>>{};
     if (here != null && quotes.isNotEmpty) _quotes(canvas, picture, here, quotes);
     if (spoken.isNotEmpty) {
       _wash(
@@ -419,28 +419,37 @@ class PdfLightPainter extends CustomPainter {
 
   /// The saved quotes on the page, each washed (or underlined) as one, over
   /// the spaces between its sentences too.
-  void _quotes(Canvas canvas, _Picture picture, PagePlaces here, Map<int, Mark> quotes) {
+  void _quotes(Canvas canvas, _Picture picture, PagePlaces here, QuotesOn quotes) {
     final units = [
       for (final u in here.units)
         if (quotes.containsKey(u)) u,
     ]..sort();
-    for (var i = 0; i < units.length;) {
-      final mark = quotes[units[i]]!;
-      var j = i + 1;
-      while (j < units.length && units[j] == units[j - 1] + 1 && quotes[units[j]]?.id == mark.id) {
-        j++;
-      }
-      final rects = here.boxesOf(units.sublist(i, j)).map(picture.rect);
-      if (mark.underline) {
-        final line = Paint()..color = highlightLine(mark.colour, accent: light.accent, dark: night);
-        for (final r in rects) {
-          final thick = math.max(r.height * 0.09, 1.0);
-          canvas.drawRect(Rect.fromLTWH(r.left, r.bottom - r.height * 0.1, r.width, thick), line);
+    for (final unit in units) {
+      for (final (:mark, :start, :end) in quotes[unit]!) {
+        // Washed with the sentence before it, when that is on the page too.
+        if (here.has(unit - 1) && quoteOn(quotes, unit - 1, mark) != null) continue;
+        final on = [unit];
+        var to = end;
+        while (here.has(on.last + 1)) {
+          final next = quoteOn(quotes, on.last + 1, mark);
+          if (next == null) break;
+          on.add(on.last + 1);
+          to = next.end;
         }
-      } else {
-        _wash(canvas, _around(rects), highlightWash(mark.colour, accent: light.accent, dark: night));
+        _quote(canvas, mark, here.boxesOf(on, start: start, end: to).map(picture.rect));
       }
-      i = j;
+    }
+  }
+
+  void _quote(Canvas canvas, Mark mark, Iterable<Rect> rects) {
+    if (mark.underline) {
+      final line = Paint()..color = highlightLine(mark.colour, accent: light.accent, dark: night);
+      for (final r in rects) {
+        final thick = math.max(r.height * 0.09, 1.0);
+        canvas.drawRect(Rect.fromLTWH(r.left, r.bottom - r.height * 0.1, r.width, thick), line);
+      }
+    } else {
+      _wash(canvas, _around(rects), highlightWash(mark.colour, accent: light.accent, dark: night));
     }
   }
 

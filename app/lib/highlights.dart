@@ -10,6 +10,7 @@ import 'quote_sheet.dart';
 import 'share_card.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'word_range.dart';
 
 // The five highlighter colours; the sixth is the book's own accent.
 const _yellow = Color(0xFFF2C230);
@@ -56,30 +57,44 @@ double underlineThickness(double fontSize) => (fontSize * 0.09).clamp(1.5, 3.0);
 /// Whether text in [ink] sits on a dark page (light ink).
 bool darkPage(Color? ink) => (ink?.computeLuminance() ?? 0) > 0.4;
 
-/// Sentence -> the quote washing it, for every quote of [layout]'s book in
-/// one of its chapters (a web novel's chapter not on the phone has none).
-/// Where two quotes take in one sentence, the newer one's colour shows.
-Map<int, Mark> highlightUnits(ReadingLayout layout, Iterable<Mark> marks) {
-  final out = <int, Mark>{};
+/// What of a sentence a quote holds: from letter [start] to before [end] of
+/// it, all of it or a few of its words.
+typedef QuoteOn = ({Mark mark, int start, int end});
+
+/// Sentence -> the quotes on it, the oldest first: where two are on the same
+/// words, the newer one's colour shows.
+typedef QuotesOn = Map<int, List<QuoteOn>>;
+
+/// The quotes of [layout]'s book on its sentences, for every quote in one of
+/// its chapters (a web novel's chapter not on the phone has none).
+QuotesOn highlightUnits(ReadingLayout layout, Iterable<Mark> marks) {
+  final out = <int, List<QuoteOn>>{};
   if (layout.isEmpty) return out;
   final chapters = layout.chapters.toSet();
   // Saved newest first: laid oldest first, so the newest is on top.
   for (final m in marks.toList().reversed) {
     if (m.kind != MarkKind.quote || !chapters.contains(m.at.sectionIndex)) continue;
-    final first = unitOfMark(layout, m);
-    for (var u = first; u < first + m.span && u < layout.units.length; u++) {
-      out[u] = m;
-    }
+    _lay(out, layout, m, rangeOfMark(layout, m));
   }
   return out;
 }
 
+void _lay(QuotesOn on, ReadingLayout layout, Mark m, WordRange r) {
+  for (var u = r.first; u <= r.last; u++) {
+    final part = (mark: m, start: u == r.first ? r.start : 0, end: u == r.last ? r.end : layout.units[u].text.length);
+    if (part.end > part.start) on[u] = [...?on[u], part];
+  }
+}
+
+/// The part of quote [m] on sentence [unit], if it is on it.
+QuoteOn? quoteOn(QuotesOn quotes, int unit, Mark m) => quotes[unit]?.where((q) => q.mark.id == m.id).firstOrNull;
+
 /// The saved quotes of one book by the sentences they hold, kept up to date
 /// as quotes are saved, coloured, changed and removed: what the page washes.
-class Highlights extends ChangeNotifier implements ValueListenable<Map<int, Mark>> {
+class Highlights extends ChangeNotifier implements ValueListenable<QuotesOn> {
   Highlights(this._layout) {
     MarkStore.instance.changes.addListener(_update);
-    _value = highlightUnits(layout, MarkStore.instance.forBook(layout.book.id));
+    _value = _found();
   }
 
   /// The chapters washed: more of them once a web novel's chapters after
@@ -92,25 +107,58 @@ class Highlights extends ChangeNotifier implements ValueListenable<Map<int, Mark
     _update();
   }
 
-  Map<int, Mark> _value = const {};
+  QuotesOn _value = const {};
 
   @override
-  Map<int, Mark> get value => _value;
+  QuotesOn get value => _value;
 
-  /// The quote over sentence [unit], if one is.
-  Mark? at(int unit) => _value[unit];
+  /// The quote over letter [offset] of sentence [unit], if one is.
+  Mark? at(int unit, int offset) => _value[unit]
+      ?.where((q) => offset >= q.start && (offset <= q.end || q.end == layout.units[unit].text.length))
+      .lastOrNull
+      ?.mark;
 
   /// The first sentence of quote [m] on the page.
   int? startOf(Mark m) {
     int? first;
-    _value.forEach((u, q) {
-      if (q.id == m.id && (first == null || u < first!)) first = u;
-    });
+    for (final u in _value.keys) {
+      if (quoteOn(_value, u, m) != null && (first == null || u < first)) first = u;
+    }
     return first;
   }
 
+  /// The words a finger is being drawn over, washed as the quote they will
+  /// be; null for none.
+  void choose(WordRange? words) {
+    _choosing = words;
+    _update();
+  }
+
+  WordRange? _choosing;
+
+  QuotesOn _found() {
+    final quotes = highlightUnits(layout, MarkStore.instance.forBook(layout.book.id));
+    if (_choosing case final r? when r.last < layout.units.length) {
+      _lay(
+        quotes,
+        layout,
+        Mark(
+          id: '',
+          bookId: layout.book.id,
+          bookTitle: '',
+          kind: MarkKind.quote,
+          at: cursorOf(layout.units[r.first]),
+          text: '',
+          created: DateTime.fromMillisecondsSinceEpoch(0),
+        ),
+        r,
+      );
+    }
+    return quotes;
+  }
+
   void _update() {
-    final next = highlightUnits(layout, MarkStore.instance.forBook(layout.book.id));
+    final next = _found();
     if (sameQuotes(next, _value)) return;
     _value = next;
     notifyListeners();
@@ -123,13 +171,16 @@ class Highlights extends ChangeNotifier implements ValueListenable<Map<int, Mark
   }
 }
 
-/// Whether [a] and [b] wash the same sentences the same way.
-bool sameQuotes(Map<int, Mark> a, Map<int, Mark> b) {
+/// Whether [a] and [b] wash the same words the same way.
+bool sameQuotes(QuotesOn a, QuotesOn b) {
   if (a.length != b.length) return false;
-  for (final e in a.entries) {
-    final o = b[e.key];
-    if (o == null || o.id != e.value.id || o.colour != e.value.colour || o.underline != e.value.underline) {
-      return false;
+  for (final MapEntry(:key, :value) in a.entries) {
+    final other = b[key];
+    if (other == null || other.length != value.length) return false;
+    for (var i = 0; i < value.length; i++) {
+      final (mark: m, :start, :end) = value[i];
+      final (mark: o, start: s, end: e) = other[i];
+      if (o.id != m.id || o.colour != m.colour || o.underline != m.underline || s != start || e != end) return false;
     }
   }
   return true;
@@ -149,7 +200,7 @@ typedef WashRun = ({int start, int end, Color? wash, bool spoken, bool word, Col
 List<WashRun> washRuns({
   required ReadingLayout layout,
   required LayoutItem item,
-  required Map<int, Mark> quotes,
+  required QuotesOn quotes,
   required Color Function(Mark m) quoteWash,
   Color Function(Mark m)? quoteLine,
   required int spoken,
@@ -165,18 +216,15 @@ List<WashRun> washRuns({
   final lines = <(int, int, Color)>[];
   final end = item.firstUnit + item.unitCount;
   for (var u = item.firstUnit; u < end; u++) {
-    final m = quotes[u];
-    if (m == null) continue;
-    final s = layout.unitOffset[u].clamp(0, n);
-    final next = u + 1 < end && quotes[u + 1]?.id == m.id
-        ? layout.unitOffset[u + 1].clamp(s, n)
-        : (s + layout.units[u].text.length).clamp(s, n);
-    if (next > s) {
+    for (final (mark: m, start: from, end: to) in quotes[u] ?? const <QuoteOn>[]) {
+      final at = layout.unitOffset[u];
+      final s = (at + from).clamp(0, n);
+      final on = u + 1 < end && quoteOn(quotes, u + 1, m) != null;
+      final next = on ? layout.unitOffset[u + 1].clamp(s, n) : (at + to).clamp(s, n);
+      if (next <= s) continue;
       if (m.underline && quoteLine != null) {
         // Underlined to the end of its last word, not across the gap after.
-        final last = u + 1 < end && quotes[u + 1]?.id == m.id
-            ? next
-            : (s + layout.units[u].text.trimRight().length).clamp(s, n);
+        final last = on ? next : (at + layout.units[u].text.substring(0, to).trimRight().length).clamp(s, n);
         lines.add((s, last, quoteLine(m)));
         cuts
           ..add(s)
