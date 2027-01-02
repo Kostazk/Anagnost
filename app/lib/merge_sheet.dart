@@ -142,6 +142,8 @@ class _MergeSheetState extends State<_MergeSheet> {
     final copies = widget.copies;
     final two = copies.length == 2;
     final left = _left[_keep] ?? 0;
+    final kept = copies.firstWhere((e) => e.id == _keep), longest = fullest(copies);
+    final shorter = kept.wordCount * 2 < longest.wordCount;
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -181,6 +183,15 @@ class _MergeSheetState extends State<_MergeSheet> {
                     'You can undo it for 30 days.',
                     style: Skin.label(context, size: 14).copyWith(height: 1.4),
                   ),
+                  if (shorter)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.s),
+                      child: Text(
+                        'You have ticked the short one: ${_howLong(kept)}, where the longest is ${_howLong(longest)}. '
+                        'The long text would go.',
+                        style: Skin.label(context, size: 14, color: Skin.dangerOn(context)).copyWith(height: 1.4),
+                      ),
+                    ),
                   if (left > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.s),
@@ -214,13 +225,15 @@ class _MergeSheetState extends State<_MergeSheet> {
     );
   }
 
+  String _howLong(LibraryEntry e) =>
+      tileTime(math.max(1, e.wordCount), speed: ListeningPrefs.loaded?.speedFor(null) ?? 1);
+
   Widget _card(BuildContext context, LibraryEntry e) {
     final on = e.id == _keep;
     final ground = Skin.capsuleOn(context);
     final soft = Skin.label(context, size: 13);
     final saved = MarkStore.instance.forBook(e.id).where((m) => m.kind == MarkKind.quote).length, written = JournalStore.instance.forBook(e.id).length;
     final from = e.site ?? (e.authorLine.isEmpty ? null : e.authorLine);
-    final speed = ListeningPrefs.loaded?.speedFor(null) ?? 1;
     return Semantics(
       selected: on,
       button: true,
@@ -260,7 +273,7 @@ class _MergeSheetState extends State<_MergeSheet> {
                   style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context)).copyWith(height: 1.25),
                 ),
                 const SizedBox(height: Gap.s),
-                Text('${e.formatLabel == 'HTML' ? 'Web page' : e.formatLabel}, ${tileTime(math.max(1, e.wordCount), speed: speed)}', style: soft),
+                Text('${e.formatLabel == 'HTML' ? 'Web page' : e.formatLabel}, ${_howLong(e)}', style: soft),
                 if (from != null) Text(from, maxLines: 1, overflow: TextOverflow.ellipsis, style: soft),
                 Text('Saved ${relativeDay(e.addedAt)}', style: soft),
                 if (e.finished) Text('Finished', style: soft) else if (e.progress > 0) Text('${(e.progress * 100).round()}% read', style: soft),

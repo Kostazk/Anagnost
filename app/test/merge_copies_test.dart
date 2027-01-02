@@ -302,6 +302,24 @@ void main() {
       await tester.pump(const Duration(seconds: 12));
     });
 
+    testWidgets('it says so when the short one is ticked', (tester) async {
+      late LibraryEntry a, b;
+      await tester.runAsync(() async {
+        a = await page();
+        b = await paper();
+      });
+      expect(a.wordCount * 2, lessThan(b.wordCount));
+      await open(tester, [a, b]);
+      expect(find.textContaining('You have ticked the short one'), findsNothing);
+      await tester.tap(find.byIcon(Icons.radio_button_unchecked_rounded));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You have ticked the short one'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('kept as they are, they are not offered again', (tester) async {
       late LibraryEntry a, b;
       await tester.runAsync(() async {

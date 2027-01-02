@@ -1153,7 +1153,8 @@ Future<void> _hearOut((SendPort, _Task) job) async {
 /// An article read in its site's recording, for its scheduler and for saving
 /// it as audio (as [BookNarrationReader] is for a book with its own): each
 /// sentence from where it begins to where the next one does, so nothing of
-/// the recording is lost between them, and what it leaves out passed over.
+/// the recording is lost between them but the site's own asking ("consider
+/// becoming a paid subscriber"), and what it leaves out passed over.
 class ArticleNarration implements BookNarration {
   ArticleNarration({required this.recordingOf, required this.layout, required this.chosen, this.onWait});
 

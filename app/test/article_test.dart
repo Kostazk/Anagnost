@@ -1139,6 +1139,23 @@ void main() {
       expect(nowhere.html, isNot(contains('parish book')), reason: 'nothing points at it');
     });
 
+    test("a magazine's own asking goes by its words alone, where a copy of the page has lost its boxes' names", () {
+      String para(String s) => '<p>$s ${'The mill was built and burned and built again by the same family. ' * 4}</p>';
+      const asks = 'THE GATE POST is a reader-supported publication. To receive new posts and support my work, '
+          'consider becoming a free or paid subscriber.';
+      final a = extractArticle(
+        '<html><head><title>The eighth mill</title></head><body><article>'
+        '${para('Nobody agreed about it.')}<p>$asks</p>${para('She counted them twice.')}<div>$asks</div>'
+        '${para('Dear subscribers, thank you for a good year.')}'
+        '<p>This is a reader-supported publication in name only, as its last owner liked to say, and he had the books.</p>'
+        '<figcaption>Thanks for reading THE GATE POST! This post is public so feel free to share it.</figcaption>'
+        '</article></body></html>',
+        url: Uri.parse('https://gatepost.example/p/mill'),
+      );
+      expect(a.html, allOf(isNot(contains('paid subscriber')), isNot(contains('feel free to share'))));
+      expect(a.text, allOf(contains('Dear subscribers, thank you'), contains('in name only')), reason: 'its writer says that');
+    });
+
     test('of a paper what it cites stays too, for its numbers to lead to, and without its links to look it up', () {
       String page(String head) => '<html><head><title>On gates</title>$head</head><body><article>'
           '${'<p>In the garden behind the old house there was a gate that nobody had opened for thirty years. </p>' * 12}'

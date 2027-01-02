@@ -2468,7 +2468,10 @@ final _plugs = [
       r'( (and|for|with|to|in|from|by|delivered|here|today|now)\b.*|[.,!:].*)?',
   r'(?=.*\b(newsletters?|daily|weekly|briefing|inbox)\b).{0,140}[.!?] (sign up|subscribe)( (here|now|today)| (for|to) (our|the) .{0,50})',
   r'if you( have|’ve|\x27ve)? (enjoy(ed)?|like[ds]?|love[ds]?|value) (this|our|what|reading) .{0,80}\b(subscrib|donat|support|becom)ing\b.*',
-  r'(thanks|thank you) for reading\b(?=.*\b(subscri(be|bers?|ptions?)|supporters)\b).*',
+  r'(thanks|thank you) for reading\b(?=.*\b(subscri(be|bers?|ptions?)|supporters|this post is public|feel free to share)\b).*',
+  r'this post is public so feel free to share it',
+  // Substack's box in the middle of a piece, whose class a copy of it loses.
+  r'.{2,80} is a (reader|listener)-supported (publication|newsletter|podcast)[.!](?=.*\b(subscri(be|bers?|ptions?)|support)\b).{0,240}',
   r'sign up for (the )?.{0,40}\bnewsletters?\b.{0,160}',
   r'if you( have|’ve|\x27ve)? (enjoy(ed)?|like[ds]?|love[ds]?|value) (this|our|my|what) .{0,60}\b(you should|please|consider|why not)\b.{0,40}\b(subscrib|donat|support|becom)e?\b.*',
   r'we welcome your (comments|letters|thoughts)\b.*',

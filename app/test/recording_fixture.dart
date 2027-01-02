@@ -25,9 +25,11 @@ List<String> madeSentences(int n, {int seed = 7, bool other = false}) {
   ];
 }
 
-/// [sentences] read out, but for those [leftOut], after [before].
+/// [sentences] read out, but for those [leftOut], after [before]; and after
+/// each of [beside] what that says, which is not in the text.
 class MadeReading {
-  MadeReading(List<String> sentences, {Set<int> leftOut = const {}, String before = ''}) {
+  MadeReading(List<String> sentences,
+      {Set<int> leftOut = const {}, String before = '', Map<int, List<String>> beside = const {}}) {
     var at = .5;
     void say(String s) {
       for (final w in s.split(' ')) {
@@ -41,6 +43,10 @@ class MadeReading {
     for (var i = 0; i < sentences.length; i++) {
       starts.add(leftOut.contains(i) ? null : at);
       if (!leftOut.contains(i)) say(sentences[i]);
+      for (final s in beside[i] ?? const <String>[]) {
+        besideAt.putIfAbsent(i, () => at);
+        say(s);
+      }
     }
     seconds = at + .5;
     pcm = Int16List((seconds * earRate).ceil());
@@ -62,6 +68,9 @@ class MadeReading {
 
   /// When each sentence begins; null for one left out.
   final starts = <double?>[];
+
+  /// When what is said beside the text after a sentence begins.
+  final besideAt = <int, double>{};
   late final double seconds;
 
   /// At [earRate].

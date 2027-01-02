@@ -310,7 +310,8 @@ class Following {
 
   /// Sentence -> its stretch in milliseconds, to where the next one begins:
   /// what the recording says beyond the text is heard with the sentence
-  /// before it. Null when the recording does not say it, or it is not
+  /// before it, unless that is the site asking for something ([_asking]):
+  /// it then ends before that. Null when the recording does not say it, or it is not
   /// [known] yet.
   final List<({int from, int to})?> stretches;
 
@@ -344,6 +345,14 @@ class Following {
 
 /// The longest stretch played as one sentence.
 const _longest = 120.0;
+
+/// A site asking for something in its own voice: to subscribe, to pay, to
+/// share. Its recording is often a machine's reading of the whole page, its
+/// boxes and buttons with it, and those are no part of the article. As it
+/// sounds ([soundOf]). Only ever looked for in what the text does not say.
+final _asking = RegExp('subscri|readersupported|supportmywork|supportourwork|receivenewposts|'
+    'thank(?:syou|s|you)for(?:reading|listening)|thispostispublic|freetoshare|sharethis(?:post|article|story)|'
+    'newsletter|leaveacomment|becomea(?:paid|free)?(?:member|supporter|patron)|patreon');
 
 /// Lays a recording under a text, a turn of listening at a time.
 class RecordingMatch {
@@ -385,8 +394,13 @@ class RecordingMatch {
   bool get done => _gaveUp || heard.all;
 
   /// The sentence told of before all was settled, and where it ends: being
-  /// played by now, it keeps that end, and the next begins there.
-  (int, int)? _promised;
+  /// played by now, it keeps that end, and the next begins there, or after
+  /// what was to be passed over between them.
+  (int, int, int)? _promised;
+
+  /// Sentence -> where it ends, when the site asks for something after it,
+  /// and where that is over. In seconds.
+  var _cuts = const <int, (double, double)>{};
 
   /// Listens to one more turn; false when there is none left. The sentence
   /// that is [wanted] is told of [early], once its place is known and before
@@ -410,7 +424,7 @@ class RecordingMatch {
       // Not with speech in it that nothing was made of yet.
       if (_gaps(its.from / 1000, its.to / 1000).isNotEmpty) return;
       waited = false;
-      _promised = (unit, its.to);
+      _promised = (unit, its.to, _cuts[unit] == null ? its.to : (_cuts[unit]!.$2 * 1000).round());
       early!(now._only(unit));
     }
 
@@ -712,7 +726,39 @@ class RecordingMatch {
       if (a >= 0 || b < n) between(a, b);
       a = b;
     }
+    _cuts = {
+      for (var k = 0; k < found.length; k++)
+        if (_askedAfter(found[k], k + 1 < found.length ? found[k + 1] : n, at) case final cut?) found[k]: cut,
+    };
     return _close(at, known, follows: true, found: share);
+  }
+
+  /// Where sentence [a] is to end, and where what follows it is over, when the
+  /// recording goes on to ask for something before sentence [b]; null when it
+  /// does not. What is asked stands between pauses, and with little after it:
+  /// more may be a part of the article that the text has lost.
+  (double, double)? _askedAfter(int a, int b, List<double?> at) {
+    final last = _found[a].last;
+    final to = b < at.length ? at[b] : heard.seconds;
+    if (last == null || to == null || to - last < 2 || text._before(b) > text._before(a + 1)) return null;
+    if (!heard._knows(last, to)) return null;
+    final words = [for (final w in heard.words) if (w.start > last && w.start < to - .05) w];
+    if (words.isEmpty || !_asking.hasMatch(soundOf(words.map((w) => w.text).join()))) return null;
+    // What is said between one pause and the next.
+    final parts = <({double end, String said})>[];
+    final pauses = [for (final p in heard._pauses(last, to)) if (p.$2 - p.$1 >= .2) p];
+    for (var k = 0; k < pauses.length; k++) {
+      final from = (pauses[k].$1 + pauses[k].$2) / 2;
+      final until = k + 1 < pauses.length ? (pauses[k + 1].$1 + pauses[k + 1].$2) / 2 : to;
+      final said = soundOf([for (final w in words) if (w.start >= from && w.start < until) w.text].join());
+      if (said.isNotEmpty) parts.add((end: pauses[k].$1, said: said));
+    }
+    final first = parts.indexWhere((p) => _asking.hasMatch(p.said));
+    if (first < 0) return null;
+    final after = parts.skip(parts.lastIndexWhere((p) => _asking.hasMatch(p.said)) + 1);
+    if (after.fold<int>(0, (n, p) => n + p.said.length) > 60) return null;
+    // With some of the pause before it, for the next to begin after.
+    return (math.min(parts[first].end + .3, to), to);
   }
 
   double _pauseNear(double at, double from, double to) {
@@ -733,7 +779,7 @@ class RecordingMatch {
         if (from != null) next = from;
         continue;
       }
-      var begin = math.min(from, next), end = next;
+      var begin = math.min(from, next), end = follows ? math.min(next, _cuts[i]?.$1 ?? next) : next;
       if (end - begin > _longest) {
         // More than belongs to one sentence: before the text, the last of it.
         if (i == 0 && _found.isNotEmpty && _found[0].time == null) {
@@ -748,14 +794,14 @@ class RecordingMatch {
       }
       next = from;
     }
-    if (_promised case (final unit, final to) when known[unit]) {
+    if (_promised case (final unit, final to, final on) when known[unit]) {
       final its = out[unit];
       if (its != null && its.from < to) out[unit] = (from: its.from, to: to);
       for (var i = unit + 1; i < out.length && known[i]; i++) {
         final after = out[i];
         if (after == null) continue;
         // One that was over by then has been heard with it.
-        out[i] = after.to > to ? (from: to, to: after.to) : null;
+        out[i] = after.to > on ? (from: on, to: after.to) : null;
         if (out[i] != null) break;
         words.remove(i);
       }
