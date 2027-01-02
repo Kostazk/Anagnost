@@ -122,6 +122,7 @@ class _NoteQueueScreenState extends State<NoteQueueScreen> {
 
   List<Widget> _connecting(TextStyle soft, TextStyle faint) => [
         const SectionTitle('The project'),
+        const SizedBox(height: Gap.s),
         TextField(
           key: const Key('notes-project'),
           controller: _project,
@@ -133,6 +134,7 @@ class _NoteQueueScreenState extends State<NoteQueueScreen> {
         ),
         const SizedBox(height: Gap.xl),
         const SectionTitle('A key for it'),
+        const SizedBox(height: Gap.xs),
         Text(
           'On GitHub’s page, choose “Only select repositories” and that project. “Issues” and “Contents” are to be '
           '“Read and write”, and nothing else is needed.',
