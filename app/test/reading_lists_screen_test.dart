@@ -180,6 +180,26 @@ void main() {
     expect(find.text('On walls'), findsNothing);
   });
 
+  testWidgets('its name held, a list is called something else', (tester) async {
+    keep({
+      'weekly': _feed('The weekly', ['Second week'], [_piece('a', 'Second week', title: 'On walls')]),
+      'course': _feed('A course', ['Unit 1'], [_piece('b', 'Unit 1', title: 'On tides')]),
+    });
+    await show(tester, ReadingListsScreen(store: store, lists: lists));
+    await tester.longPress(find.text('A course'));
+    await settle(tester);
+    expect(find.text('Rename the list'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Harbours, a syllabus');
+    await tester.tap(find.text('Rename'));
+    await settle(tester);
+    expect(find.text('Harbours, a syllabus'), findsOneWidget);
+    expect(find.text('A course'), findsNothing);
+    // Its own name is said, for who wants it back.
+    await tester.longPress(find.text('Harbours, a syllabus'));
+    await settle(tester);
+    expect(find.textContaining('“A course”'), findsOneWidget);
+  });
+
   testWidgets('it comes to what is new, which is marked', (tester) async {
     keep(
       {

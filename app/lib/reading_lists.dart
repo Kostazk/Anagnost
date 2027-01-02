@@ -30,7 +30,8 @@ import 'x_thread.dart' show xPostOf;
 
 /// One of the lists as it was last read.
 class KeptList {
-  KeptList(this.address, this.list, {this.body, this.etag, this.fresh = const {}, this.problem, Uri? file})
+  KeptList(this.address, this.list,
+      {this.body, this.etag, this.fresh = const {}, this.problem, this.given, Uri? file})
       : file = file ?? address;
 
   final Uri address;
@@ -48,6 +49,15 @@ class KeptList {
 
   /// Why it could not be read again, the last time.
   final String? problem;
+
+  /// What its file calls it, when the reader calls it something else.
+  final String? given;
+
+  /// This one under the reader's [name] for it.
+  KeptList _called(String? name) => name == null
+      ? this
+      : KeptList(address, ReadingList(title: name, description: list.description, sections: list.sections),
+          body: body, etag: etag, fresh: fresh, problem: problem, given: list.title, file: file);
 
   KeptList _but({Set<String>? fresh, String? Function()? problem}) => KeptList(address, list,
       body: body, etag: etag, fresh: fresh ?? this.fresh, problem: problem == null ? this.problem : problem());
@@ -171,6 +181,10 @@ class ReadingLists extends ChangeNotifier {
   /// a list is offered: they are not to be added, and were taken all the same.
   final _elsewhere = <String>{};
 
+  /// What the reader calls a list, by its address, where that is not what its
+  /// file says. The file is its keeper's, and stays as it is.
+  final _called = <String, String>{};
+
   /// The pages and the sites that let only a browser in, and when they said so.
   final _shut = <String, DateTime>{};
 
@@ -208,6 +222,12 @@ class ReadingLists extends ChangeNotifier {
         }
       }
       if (raw['elsewhere'] case final List<Object?> gone) _elsewhere.addAll(gone.whereType<String>());
+      if (raw['called'] case final Map<Object?, Object?> called) {
+        _called.addAll({
+          for (final MapEntry(:key, :value) in called.entries)
+            if (value is String) '$key': value,
+        });
+      }
       if (raw['shut'] case final Map<Object?, Object?> shut) {
         for (final MapEntry(:key, :value) in shut.entries) {
           if (DateTime.tryParse('$value') case final then?) _shut['$key'] = then;
@@ -264,13 +284,17 @@ class ReadingLists extends ChangeNotifier {
         'added': _added,
         if (_places.isNotEmpty) 'places': _places,
         if (_elsewhere.isNotEmpty) 'elsewhere': [..._elsewhere],
+        if (_called.isNotEmpty) 'called': _called,
         if (_shut.isNotEmpty) 'shut': {for (final MapEntry(:key, :value) in _shut.entries) key: value.toIso8601String()},
       }),
     );
   }
 
   void _index() {
-    _lists = [for (final f in _files) ...listsIn(f)];
+    _lists = [
+      for (final f in _files)
+        for (final l in listsIn(f)) l._called(_called['${l.address}']),
+    ];
     _pieces = {
       for (final l in lists.reversed)
         for (final p in l.list.pieces) entryIdOf(p): (l, p),
@@ -322,6 +346,19 @@ class ReadingLists extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Call [l] [name] from now on, wherever it is named. What its file calls
+  /// it gives that name back.
+  Future<void> rename(KeptList l, String name) async {
+    if (name == (l.given ?? l.list.title)) {
+      _called.remove('${l.address}');
+    } else {
+      _called['${l.address}'] = name;
+    }
+    _index();
+    await _keep();
+    notifyListeners();
+  }
+
   /// Forget them, and what was taken from them and is gone. What was added
   /// from them stays.
   Future<void> disconnect(LibraryStore store) async {
@@ -331,6 +368,7 @@ class ReadingLists extends ChangeNotifier {
     _added.removeWhere((_, id) => !there.contains(id));
     _places.clear();
     _elsewhere.clear();
+    _called.clear();
     address = null;
     _files = const [];
     _names = const [];

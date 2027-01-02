@@ -25,18 +25,14 @@ String finishedLine(Duration time, int days) {
 /// Puts what was read in the anthology, or takes it out: a star beside the
 /// word, filled when it is.
 class AnthologyButton extends StatelessWidget {
-  const AnthologyButton({super.key, required this.on, required this.onPressed, this.color, this.onColor});
+  const AnthologyButton({super.key, required this.on, required this.onPressed});
 
   final bool on;
   final VoidCallback onPressed;
 
-  /// Its colour, and that of one in the anthology; the app's own if null.
-  final Color? color;
-  final Color? onColor;
-
   @override
   Widget build(BuildContext context) {
-    final ink = on ? (onColor ?? Skin.accentInkOf(context)) : (color ?? Skin.inkSoftOn(context));
+    final ink = on ? Skin.accentInkOf(context) : Skin.inkSoftOn(context);
     return MergeSemantics(
       child: Semantics(
         toggled: on,

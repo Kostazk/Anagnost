@@ -5,6 +5,13 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## 1.8.2 (2027-01-02)
+
+- **"Mark as finished" looks like the rest of the page**: a pill in the look of the round buttons above it, by day and by
+  night, with the accent on its tick alone. Anthology, beside it once you have finished, is the same.
+- **Call a reading list what you like.** Hold its name on the Reading lists page. It goes by yours everywhere in the
+  app; the list itself, where it is kept, is not changed.
+
 ## 1.8.1 (2027-01-02)
 
 - **An article's opening lines are no longer left out.** Many sites print the introduction over the picture, apart from the

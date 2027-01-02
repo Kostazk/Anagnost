@@ -528,6 +528,40 @@ class BackToReadingPill extends StatelessWidget {
       );
 }
 
+/// What can be done where the text ends (finish it, keep it): the face of the
+/// round buttons over the page, a finger high, and the lettering and accent
+/// of [BackToReadingPill].
+class EndPill extends StatelessWidget {
+  const EndPill({super.key, required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: Capsule(
+          onTap: onTap,
+          logName: label,
+          padding: const EdgeInsets.fromLTRB(18, 13, 22, 13),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: Skin.accentInkOf(context)),
+              const SizedBox(width: Gap.s),
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Skin.ui(size: 15, weight: FontWeight.w600, color: Skin.inkOn(context))),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
 /// A [SafeArea] of the [insets] given rather than the phone's of the moment:
 /// the reader's, held steady while a system sheet is over it (see
 /// _ReaderScreenState._steadyInsets).

@@ -257,6 +257,33 @@ void main() {
     });
   });
 
+  test('a list goes by the name its reader gives it, and its file stays as it is', () async {
+    await lists.connect(store, '${site.base}/all.opml');
+    await lists.rename(lists.lists.last, 'Harbours, a syllabus');
+    List<String> names(ReadingLists of) => [for (final l in of.lists) l.list.title];
+    expect(names(lists), ['The weekly', 'Harbours, a syllabus']);
+    expect(lists.lists.last.given, 'A course');
+
+    // Read again with something new on it, and after a restart, it is still that.
+    site.put('course', 'A course', {
+      'Unit 1': [site.piece('c', '/short'), site.piece('e', '/e')],
+    });
+    await lists.refresh(store);
+    expect(fresh(lists), {
+      'Harbours, a syllabus': {'e'},
+    });
+    await safeWritesSettled();
+    final again = ReadingLists.forTests();
+    await again.open(store);
+    expect(names(again), ['The weekly', 'Harbours, a syllabus']);
+    expect(again.lists.last.list.pieces.map((p) => p.id), ['c', 'e']);
+
+    // Called what its file calls it, it has no name of the reader's own.
+    await again.rename(again.lists.last, 'A course');
+    expect(again.lists.last.given, isNull);
+    expect(names(again), ['The weekly', 'A course']);
+  });
+
   test('a list that is a digest, or is called one, stays as it is', () async {
     site
       ..put('course', 'The digest', {

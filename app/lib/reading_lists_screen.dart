@@ -141,6 +141,18 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
     _look();
   }
 
+  /// Its name held: another is asked for.
+  Future<void> _rename(KeptList l) async {
+    final name = await askText(
+      context,
+      title: 'Rename the list',
+      message: l.given == null ? null : 'Its own name is “${l.given}”.',
+      initial: l.list.title,
+      action: 'Rename',
+    );
+    if (name != null && name != l.list.title) await _lists.rename(l, name);
+  }
+
   Future<void> _address() => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => ReadingAddressScreen(store: widget.store, lists: widget.lists)));
 
@@ -234,12 +246,13 @@ class _ReadingListsScreenState extends State<ReadingListsScreen> {
                   o.fresh.isEmpty ? o.list.title : '${o.list.title} (${o.fresh.length} new)',
                   chosen: o.address == l.address,
                   onTap: () => _pick(o.address),
+                  onHold: () => unawaited(_rename(o)),
                 ),
             ],
           ),
           const SizedBox(height: Gap.xs),
         ] else ...[
-          SectionTitle(l.list.title),
+          GestureDetector(onLongPress: () => unawaited(_rename(l)), child: SectionTitle(l.list.title)),
           const SizedBox(height: Gap.xs),
         ],
         if (l.list.description.isNotEmpty) Text(l.list.description, style: soft),
@@ -308,13 +321,14 @@ Future<void> addFromBrowser(
           context.mounted ? showArticlePreview(context, article, problem, url) : Future.value(ArticleAction.cancel),
     );
 
-/// The name of one of the lists, to pick it by.
+/// The name of one of the lists, to pick it by; held, to call it another.
 class _Name extends StatelessWidget {
-  const _Name(this.name, {required this.chosen, required this.onTap});
+  const _Name(this.name, {required this.chosen, required this.onTap, required this.onHold});
 
   final String name;
   final bool chosen;
   final VoidCallback onTap;
+  final VoidCallback onHold;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -323,6 +337,7 @@ class _Name extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(Radii.pill),
           onTap: onTap,
+          onLongPress: onHold,
           // Taller to touch than it looks.
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),

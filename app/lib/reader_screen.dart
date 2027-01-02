@@ -4505,42 +4505,46 @@ class _ReaderScreenState extends State<ReaderScreen>
             valueListenable: _cursor,
             builder: (context, at, _) {
               final done = at >= _l.units.length - 1;
-              final color = _style.look.accent;
               if (!done) {
                 // Something to press, and seen as it: a line of small grey
                 // words was passed over at the end of the text.
-                return OutlinedButton.icon(
-                  onPressed: () => unawaited(_markFinished()),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: color,
-                    backgroundColor: color.withValues(alpha: 0.08),
-                    side: BorderSide(color: color.withValues(alpha: 0.55), width: 1.4),
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-                  ),
-                  icon: Icon(Icons.check_rounded, size: 20, color: color),
-                  label: Text('Mark as finished', style: Skin.ui(size: 15.5, weight: FontWeight.w600, color: color)),
+                return EndPill(
+                  icon: Icons.check_rounded,
+                  label: 'Mark as finished',
+                  onTap: () => unawaited(_markFinished()),
                 );
               }
-              final finish = TextButton.icon(
-                onPressed: null,
-                style: TextButton.styleFrom(disabledForegroundColor: color),
-                icon: Icon(Icons.check_circle_rounded, size: 18, color: color),
-                label: Text('Finished', style: Skin.ui(size: 14, weight: FontWeight.w500, color: color)),
+              // Said on the page itself, with nothing to press.
+              final finished = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_rounded, size: 20, color: Skin.accentInkOf(context)),
+                  const SizedBox(width: Gap.s),
+                  Text('Finished', style: Skin.ui(size: 15, weight: FontWeight.w600, color: _style.tone.inkSoft)),
+                ],
               );
               // Read, and only now worth asking if it was good.
               return Wrap(
                 alignment: WrapAlignment.center,
-                spacing: Gap.s,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: Gap.l,
+                runSpacing: Gap.s,
                 children: [
-                  finish,
+                  finished,
                   ValueListenableBuilder<bool>(
                     valueListenable: _anthology,
-                    builder: (context, on, _) => AnthologyButton(
-                      on: on,
-                      onPressed: () => unawaited(_toggleAnthology()),
-                      color: _style.tone.inkSoft,
-                      onColor: _style.look.accent,
+                    builder: (context, on, _) => MergeSemantics(
+                      child: Semantics(
+                        toggled: on,
+                        child: EndPill(
+                          icon: on ? Icons.star_rounded : Icons.star_outline_rounded,
+                          label: 'Anthology',
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(_toggleAnthology());
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ],
