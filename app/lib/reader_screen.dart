@@ -5,7 +5,8 @@ import 'dart:math' as math;
 import 'dart:ui' show DisplayFeatureType;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerDownEvent, PointerEvent, PointerScrollEvent, PointerUpEvent, kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, HapticFeedback, SystemUiOverlayStyle;
@@ -30,6 +31,7 @@ import 'book_actions.dart' show openOriginal, shareArticle;
 import 'book_tint.dart';
 import 'cast.dart';
 import 'cast_sheet.dart';
+import 'chapter_names.dart';
 import 'dictionary/dictionaries.dart';
 import 'dictionary/lookup_sheet.dart';
 import 'chapter_finder.dart';
@@ -818,6 +820,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onTouch);
     _goal = GoalWatch(this);
     ProblemNotes.instance.reading(this, _readingNow);
     // The place and the voice: this book's reading in the background taken
@@ -1058,6 +1061,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   @override
   void turnPage(int delta) {
+    _hereStill();
     if (_inPages) {
       _paged.turn(delta);
     } else if (_pdfBook) {
@@ -1072,6 +1076,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     final state = _player.state.value;
     if (state != _lastPlayerState) {
       if (state == PlayState.loading || state == PlayState.playing) _readOn();
+      _left = false;
+      _applyScreenOn();
       if (state == PlayState.paused) {
         _playerExpanded.value = false;
       } else if ((state == PlayState.loading || state == PlayState.playing) &&
@@ -1235,7 +1241,45 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
   }
 
-  void _applyScreenOn() => _screenOn.set(this, _prefs.keepScreenOn && !_over);
+  void _applyScreenOn() {
+    if (_closing) return;
+    final on = _prefs.keepScreenOn && !_over && !_left;
+    _screenOn.set(this, on);
+    // While the voice reads, or the page moves by itself, it stays on.
+    if (on && !_player.isPlaying && !(_auto.on && !_auto.held)) {
+      _leftTimer ??= Timer(_leftAfter, () {
+        _leftTimer = null;
+        if (!mounted) return;
+        _left = true;
+        _applyScreenOn();
+      });
+    } else {
+      _leftTimer?.cancel();
+      _leftTimer = null;
+    }
+  }
+
+  /// Nothing read aloud and nothing touched for [_leftAfter], longer than a
+  /// page takes by eye: the phone was put down, and may sleep. (Paused, with
+  /// "Keep screen on", it stayed awake until someone came back to it.)
+  bool _left = false;
+  Timer? _leftTimer;
+  bool _closing = false;
+  static const _leftAfter = Duration(minutes: 5);
+
+  /// A touch anywhere in the app while the page is open, its sheets too.
+  void _onTouch(PointerEvent event) {
+    if (event is PointerDownEvent || event is PointerUpEvent || event is PointerScrollEvent) _hereStill();
+  }
+
+  /// Someone is there: the wait starts again.
+  void _hereStill() {
+    if (!_left && _leftTimer == null) return;
+    _left = false;
+    _leftTimer?.cancel();
+    _leftTimer = null;
+    _applyScreenOn();
+  }
 
   /// Read to its end, or marked as finished, and not touched since: nobody is
   /// reading the page, and the phone may sleep as it does anywhere else. (It
@@ -1405,6 +1449,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   void dispose() {
     widget.store?.readerClosed(_book.id);
+    _closing = true;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onTouch);
+    _leftTimer?.cancel();
     ProblemNotes.instance.closed(this);
     // The next reader on the same page may have taken the link already.
     final link = widget.link;
@@ -1505,6 +1552,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     // again while the book read on, or an article was being summarised),
     // which knows nothing of what the page asked of the last one.
     if (identical(_windowHolder, this)) unawaited(_svc.screenBrightness(_window));
+    _hereStill();
     for (final wish in [_screenOn, _windowFull, _windowKeys]) {
       wish.again(this);
     }
@@ -2688,6 +2736,8 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// Auto-scroll started or stopped, held or gone on, or given a new speed.
   void _onAuto() {
+    _hereStill();
+    _applyScreenOn();
     if (_auto.on != _autoOn) {
       _autoOn = _auto.on;
       _reader.autoReading = _autoOn;
@@ -2995,6 +3045,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         (_inPages ? _chrome : _scrollBars).value = true;
         _playerExpanded.value = true;
       },
+      skipBack: _prefs.smallSkipBack,
       away: _prefs.backIcon ? _detached : null,
       onBack: () => _reader.follow(force: true),
       title: _book.metadata.title,
@@ -4400,7 +4451,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       target: _fastText,
       top: 8 + top,
       bottom: 16 + foot,
-      labelAt: (f) => _l.chapterTitle(_l.items[(f * (_l.items.length - 1)).round()].chapter),
+      labelAt: (f) => _l.chapterLine(_l.items[(f * (_l.items.length - 1)).round()].chapter),
       onDrag: _onFastScroll,
       child: text,
     );

@@ -5,6 +5,7 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'ai/talk/phrase.dart';
 import 'ai/talk/phrase_highlight.dart';
 import 'book_tint.dart';
+import 'chapter_names.dart';
 import 'greek_text.dart';
 import 'marks.dart';
 import 'theme.dart';
@@ -277,7 +278,7 @@ Future<void> showBookmarks(
                               key: ValueKey(x.m.id),
                               leading: Icon(Icons.bookmark_rounded, color: Skin.accentInkOf(ctx)),
                               title: Text(
-                                inCapitals(x.m.chapter ?? layout.chapterTitle(layout.chapterOfUnit(x.u))),
+                                inCapitals(x.m.chapter ?? layout.chapterLine(layout.chapterOfUnit(x.u))),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Skin.meta(ctx, size: 10.5),

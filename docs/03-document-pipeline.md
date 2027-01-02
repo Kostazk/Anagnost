@@ -527,6 +527,7 @@ What TomeVoice does change, each change with its source range:
 | A web address | said as its site ("example dot com"), not letter by letter (on by default) | `speech.dart`, Reading rules |
 | A bracketed citation, `[12]`, `[1, 3]`, `[e.g. 110, 133]`, `[12, pp. 4–9]` | skipped; a sentence is never cut inside one | `speech.dart`, `segment.dart` |
 | One its sentence cannot do without ("As shown in [34], …") | said as the entry's writers and title the first time, its writers after that; English only, and only when the entry can be made out | `citing.dart`, `citedIn` in `skip_presets.dart` |
+| A source by its writer and year, `(Brook et al., 2018; Mill, 2021, p. 4)`, and the year in "Brook et al. (2018)" | skipped, once it is shown to be one: by "et al.", a page, the list of references, or a text that cites so throughout; the names said where the sentence leans on them | `citing_years.dart`, `citedIn` in `skip_presets.dart` |
 | The list of references under a paper | shown, not read, not counted | `references.dart` |
 | Rows of symbols, `***`, `o0o0o0o` | skipped, if chosen | `skip_presets.dart` |
 | Authors' and translators' notes in web novels (`A/N:`, `[TL: …]`) | skipped, if chosen | `skip_presets.dart` |

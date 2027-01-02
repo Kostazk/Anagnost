@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'chapter_names.dart';
 import 'greek_text.dart';
 import 'listen_sheet.dart' show trimSpeed;
 import 'page_style.dart';
@@ -269,7 +270,7 @@ class NowPlayingScreen extends StatelessWidget {
                     children: [...previous, if (current != null) current],
                   ),
                   child: Text(
-                    empty ? '' : inCapitals(layout.chapterTitle(chapter)),
+                    empty ? '' : inCapitals(layout.chapterLine(chapter)),
                     key: ValueKey(chapter),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

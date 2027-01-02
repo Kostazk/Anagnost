@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
 import 'book_tint.dart';
+import 'chapter_names.dart';
 import 'fast_scroller.dart';
 import 'greek_text.dart';
 import 'notebook.dart' show NotebookInk;
@@ -111,7 +112,11 @@ class _ChapterFinderState extends State<ChapterFinder> {
   /// The matches of a search, from their top.
   final _found = ScrollController();
 
-  int _number(int i) => widget.numberOf?.call(i) ?? i + 1;
+  /// Titles that count their chapters themselves ("6 The Gate") have that
+  /// number in the numbers' column, and none of the row's beside it.
+  late final _names = chapterNames(widget.titles);
+
+  String _number(int i) => _names == null ? '${widget.numberOf?.call(i) ?? i + 1}' : _names[i].number ?? '';
 
   /// The book's parts, where [ChapterFinder.parts] reads them: the first
   /// row of each, a part's own title ("Part II") or its first chapter's
@@ -162,7 +167,7 @@ class _ChapterFinderState extends State<ChapterFinder> {
     final q = _query.trim().toLowerCase();
     final rows = [
       for (var i = 0; i < all.length; i++)
-        if (q.isEmpty || '${_number(i)}' == q || all[i].toLowerCase().contains(q)) i,
+        if (q.isEmpty || _number(i) == q || all[i].toLowerCase().contains(q)) i,
     ];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -195,7 +200,11 @@ class _ChapterFinderState extends State<ChapterFinder> {
                       child: FastScroller(
                         controller: q.isEmpty ? _controller : _found,
                         bottom: Gap.xl,
-                        labelAt: (f) => '${widget.noun == 'chapter' ? 'Chapter ' : ''}${_number(rows[(f * (rows.length - 1)).round()])}',
+                        labelAt: (f) {
+                          final i = rows[(f * (rows.length - 1)).round()];
+                          final number = _number(i);
+                          return number.isEmpty ? all[i] : '${widget.noun == 'chapter' ? 'Chapter ' : ''}$number';
+                        },
                         child: ListView.builder(
                           controller: q.isEmpty ? _controller : _found,
                           keyboardDismissBehavior:
@@ -207,7 +216,7 @@ class _ChapterFinderState extends State<ChapterFinder> {
                             final i = rows[n];
                             return ChapterRow(
                               number: _number(i),
-                              title: all[i],
+                              title: _names?[i].name ?? all[i],
                               current: i == widget.current,
                               onTap: () => Navigator.pop(context, i),
                               numberWidth: widget.numberWidth,
@@ -327,7 +336,8 @@ class ChapterRow extends StatelessWidget {
 
   static const _joiner = ' · ';
 
-  final int number;
+  /// Its number, in a column of its own; empty for one that has none.
+  final String number;
   final String title;
   final bool current;
   final VoidCallback onTap;
@@ -362,7 +372,7 @@ class ChapterRow extends StatelessWidget {
             children: [
               SizedBox(
                 width: numberWidth,
-                child: Text('$number', style: Skin.meta(context, size: 11.5, color: current ? ink : null)),
+                child: Text(number, style: Skin.meta(context, size: 11.5, color: current ? ink : null)),
               ),
               Expanded(
                 child: part
@@ -460,8 +470,11 @@ class ChapterList extends StatelessWidget {
       );
 
   Widget chapterRow(BuildContext context, int c) => ChapterRow(
-        number: numberOf?.call(c) ?? c + 1,
-        title: layout.chapterTitle(c),
+        number: switch (layout.chapterNamesApart) {
+          final names? => names[c].number ?? '',
+          null => '${numberOf?.call(c) ?? c + 1}',
+        },
+        title: layout.chapterNamesApart?[c].name ?? layout.chapterTitle(c),
         current: c == current,
         onTap: () => onPick(c),
         numberWidth: 40,

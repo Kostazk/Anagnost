@@ -13,6 +13,7 @@ import 'article_metadata.dart';
 import 'article_metadata_section.dart';
 import 'article_translation_row.dart';
 import 'article_translations.dart';
+import 'chapter_names.dart';
 import 'greek_text.dart';
 import 'local_article_model.dart';
 import 'book_actions.dart';
@@ -513,7 +514,7 @@ class _BookScreenState extends State<BookScreen> with WhenShown<BookScreen> {
           bottom: Gap.m + MediaQuery.viewPaddingOf(context).bottom,
           labelAt: (f) => l == null || chapters.isEmpty
               ? null
-              : l.chapterTitle(chapters[(f * (chapters.length - 1)).round()]),
+              : l.chapterLine(chapters[(f * (chapters.length - 1)).round()]),
           child: list,
         );
     final info = <Widget>[

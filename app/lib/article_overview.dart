@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'article_headings.dart';
+import 'chapter_names.dart';
 import 'overview_shape.dart';
 import 'theme.dart';
 
@@ -125,6 +126,13 @@ class _ArticleOverviewState extends State<ArticleOverview> {
     super.dispose();
   }
 
+  /// The headings as their lines say them ("3.1. The gate").
+  List<String> get _lines {
+    final headings = [for (final h in widget.headings) h.text];
+    final apart = chapterNames(headings);
+    return apart == null ? headings : [for (final n in apart) chapterLineOf(n)];
+  }
+
   bool get _hasNames => widget.headings.length >= ArticleOverview.fewestNames;
 
   void _onMove() {
@@ -238,7 +246,7 @@ class _ArticleOverviewState extends State<ArticleOverview> {
   String _valueAt(double f) {
     final through = '${(f.clamp(0.0, 1.0) * 100).round()}%';
     final h = widget.headingAt.lastIndexWhere((at) => at <= f + 0.001);
-    return h < 0 ? through : '${widget.headings[h].text}, $through';
+    return h < 0 ? through : '${_lines[h]}, $through';
   }
 
   @override
@@ -412,7 +420,7 @@ class _ArticleOverviewState extends State<ArticleOverview> {
                       ),
                       Expanded(
                         child: Text(
-                          widget.headings[i].text,
+                          _lines[i],
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Skin.ui(

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:tomevoice_document/tomevoice_document.dart';
 
+import 'chapter_names.dart';
 import 'greek_text.dart';
 import 'page_style.dart';
 import 'theme.dart';
@@ -186,7 +187,10 @@ class ReaderTopBar extends StatelessWidget {
                             builder: (context, box) => Row(
                               children: [
                                 Flexible(
-                                  child: Text(inCapitals(layout.chapterTitle(c)),
+                                  child: Text(
+                                      inCapitals(positionOf == null
+                                          ? layout.chapterLineBeside(c, '${chapterNumber(c)}')
+                                          : layout.chapterLine(c)),
                                       maxLines: 1, overflow: TextOverflow.ellipsis, style: meta),
                                 ),
                                 ConstrainedBox(

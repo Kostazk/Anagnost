@@ -577,8 +577,8 @@ void main() {
               backgroundColor: b == Brightness.dark ? p.nightSheet : p.daySheet,
               body: Column(
                 children: [
-                  ChapterRow(number: 7, title: 'The River', current: true, onTap: () {}),
-                  ChapterRow(number: 8, title: 'Part Two', current: true, parts: true, onTap: () {}),
+                  ChapterRow(number: '7', title: 'The River', current: true, onTap: () {}),
+                  ChapterRow(number: '8', title: 'Part Two', current: true, parts: true, onTap: () {}),
                 ],
               ),
             ),

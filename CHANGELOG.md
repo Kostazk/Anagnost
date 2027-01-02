@@ -5,6 +5,19 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## 1.8.3 (2027-01-02)
+
+- **Sources in brackets are no longer read out.** "(Brook et al., 2018; Mill, 2021)" is passed over, as "[12]" already was,
+  and so is the year in "Brook et al. (2018)". What only looks like one is still read: "(Paris, 1968)", a novel with the
+  year it came out, somebody's dates. Where the sentence leans on it ("as shown by (Mill, 2021)") the names are said
+  without the year.
+- **Skip back, always at hand.** The small player has a button that goes a sentence back at each tap. The switch is
+  "Skip back on the small player", in the reading settings.
+- **The screen sleeps after a pause.** With "Keep screen on", it stays on while the voice reads, while the page moves by
+  itself, and for five minutes after your last touch; then the phone may sleep as it does anywhere else.
+- **A chapter's own number stands apart from its name.** "6 What About the Walls?" has its 6 in the numbers' column of
+  Contents, where there used to be a second number beside it, and "6. What About the Walls?" in the player.
+
 ## 1.8.2 (2027-01-02)
 
 - **"Mark as finished" looks like the rest of the page**: a pill in the look of the round buttons above it, by day and by
