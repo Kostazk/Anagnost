@@ -1139,6 +1139,23 @@ void main() {
       expect(nowhere.html, isNot(contains('parish book')), reason: 'nothing points at it');
     });
 
+    test('of a paper what it cites stays too, for its numbers to lead to, and without its links to look it up', () {
+      String page(String head) => '<html><head><title>On gates</title>$head</head><body><article>'
+          '${'<p>In the garden behind the old house there was a gate that nobody had opened for thirty years. </p>' * 12}'
+          '<p>As shown in [<a href="#r1">1</a>], the gate is older than the wall.</p>'
+          '<h2>References</h2><ol>'
+          '<li id="r1"><p>A. Brook and L. Mill (2019) The open gate. Journal of Gates.</p><p><a href="https://example.org/a">Article</a> '
+          '<a href="https://example.org/g">Google Scholar</a></p></li>'
+          '<li id="r2"><p>O. Stone (2020) Hinges. Journal of Gates.</p></li></ol></article></body></html>';
+      final url = Uri.parse('https://journal.example/gates');
+      final paper = extractArticle(page('<meta name="citation_journal_title" content="Journal of Gates">'), url: url);
+      expect(paper.html, allOf(contains('The open gate'), isNot(contains('Google Scholar'))));
+      expect(paper.text, isNot(contains('The open gate')));
+      final book = ReadingLayout.build(bookOf(paper)).book;
+      expect(citationsSaid(book).values.single.single.say, 'Brook and Mill, “The open gate”');
+      expect(extractArticle(page(''), url: url).html, isNot(contains('The open gate')), reason: 'no paper');
+    });
+
     test('a Wikipedia page: the article, without its references', () {
       final a = extractArticle(wikiPage, url: Uri.parse('https://en.wikipedia.org/wiki/Alpine_swift'));
       expect(a.title, 'Alpine swift', reason: '" - Wikipedia" is the site');

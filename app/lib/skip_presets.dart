@@ -69,24 +69,48 @@ List<TextStretch> quietStretches(
   Set<SkipPreset> on, {
   Set<BlockRole> skipped = defaultSkippedRoles,
 }) {
-  if (!on.any(_quietKinds.contains) || unit.text.isEmpty) return const [];
-  final section = _sectionOf(book, unit.sectionIndex);
-  if (section == null || unit.blockIndex < 0 || unit.blockIndex >= section.blocks.length) return const [];
-  final block = section.blocks[unit.blockIndex];
-  if (unit.sentenceIndex < 0 || unit.sentenceIndex >= block.sentences.length) return const [];
-  final sentence = block.sentences[unit.sentenceIndex];
-  if (sentence.startOffset < 0 || sentence.endOffset > block.text.length || sentence.isEmpty) return const [];
-  final raw = sentence.of(block.text);
-  // Not the sentence it was found in (a book parsed again since): better
-  // nothing left out than the wrong words.
-  if (raw.trim() != unit.text) return const [];
+  if (!on.any(_quietKinds.contains)) return const [];
+  final at = _placeOf(book, unit);
+  if (at == null) return const [];
   final length = unit.text.length;
   if (on.contains(SkipPreset.symbols) && _decorates(unit.text)) return [(start: 0, end: length)];
-  final start = sentence.startOffset + raw.length - raw.trimLeft().length;
+  final (:section, :start) = at;
   final end = start + length;
   return [
     for (final r in _quietOf(section, on, skipped)[unit.blockIndex])
       if (r.end > start && r.start < end) (start: math.max(r.start, start) - start, end: math.min(r.end, end) - start),
+  ];
+}
+
+/// The section of [book] that [unit] is in, and where in its block's text it
+/// begins. Null when that is not the sentence it was found in (a book parsed
+/// again since): better nothing left out than the wrong words.
+({Section section, int start})? _placeOf(Book book, Speakable unit) {
+  final section = unit.text.isEmpty ? null : _sectionOf(book, unit.sectionIndex);
+  if (section == null || unit.blockIndex < 0 || unit.blockIndex >= section.blocks.length) return null;
+  final block = section.blocks[unit.blockIndex];
+  if (unit.sentenceIndex < 0 || unit.sentenceIndex >= block.sentences.length) return null;
+  final sentence = block.sentences[unit.sentenceIndex];
+  if (sentence.startOffset < 0 || sentence.endOffset > block.text.length || sentence.isEmpty) return null;
+  final raw = sentence.of(block.text);
+  if (raw.trim() != unit.text) return null;
+  return (section: section, start: sentence.startOffset + raw.length - raw.trimLeft().length);
+}
+
+final _cited = Expando<Map<String, List<SaidStretch>>>('cited');
+
+/// What the voice says for the numbers that [unit], a sentence of [book] in
+/// [language], cannot do without ("As shown in [34], …"; see citationsSaid),
+/// as stretches of the unit's own text. Found once for a book.
+List<SaidStretch> citedIn(Book book, Speakable unit, {String? language}) {
+  if (!unit.text.contains('[')) return const [];
+  final said = (_cited[book] ??= citationsSaid(book, language: language))[unit.blockId];
+  final at = said == null ? null : _placeOf(book, unit);
+  if (said == null || at == null) return const [];
+  return [
+    for (final r in said)
+      if (r.start >= at.start && r.end <= at.start + unit.text.length)
+        (start: r.start - at.start, end: r.end - at.start, say: r.say),
   ];
 }
 

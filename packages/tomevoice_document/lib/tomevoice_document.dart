@@ -4,6 +4,7 @@
 library;
 
 export 'src/build.dart';
+export 'src/citing.dart';
 export 'src/detect.dart';
 export 'src/encoding.dart';
 export 'src/formats/article.dart';

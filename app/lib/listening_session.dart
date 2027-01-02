@@ -106,7 +106,9 @@ PlaybackScheduler readingScheduler({
       final l = read.layout;
       final line = skippedLine(l.book, unit, rules.skipFor(bookId));
       return respellUnit(unit, rules.sayFor(bookId),
-          presets: on, quiet: line.isNotEmpty ? line : quietStretches(l.book, unit, on, skipped: l.skipped));
+          presets: on,
+          quiet: line.isNotEmpty ? line : quietStretches(l.book, unit, on, skipped: l.skipped),
+          cited: citedIn(l.book, unit, language: language));
     },
     dialogueVoiceOf: () => listen().dialogueVoice,
     pitchOf: (voice) => prefs().pitchOf(voice),

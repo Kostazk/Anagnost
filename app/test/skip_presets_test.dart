@@ -20,6 +20,20 @@ import 'package:tomevoice_spike/rules_screen.dart';
 import 'package:tomevoice_spike/scheduler.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 
+/// A paper whose sentence leans on a number.
+const _paper = '''
+<p>As shown in [1], the gate is older than the wall. Many walls are old [1, 2].</p>
+<p>In the garden behind the old house there was a gate that nobody had opened for thirty years.</p>
+<p>The children who lived beside it had made up a story for each of those years, and told them in turn.</p>
+<p>When the gate was opened at last there was nothing behind it but the garden, and a wall that fell.</p>
+<p>In the garden behind the old house there was a gate that nobody had opened for thirty years or more.</p>
+<h2>References</h2>
+<p>[1] A. Brook and L. Mill (2019) The open gate. Journal of Gates.</p>
+<p>[2] O. Stone (2020) Hinges. Journal of Gates.</p>
+<p>[3] J. Reed (2020) Walls. Journal of Gates.</p>
+<p>[4] T. Vale (2020) Ditches. Journal of Gates.</p>
+''';
+
 /// A Royal Road chapter: a note before it, one inside a sentence, and one
 /// under its own heading after it.
 const _royalRoad = '''
@@ -105,6 +119,23 @@ Respelled _said(ReadingLayout layout, Speakable u, Set<SkipPreset> on) =>
     respellUnit(u, const [], presets: on, quiet: quietStretches(layout.book, u, on, skipped: layout.skipped));
 
 void main() {
+  test('a number its sentence cannot do without is said as what it stands for', () {
+    final layout = ReadingLayout.build(parseTextString('<html><body>$_paper</body></html>', id: 'p', filename: 'p.html', kind: SourceKind.html));
+    Respelled said(int u, {String language = 'en', List<TextStretch> quiet = const []}) =>
+        respellUnit(layout.units[u], const [], quiet: quiet, cited: citedIn(layout.book, layout.units[u], language: language));
+    final first = said(0);
+    expect(first.text, 'As shown in Brook and Mill, “The open gate”, the gate is older than the wall.');
+    // The word said and the page's number go together, and what follows is where it was.
+    final page = layout.units[0].text;
+    expect(first.toOriginal(first.text.indexOf('Brook')), page.indexOf('[1]'));
+    expect(first.toOriginal(first.text.indexOf('older')), page.indexOf('older'));
+    expect(said(1).text, 'Many walls are old.');
+    expect(said(0, quiet: [(start: 0, end: page.length)]).text, isEmpty, reason: 'a line passed over is passed over');
+    final greek = ReadingLayout.build(layout.book);
+    expect(respellUnit(greek.units[0], const [], cited: citedIn(greek.book, greek.units[0], language: 'el')).text,
+        isNot(contains('Brook')));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(ReadingRules.instance.reset);

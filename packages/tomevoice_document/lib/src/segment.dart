@@ -356,11 +356,16 @@ bool _abbreviationContinues(String text, int start, int dot) {
     if (next.isEmpty) return false;
     final c = next.codeUnitAt(0);
     if (_isDigit(c) || _isLower(c) || c == 0x28) return true;
+    // "Brook et al. [28] observed": the number is in the middle of it.
+    if (c == 0x5B && _numberThenOn.matchAsPrefix(text, _skipSpace(text, dot + 1)) != null) return true;
     final word = next.toLowerCase();
     return _titles.contains(word) || _beforeNumbers.contains(word) || _endable.contains(word);
   }
   return false;
 }
+
+/// "[28]", "[3, 7–9]", and the sentence going on after it.
+final _numberThenOn = RegExp(r'\[\d[\d\s,;–—-]*\]\s*(?:[,;:(]|\p{Ll})', unicode: true);
 
 /// The word after [from] (spaces skipped), up to the next space or stop.
 String _nextWord(String text, int from) {

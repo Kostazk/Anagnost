@@ -8,6 +8,7 @@ import 'package:tomevoice_document/tomevoice_document.dart'
         BlockRole,
         Book,
         BookMetadata,
+        SaidStretch,
         Section,
         SourceKind,
         SpeechHintKind,
@@ -19,7 +20,7 @@ import 'package:tomevoice_document/tomevoice_document.dart'
 import 'safe_file.dart';
 import 'skip_presets.dart';
 
-export 'skip_presets.dart' show SkipPreset, defaultPresets, quietStretches;
+export 'skip_presets.dart' show SkipPreset, citedIn, defaultPresets, quietStretches;
 
 /// "Say Zorian as Zor-ee-an": what the voice is told, never what the page
 /// shows. [book] limits it to one book; null is every book.
@@ -529,8 +530,9 @@ final _capital = RegExp(r'\p{Lu}', unicode: true);
 /// [presets] pass over ([quiet]: an author's note, a row of symbols; see
 /// quietStretches), a web address said as its site while [presets] say so
 /// (spelled out, a link went on letter by letter), a bracketed citation
-/// and emoji left out, then the reader's own [rules]. Positions map back to the page
-/// as for [respell]. A sentence left with nothing to say, by the presets or
+/// and emoji left out (but [cited] said, where the sentence cannot do without
+/// it: see citedIn), then the reader's own [rules]. Positions map back to the
+/// page as for [respell]. A sentence left with nothing to say, by the presets or
 /// as it is no more than marks and citations, is said as nothing, and so
 /// passed over.
 Respelled respellUnit(
@@ -538,12 +540,24 @@ Respelled respellUnit(
   List<SayRule> rules, {
   Set<SkipPreset> presets = defaultPresets,
   List<TextStretch> quiet = const [],
+  List<SaidStretch> cited = const [],
 }) {
   final text = unit.text;
   bool fits(TextStretch s) => s.start >= 0 && s.end <= text.length && s.start < s.end;
+  final silent = mergeStretches([...unit.silent, ...quiet].where(fits));
+  // Not where more than the number is passed over, the line it is in.
+  bool heard(SaidStretch c) => !silent.any((s) =>
+      s.start < c.end &&
+      s.end > c.start &&
+      (s.start < c.start && text.substring(s.start, c.start).trim().isNotEmpty ||
+          s.end > c.end && text.substring(c.end, s.end).trim().isNotEmpty));
   final hits = <(int, int, String)>[
-    for (final s in mergeStretches([...unit.silent, ...quiet].where(fits))) (s.start, s.end, ''),
+    for (final c in cited)
+      if (fits((start: c.start, end: c.end)) && heard(c)) (c.start, c.end, c.say),
   ];
+  for (final s in silent) {
+    if (!_overlaps(hits, s.start, s.end)) hits.add((s.start, s.end, ''));
+  }
   for (final h in speechHints(text)) {
     // A citation left out takes the space before it ("before [12], it").
     final start = h.kind == SpeechHintKind.citation && h.start > 0 && text[h.start - 1] == ' ' ? h.start - 1 : h.start;

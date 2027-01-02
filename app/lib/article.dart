@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, doiIn, isDateline, isPassage, isVerseClass, openingDates, repeatedOpening;
+import 'package:tomevoice_document/tomevoice_document.dart' show LegacyEncodingException, countWords, decodeBytes, doiIn, headsReferences, isDateline, isPassage, isVerseClass, openingDates, repeatedOpening;
 
 import 'html_tree.dart';
 import 'sources/net.dart' show Net, friendlyError;
@@ -1763,7 +1763,8 @@ Article extractArticle(String page, {
   final scores = _Scores(doc, fair);
   var root = scores.content(doc);
   _takeBoxesOver(root);
-  final notes = _tidy(root, meta, fair, canonical, keep: scores.best);
+  final notes = _tidy(root, meta, fair, canonical,
+      keep: scores.best, paper: meta.scholarly || meta.doi != null || page.contains('ltx_document'));
   dropBareLinks(root);
   _linkAddresses(root);
   var text = _plainText(root);
@@ -2517,8 +2518,9 @@ const _creditWords = {
 /// when, furniture ("Advertisement"), bits too short to be text, figures
 /// with no caption, and headings left with nothing under them. [keep] (the
 /// block with the most paragraph text) and what holds it always stay. What is
-/// returned are the writer's own notes, taken out, to stand at its end.
-HtmlNode? _tidy(HtmlNode root, _Meta meta, Set<String> fair, Uri url, {HtmlNode? keep}) {
+/// returned are the writer's own notes, taken out, to stand at its end, and of
+/// a [paper] what it cites.
+HtmlNode? _tidy(HtmlNode root, _Meta meta, Set<String> fair, Uri url, {HtmlNode? keep, bool paper = false}) {
   bool kept(HtmlNode e) => keep != null && e.contains(keep);
   _signsToText(root);
   _prune(root, (e) => _isJunk(e, fair) && !kept(e));
@@ -2551,7 +2553,7 @@ HtmlNode? _tidy(HtmlNode root, _Meta meta, Set<String> fair, Uri url, {HtmlNode?
   // its language tag) and Wikipedia's audio mark beside it are not for
   // reading out; nor are the lists at an article's end.
   _prune(root, (e) => (e.attr('lang') ?? '').toLowerCase().contains('fonipa') || (e.tag == 'sup' && e.textContent.trim() == 'ⓘ'));
-  final notes = _dropBackMatter(root, url);
+  final notes = _dropBackMatter(root, url, paper: paper);
   _dropStoryBoxes(root, url, meta.site, kept);
   _raiseMarks(root);
   _markTables(root, kept);
@@ -2725,7 +2727,8 @@ final _ownNotes = RegExp(r'^(explanatory notes|notes|footnotes|notes and (refere
 /// Those of [pieces], a list under a heading of [root], that are the notes its
 /// text points at: by links, up to the last that one leads to (a page's foot
 /// may follow), or by about as many raised numbers. None when it does not.
-List<HtmlNode> _pointedAt(HtmlNode root, List<HtmlNode> pieces, Uri url) {
+/// With [byLinks], by links alone.
+List<HtmlNode> _pointedAt(HtmlNode root, List<HtmlNode> pieces, Uri url, {bool byLinks = false}) {
   final held = [for (final p in pieces) if (p.isElement) ...[p, ...p.elements]];
   final ids = {for (final e in held) e.attr('id') ?? e.attr('name')};
   final linked = <String>{};
@@ -2739,7 +2742,7 @@ List<HtmlNode> _pointedAt(HtmlNode root, List<HtmlNode> pieces, Uri url) {
     final to = _inPage(e.attr('href'), url);
     if (to != null && ids.contains(to.substring(1))) linked.add(to.substring(1));
   }
-  if (linked.isEmpty) return notes > 0 && raised * 2 >= notes ? pieces : const [];
+  if (linked.isEmpty) return !byLinks && notes > 0 && raised * 2 >= notes ? pieces : const [];
   final last = pieces.lastIndexWhere((p) =>
       p.isElement && [p, ...p.elements].any((e) => linked.contains(e.attr('id') ?? e.attr('name'))));
   return pieces.sublist(0, last + 1);
@@ -2748,15 +2751,20 @@ List<HtmlNode> _pointedAt(HtmlNode root, List<HtmlNode> pieces, Uri url) {
 /// Drop each [_backMatter] heading and what it heads: the section it opens
 /// (Wikipedia gives every heading one), or else what follows it up to the
 /// next heading as high. Notes that the text points at ([_ownNotes]) come
-/// back in one box, which is shown small and never read out.
-HtmlNode? _dropBackMatter(HtmlNode root, Uri url) {
+/// back in one box, which is shown small and never read out. So does what a
+/// [paper] cites, for its numbers to lead to.
+HtmlNode? _dropBackMatter(HtmlNode root, Uri url, {bool paper = false}) {
   HtmlNode? kept;
   void drop(HtmlNode h, List<HtmlNode> pieces) {
-    final own = _ownNotes.hasMatch(_headingWords(h)) ? _pointedAt(root, pieces, url) : const <HtmlNode>[];
+    final cites = paper && headsReferences(_headingWords(h));
+    final own = _ownNotes.hasMatch(_headingWords(h)) || cites
+        ? _pointedAt(root, pieces, url, byLinks: cites)
+        : const <HtmlNode>[];
     for (final p in pieces) {
       p.remove();
     }
     if (own.isEmpty) return;
+    if (cites) own.forEach(_onlyTheEntries);
     final box = kept ??= HtmlNode.element('div', {'role': 'doc-endnotes'});
     own.forEach(box.append);
   }
@@ -2798,6 +2806,24 @@ HtmlNode? _dropBackMatter(HtmlNode root, Uri url) {
   }
   return kept;
 }
+
+/// What stands under each entry of a list of references that is none of it:
+/// "Article · PubMed · Google Scholar", "Cited by: §2".
+void _onlyTheEntries(HtmlNode list) {
+  for (final e in list.elements.toList().reversed) {
+    if (identical(e, list)) continue;
+    final says = _clean(e.textContent);
+    if (says.length > 120) continue;
+    if ((e.attr('class') ?? '').contains('ltx_bib_cited') || _lookItUp.hasMatch(says)) e.remove();
+  }
+}
+
+final _lookItUp = RegExp(
+  r'^(?:cited by:.*|(?:[\[(]?(?:article|cas|pubmed(?: central)?|google scholar|mathscinet|math|crossref|cross ref|ads|adsabs|'
+  r'web of science|scopus|view (?:article|abstract|record).{0,40}|download (?:references|citation)|full text|pdf|'
+  r'go to (?:reference|citation).{0,20}|open ?url|find it|free full text)[\])]?[\s·|,;]*)+)$',
+  caseSensitive: false,
+);
 
 /// Whether [e], inside the article, is not part of it (see [_tidy]).
 bool _drop(HtmlNode e, _Stats stats, String? byline) {
