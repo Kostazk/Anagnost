@@ -226,13 +226,13 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: NoteQueueScreen(root: tmp, queue: queue)));
     await tester.enterText(find.byKey(const Key('notes-project')), 'ada/other');
     await tester.enterText(find.byKey(const Key('notes-key')), _madeUp);
-    await tester.ensureVisible(find.text('Connect'));
+    await tester.scrollUntilVisible(find.text('Connect'), 120, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Connect'));
     await io(tester, () => find.textContaining('finds no project').evaluate().isNotEmpty);
     expect(find.textContaining('finds no project “ada/other”'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('notes-project')), 'ada/gate-notes');
-    await tester.ensureVisible(find.text('Connect'));
+    await tester.scrollUntilVisible(find.text('Connect'), 120, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Connect'));
     await io(tester, () => queue.connected);
