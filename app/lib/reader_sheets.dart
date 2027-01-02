@@ -44,7 +44,9 @@ Future<String?> showSentenceActions(
   Iterable<String> around = const [],
   ValueListenable<bool>? known,
   String? watchAt,
+  MarkKind? on,
 }) {
+  const change = 'Its colour, its note, or remove it';
   final guess = guessPhrase(sentence, word);
   final looks = word.isNotEmpty && namesSomething(guess, around: around);
   // Or a name the memory knows, though it looks like none ("the guild").
@@ -106,11 +108,31 @@ Future<String?> showSentenceActions(
                       detail: 'At $watchAt, on YouTube',
                       onTap: () => Navigator.pop(ctx, 'watch'),
                     ),
-                  SheetAction(
-                    icon: Icons.format_quote_rounded,
-                    label: 'Save as a quote',
-                    onTap: () => Navigator.pop(ctx, 'quote'),
-                  ),
+                  // On one there already, what can be done with that one.
+                  on == MarkKind.highlight
+                      ? SheetAction(
+                          icon: Icons.border_color_outlined,
+                          label: 'Change the highlight',
+                          detail: change,
+                          onTap: () => Navigator.pop(ctx, 'mark'),
+                        )
+                      : SheetAction(
+                          icon: Icons.border_color_outlined,
+                          label: 'Highlight',
+                          onTap: () => Navigator.pop(ctx, 'highlight'),
+                        ),
+                  on == MarkKind.quote
+                      ? SheetAction(
+                          icon: Icons.format_quote_rounded,
+                          label: 'Change the quote',
+                          detail: change,
+                          onTap: () => Navigator.pop(ctx, 'mark'),
+                        )
+                      : SheetAction(
+                          icon: Icons.format_quote_rounded,
+                          label: 'Save as a quote',
+                          onTap: () => Navigator.pop(ctx, 'quote'),
+                        ),
                   SheetAction(
                     icon: Icons.bookmark_add_outlined,
                     label: 'Bookmark here',

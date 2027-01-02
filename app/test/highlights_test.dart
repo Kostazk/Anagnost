@@ -449,28 +449,107 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
-    testWidgets('held and drawn over, they are washed meanwhile, and saved', (tester) async {
-      await open(tester);
-      final finger = await tester.startGesture(at(tester, 'box').center);
+    /// A finger held on [from] and drawn to [to].
+    Future<void> draw(WidgetTester tester, String from, String to, {VoidCallback? meanwhile}) async {
+      final finger = await tester.startGesture(at(tester, from).center);
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Save a quote'), findsNothing);
-      await finger.moveTo(at(tester, 'five').center);
+      await finger.moveTo(at(tester, to).center);
       await tester.pump();
-      final lit = <String>[];
-      for (final t in tester.widgetList<Text>(find.byType(Text))) {
-        t.textSpan?.visitChildren((s) {
-          if (s is TextSpan && s.style?.backgroundColor != null) lit.add(s.text ?? '');
-          return true;
-        });
-      }
-      expect(lit, contains('box with five'));
+      meanwhile?.call();
       await finger.up();
       await tester.pumpAndSettle();
-      expect(find.text('Save a quote'), findsOneWidget);
-      await tester.tap(find.text('Save'));
+    }
+
+    test('two runs of words have some in common, or only touch', () {
+      const a = (first: 1, start: 4, last: 2, end: 9);
+      expect(overlap(a, (first: 2, start: 8, last: 2, end: 20)), isTrue);
+      expect(overlap(a, (first: 2, start: 9, last: 2, end: 20)), isFalse);
+      expect(overlap((first: 0, start: 0, last: 1, end: 4), a), isFalse);
+      expect(overlap((first: 0, start: 0, last: 5, end: 1), a), isTrue);
+      expect(joined(a, (first: 2, start: 8, last: 2, end: 20)), (first: 1, start: 4, last: 2, end: 20));
+      expect(joined((first: 1, start: 6, last: 1, end: 8), a), a);
+    });
+
+    testWidgets('held and drawn over, they are washed meanwhile, and highlighted at once, no quote', (tester) async {
+      await open(tester);
+      final lit = <String>[];
+      await draw(tester, 'box', 'five', meanwhile: () {
+        for (final t in tester.widgetList<Text>(find.byType(Text))) {
+          t.textSpan?.visitChildren((s) {
+            if (s is TextSpan && s.style?.backgroundColor != null) lit.add(s.text ?? '');
+            return true;
+          });
+        }
+      });
+      expect(lit, contains('box with five'));
+      expect(find.text('Save a quote'), findsNothing);
+      expect(find.textContaining('Hold it to change its colour'), findsOneWidget);
+      final m = MarkStore.instance.all.single;
+      expect((m.kind, m.text, m.from, m.span, m.colour), (MarkKind.highlight, 'box with five', 8, 1, MarkColour.yellow));
+      expect(Mark.fromJson(m.toJson())!.kind, MarkKind.highlight);
+      await close(tester);
+    });
+
+    testWidgets('drawn on from a highlight, it is one; held, it is changed, or saved as a quote', (tester) async {
+      await open(tester);
+      final store = MarkStore.instance;
+      await draw(tester, 'box', 'five');
+      await store.update(store.all.single.withColour(MarkColour.green).withNote('Mine.'));
+      await tester.pumpAndSettle();
+      await draw(tester, 'five', 'liquor');
+      Mark m = store.all.single;
+      expect((m.text, m.colour, m.note), ('box with five dozen liquor', MarkColour.green, 'Mine.'));
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(store.all.single.text, 'box with five');
+
+      // Elsewhere, a new one, in the colour of the last.
+      await draw(tester, 'quick', 'fox');
+      expect([for (final m in store.all) m.text], ['quick brown fox', 'box with five']);
+      expect(store.all.first.colour, MarkColour.green);
+      await store.remove(store.all.first.id);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      Future<void> hold(String word) async {
+        await tester.longPressAt(at(tester, word).center);
+        await tester.pumpAndSettle();
+      }
+
+      await hold('dozen');
+      expect(find.text('Change the highlight'), findsNothing, reason: 'not on it');
+      expect(find.text('Highlight'), findsOneWidget);
+      await tester.tapAt(const Offset(180, 20));
+      await tester.pumpAndSettle();
+      await hold('with five');
+      expect(find.text('Highlight'), findsNothing);
+      await tester.tap(find.text('Change the highlight'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mine.'), findsOneWidget);
+      expect(find.text('Remove the highlight'), findsOneWidget);
+      await tester.tap(find.text('Save as a quote'));
+      await tester.pumpAndSettle();
+      m = store.all.single;
+      expect((m.kind, m.text, m.colour, m.note), (MarkKind.quote, 'box with five', MarkColour.green, 'Mine.'));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      await hold('with five');
+      await tester.tap(find.text('Change the quote'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove the quote'));
+      await tester.pumpAndSettle();
+      expect(store.all, isEmpty);
+      await close(tester);
+    });
+
+    testWidgets('held still, the whole sentence can be highlighted', (tester) async {
+      await open(tester);
+      await tester.longPressAt(at(tester, 'box').center);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Highlight'));
       await tester.pumpAndSettle();
       final m = MarkStore.instance.all.single;
-      expect((m.text, m.from, m.span), ('box with five', 8, 1));
+      expect((m.kind, m.text, m.from), (MarkKind.highlight, 'Pack my box with five dozen liquor jugs.', null));
       await close(tester);
     });
 

@@ -19,6 +19,20 @@ WordRange wholeSentences(ReadingLayout layout, int first, int last) =>
 /// Whether [r] is sentences and no parts of them.
 bool isWhole(ReadingLayout layout, WordRange r) => r.start == 0 && r.end == layout.units[r.last].text.length;
 
+int _inOrder(int unit, int letter, int otherUnit, int otherLetter) =>
+    unit != otherUnit ? unit.compareTo(otherUnit) : letter.compareTo(otherLetter);
+
+/// Whether [a] and [b] have words in common.
+bool overlap(WordRange a, WordRange b) =>
+    _inOrder(a.first, a.start, b.last, b.end) < 0 && _inOrder(b.first, b.start, a.last, a.end) < 0;
+
+/// From where the first of [a] and [b] begins to where the last of them ends.
+WordRange joined(WordRange a, WordRange b) {
+  final opens = _inOrder(a.first, a.start, b.first, b.start) <= 0 ? a : b;
+  final ends = _inOrder(a.last, a.end, b.last, b.end) >= 0 ? a : b;
+  return (first: opens.first, start: opens.start, last: ends.last, end: ends.end);
+}
+
 /// What [r] says: its sentences a space apart, as a quote is kept.
 String wordsIn(ReadingLayout layout, WordRange r) {
   final all = [for (var u = r.first; u <= r.last; u++) layout.units[u].text].join(' ');

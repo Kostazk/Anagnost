@@ -5,6 +5,18 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## 1.7.0 (2027-01-02)
+
+- **Highlight without saving a quote.** Hold a word and draw across to the last one you want: the words are highlighted
+  as you lift your finger, in the colour you last used, with no window to go through. Drawn on from a highlight, the two
+  become one. Or hold a sentence and choose Highlight for all of it.
+- **Hold a highlight or a quote to change it**: its colour, a note, or remove it, and a highlight can be saved as a quote
+  there. That works in the text, in pages and on a PDF's own pages, also while the voice reads.
+- **Highlights are kept apart from quotes.** They have a tab of their own in Saved, and are not among your quotes, their
+  topics or their files, nor sent to Instapaper. A quote of a few words is made with Save as a quote, as before. What you
+  have saved so far stays as quotes.
+- **A note changed on a quote shows at the next tap** on it, where it could show as it was before.
+
 ## 1.6.1 (2027-01-02)
 
 - **Keep just a few words.** Hold a word and draw across to the last one you want: they light up as you go, and Save

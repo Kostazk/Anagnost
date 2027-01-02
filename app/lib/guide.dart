@@ -98,6 +98,7 @@ const _cards = <GuideCard>[
     [
       (Icons.touch_app_outlined, 'Tap the page to put the bars away, and again to bring them back. In pages, tap the sides to turn.'),
       (Icons.back_hand_outlined, 'Press and hold a sentence to read from there, keep it as a quote, or look a word up in your own dictionaries (Settings > Dictionaries).'),
+      (Icons.border_color_outlined, 'Hold a word and draw across others to highlight them. Hold a highlight to change it.'),
       (Icons.text_fields_rounded, 'Reading settings, at the top: the type, the light and auto-scroll.'),
     ],
   ),

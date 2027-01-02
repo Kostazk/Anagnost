@@ -96,8 +96,7 @@ class _SavedScreenState extends State<SavedScreen> {
   /// Clear [gone], marks of books no longer in the library, together; Undo
   /// puts them back.
   Future<void> _clearGone(List<Mark> gone) async {
-    final quotes = _kind == MarkKind.quote;
-    final what = quotes ? (gone.length == 1 ? 'quote' : 'quotes') : (gone.length == 1 ? 'bookmark' : 'bookmarks');
+    final what = gone.length == 1 ? _kind.name : _kind.many;
     final ok = await confirm(
       context,
       title: 'Clear ${gone.length} $what?',
@@ -148,7 +147,7 @@ class _SavedScreenState extends State<SavedScreen> {
     if (!mounted) return;
     showSnack(
       context,
-      m.kind == MarkKind.quote ? 'Quote removed.' : 'Bookmark removed.',
+      '${m.kind.label} removed.',
       actionLabel: 'Undo',
       onAction: () {
         _back = m.id;
@@ -185,8 +184,8 @@ class _SavedScreenState extends State<SavedScreen> {
     for (final m in marks) {
       byBook.putIfAbsent(m.bookId, () => []).add(m);
     }
-    final quotes = mine.where((m) => m.kind == MarkKind.quote).length;
-    final bookmarks = mine.length - quotes;
+    int count(MarkKind kind) => mine.where((m) => m.kind == kind).length;
+    final highlights = count(MarkKind.highlight);
     // Of books no longer in the library: offered to clear together.
     final gone = widget.bookId != null || !_loaded
         ? const <Mark>[]
@@ -213,8 +212,9 @@ class _SavedScreenState extends State<SavedScreen> {
                 padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.m),
                 child: ChoiceRow<MarkKind>(
                   options: [
-                    (MarkKind.quote, 'Quotes  $quotes'),
-                    (MarkKind.bookmark, 'Bookmarks  $bookmarks'),
+                    (MarkKind.quote, 'Quotes  ${count(MarkKind.quote)}'),
+                    if (highlights > 0 || _kind == MarkKind.highlight) (MarkKind.highlight, 'Highlights  $highlights'),
+                    (MarkKind.bookmark, 'Bookmarks  ${count(MarkKind.bookmark)}'),
                   ],
                   value: _kind,
                   onChanged: (k) => setState(() => _kind = k),
@@ -243,12 +243,16 @@ class _SavedScreenState extends State<SavedScreen> {
                       ? const SizedBox.shrink()
                       : marks.isEmpty
                       ? EmptyState(
-                          icon: _kind == MarkKind.quote ? Icons.format_quote_rounded : Icons.bookmark_border_rounded,
-                          title: q.isNotEmpty
-                              ? 'Nothing matches'
-                              : (_kind == MarkKind.quote ? 'No quotes yet' : 'No bookmarks yet'),
+                          icon: switch (_kind) {
+                            MarkKind.quote => Icons.format_quote_rounded,
+                            MarkKind.bookmark => Icons.bookmark_border_rounded,
+                            MarkKind.highlight => Icons.border_color_outlined,
+                          },
+                          title: q.isNotEmpty ? 'Nothing matches' : 'No ${_kind.many} yet',
                           body: q.isNotEmpty
                               ? 'Try other words.'
+                              : _kind == MarkKind.highlight
+                              ? 'While reading, hold a word and draw across to the last one you want.'
                               : 'Press and hold a sentence while reading, or tap Save on the player or the lock '
                                   'screen while listening.',
                         )
@@ -324,8 +328,7 @@ class _SavedScreenState extends State<SavedScreen> {
   /// How many of what is listed are from books no longer in the library,
   /// with Clear for all of them.
   Widget _goneRow(BuildContext context, List<Mark> gone) {
-    final quotes = _kind == MarkKind.quote;
-    final what = quotes ? (gone.length == 1 ? 'quote is' : 'quotes are') : (gone.length == 1 ? 'bookmark is' : 'bookmarks are');
+    final what = gone.length == 1 ? '${_kind.name} is' : '${_kind.many} are';
     return Padding(
       padding: const EdgeInsets.only(top: Gap.xs),
       child: Material(
@@ -375,7 +378,7 @@ class _SavedScreenState extends State<SavedScreen> {
             child: InkWell(
               borderRadius: BorderRadius.circular(Radii.card / 1.5),
               onTap: () => _open(m),
-              onLongPress: m.kind == MarkKind.quote
+              onLongPress: m.ofWords
                   ? () => showQuoteShare(context, m, cover: book?.shownCover, author: book?.authorLine)
                   : null,
               child: Container(
@@ -393,11 +396,11 @@ class _SavedScreenState extends State<SavedScreen> {
                         children: [
                           Text(
                             m.text,
-                            maxLines: m.kind == MarkKind.quote ? 6 : 2,
+                            maxLines: m.ofWords ? 6 : 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: 'Newsreader',
-                              fontStyle: m.kind == MarkKind.quote ? FontStyle.italic : FontStyle.normal,
+                              fontStyle: m.ofWords ? FontStyle.italic : FontStyle.normal,
                               fontSize: 16,
                               height: 1.4,
                               color: Skin.inkOn(context),
@@ -432,7 +435,7 @@ class _SavedScreenState extends State<SavedScreen> {
                                   style: Skin.meta(context, size: 10),
                                 ),
                               ),
-                              if (m.kind == MarkKind.quote) _colourButton(context, m),
+                              if (m.ofWords) _colourButton(context, m),
                             ],
                           ),
                         ],
@@ -441,13 +444,13 @@ class _SavedScreenState extends State<SavedScreen> {
                     Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (m.kind == MarkKind.quote)
+                        if (m.ofWords)
                           IconButton(
                             tooltip: m.note == null ? 'Add a note' : 'Change the note',
                             icon: Icon(Icons.edit_note_rounded, size: 22, color: Skin.inkSoftOn(context)),
                             onPressed: () => unawaited(_editNote(m)),
                           ),
-                        if (m.kind == MarkKind.quote)
+                        if (m.ofWords)
                           IconButton(
                             tooltip: 'Share',
                             icon: Icon(Icons.ios_share_rounded, size: 20, color: Skin.accentInkOf(context)),
@@ -560,7 +563,11 @@ class BookSavedSection extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(
-                              m.kind == MarkKind.quote ? Icons.format_quote_rounded : Icons.bookmark_rounded,
+                              switch (m.kind) {
+                                MarkKind.quote => Icons.format_quote_rounded,
+                                MarkKind.bookmark => Icons.bookmark_rounded,
+                                MarkKind.highlight => Icons.border_color_outlined,
+                              },
                               size: 18,
                               color: Skin.accentInkOf(context),
                             ),
@@ -575,7 +582,7 @@ class BookSavedSection extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontFamily: 'Newsreader',
-                                      fontStyle: m.kind == MarkKind.quote ? FontStyle.italic : FontStyle.normal,
+                                      fontStyle: m.ofWords ? FontStyle.italic : FontStyle.normal,
                                       fontSize: 15.5,
                                       height: 1.4,
                                       color: Skin.inkOn(context),

@@ -9,8 +9,21 @@ import 'package:tomevoice_document/tomevoice_document.dart';
 import 'safe_file.dart';
 import 'word_range.dart';
 
-/// A quote kept to read again or share, or a bookmark: a place to come back to.
-enum MarkKind { quote, bookmark }
+/// A quote kept to read again or share; a bookmark, a place to come back to;
+/// or words only highlighted where they stand, which are no quote: not among
+/// the quotes, their topics or their files, nor sent to Instapaper. New ones
+/// go at the end: an older version takes a kind it does not know for a quote.
+enum MarkKind {
+  quote('Quote'),
+  bookmark('Bookmark'),
+  highlight('Highlight');
+
+  const MarkKind(this.label);
+  final String label;
+
+  /// "quotes": several of them, in a sentence.
+  String get many => '${name}s';
+}
 
 /// The colour a quote is washed (or underlined) in on the page: the book's
 /// own accent, or one of five highlighter colours. New ones go at the end:
@@ -91,10 +104,14 @@ class Mark {
   /// (LibraryStore.marksShown).
   final DateTime? left;
 
+  /// Whether it is its words, lit on the page: a quote or a highlight.
+  bool get ofWords => kind != MarkKind.bookmark;
+
   /// When it last changed: what wins when two copies of it meet (sync).
   DateTime get changed => edited ?? created;
 
   Mark _with({
+    MarkKind? kind,
     String? bookId,
     String? bookTitle,
     ReadingCursor? at,
@@ -111,7 +128,7 @@ class Mark {
         id: id,
         bookId: bookId ?? this.bookId,
         bookTitle: bookTitle ?? this.bookTitle,
-        kind: kind,
+        kind: kind ?? this.kind,
         at: at ?? this.at,
         text: text,
         created: created,
@@ -130,6 +147,9 @@ class Mark {
       ? _with(clearNote: true, edited: DateTime.now().toUtc())
       : _with(note: note.trim(), edited: DateTime.now().toUtc());
 
+  /// The same words, highlighted until now, as a quote.
+  Mark asQuote() => _with(kind: MarkKind.quote, edited: DateTime.now().toUtc());
+
   /// The same quote washed in [colour].
   Mark withColour(MarkColour colour) => _with(colour: colour, edited: DateTime.now().toUtc());
 
@@ -146,6 +166,7 @@ class Mark {
 
   /// [before], as this one was, with what its reader has changed in it since.
   Mark backAs(Mark before) => before._with(
+        kind: kind,
         note: note,
         clearNote: note == null,
         colour: colour,

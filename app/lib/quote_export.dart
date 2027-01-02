@@ -12,7 +12,8 @@ import 'quote_files_sheet.dart';
 import 'theme.dart';
 import 'ui.dart';
 
-/// One book's quotes, bookmarks and journal, as they go into an export.
+/// One book's quotes (and highlights, among them), bookmarks and journal, as
+/// they go into an export.
 typedef BookQuotes = ({
   String title,
   String author,
@@ -21,19 +22,13 @@ typedef BookQuotes = ({
   List<JournalEntry> journal,
 });
 
-/// What an export from Saved takes, and how its file is named for it.
-enum ExportMarks {
-  quotes('Quotes', 'quotes'),
-  bookmarks('Bookmarks', 'bookmarks'),
-  both('Both', 'quotes and bookmarks');
+/// The kinds of mark, in the order an export says them.
+const _kinds = [MarkKind.quote, MarkKind.highlight, MarkKind.bookmark];
 
-  const ExportMarks(this.label, this.words);
-  final String label;
-  final String words;
-
-  bool get takesQuotes => this != bookmarks;
-  bool get takesBookmarks => this != quotes;
-}
+/// "a", "a and b", "a, b and c".
+String _and(List<String> words) => words.length < 2
+    ? words.join()
+    : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';
 
 /// The quotes and bookmarks to export: every book's ([bookId] null) or one
 /// book's, by book, leaving out what Saved does not show (a shut secret
@@ -66,21 +61,21 @@ Future<List<BookQuotes>> quotesToExport(LibraryStore store, {String? bookId, boo
       (
         title: entries[id]?.title ?? marks.firstOrNull?.bookTitle ?? thoughts[id]?.first.bookTitle ?? '',
         author: entries[id]?.authorLine ?? '',
-        quotes: [for (final m in marks) if (m.kind == MarkKind.quote) m],
+        quotes: [for (final m in marks) if (m.ofWords) m],
         bookmarks: [for (final m in marks) if (m.kind == MarkKind.bookmark) m],
         journal: thoughts[id] ?? const [],
       ),
   ];
 }
 
-/// [books] with only what [what] takes of their marks.
-List<BookQuotes> marksOf(List<BookQuotes> books, ExportMarks what) => [
+/// [books] with only their marks of this [kind]; all of them for null.
+List<BookQuotes> marksOf(List<BookQuotes> books, MarkKind? kind) => [
       for (final b in books)
         (
           title: b.title,
           author: b.author,
-          quotes: what.takesQuotes ? b.quotes : const [],
-          bookmarks: what.takesBookmarks ? b.bookmarks : const [],
+          quotes: [for (final m in b.quotes) if (kind == null || m.kind == kind) m],
+          bookmarks: [for (final m in b.bookmarks) if (kind == null || m.kind == kind) m],
           journal: b.journal,
         ),
     ];
@@ -251,31 +246,25 @@ Future<void> exportQuotes(
   LibraryStore? store,
 }) async {
   int sum(int Function(BookQuotes b) f) => books.fold<int>(0, (n, b) => n + f(b));
-  final quotes = journal ? 0 : sum((b) => b.quotes.length);
-  final bookmarks = journal ? 0 : sum((b) => b.bookmarks.length);
+  final counts = {
+    for (final k in _kinds) k: journal ? 0 : sum((b) => [...b.quotes, ...b.bookmarks].where((m) => m.kind == k).length),
+  }..removeWhere((_, n) => n == 0);
   final entries = journal ? sum((b) => b.journal.length) : 0;
-  if (journal ? entries == 0 : quotes + bookmarks == 0) {
+  if (journal ? entries == 0 : counts.isEmpty) {
     showSnack(context, journal ? 'Nothing in the journal to export.' : 'No quotes or bookmarks to export.');
     return;
   }
-  final choose = quotes > 0 && bookmarks > 0;
-  var what = !choose
-      ? (quotes > 0 ? ExportMarks.quotes : ExportMarks.bookmarks)
-      : switch (start) {
-          MarkKind.quote => ExportMarks.quotes,
-          MarkKind.bookmark => ExportMarks.bookmarks,
-          null => ExportMarks.both,
-        };
+  final choose = counts.length > 1;
+  // Null for all of them.
+  var what = choose ? (counts.containsKey(start) ? start : null) : counts.keys.firstOrNull;
+  Iterable<MarkKind> taken() => counts.keys.where((k) => what == null || k == what);
   final prefs = ListeningPrefs.loaded ?? ListeningPrefs.memory;
   var plain = prefs.exportPlain;
   final known = prefs.exportFolder;
-  String fileName() => exportFileName(name, what: journal ? 'journal' : what.words, plain: plain);
+  String fileName() => exportFileName(name, what: journal ? 'journal' : _and([for (final k in taken()) k.many]), plain: plain);
   String counted() => journal
       ? _count(entries, 'journal entry', 'journal entries')
-      : [
-          if (what.takesQuotes) _count(quotes, 'quote', 'quotes'),
-          if (what.takesBookmarks) _count(bookmarks, 'bookmark', 'bookmarks'),
-        ].join(' and ');
+      : _and([for (final k in taken()) _count(counts[k]!, k.name, k.many)]);
   final how = await showModalBottomSheet<String>(
     context: context,
     sheetAnimationStyle: sheetMotion(context),
@@ -294,8 +283,11 @@ Future<void> exportQuotes(
               if (choose)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.m),
-                  child: ChoiceRow<ExportMarks>(
-                    options: [for (final w in ExportMarks.values) (w, w.label)],
+                  child: ChoiceRow<MarkKind?>(
+                    options: [
+                      for (final k in counts.keys) (k, '${k.label}s'),
+                      (null, counts.length == 2 ? 'Both' : 'All'),
+                    ],
                     value: what,
                     onChanged: (v) => setSheet(() => what = v),
                   ),

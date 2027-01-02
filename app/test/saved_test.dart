@@ -10,6 +10,7 @@ import 'package:tomevoice_document/tomevoice_document.dart' show ReadingCursor, 
 import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/quote_export.dart';
 import 'package:tomevoice_spike/quote_topics.dart';
 import 'package:tomevoice_spike/saved_screen.dart';
 import 'package:tomevoice_spike/speech_service.dart';
@@ -146,6 +147,34 @@ void main() {
     await tester.tap(find.text('Work 2'));
     await tester.pumpAndSettle();
     expect(find.text('The ditch was dry.'), findsOneWidget);
+  });
+
+  testWidgets('highlights are no quotes: a tab of their own, once there are any', (tester) async {
+    ListeningPrefs.reset();
+    addTearDown(ListeningPrefs.reset);
+    await quote('a', 'Gates', 'The gate was green.');
+    await pumpSaved(tester);
+    expect(find.textContaining('Highlights'), findsNothing);
+    await MarkStore.instance.add(
+        bookId: 'a', bookTitle: 'Gates', kind: MarkKind.highlight, at: ReadingCursor.zero, text: 'was green');
+    await pumpSaved(tester);
+    expect(find.text('Quotes  1'), findsOneWidget);
+    expect(find.text('Bookmarks  0'), findsOneWidget);
+    expect(find.text('was green'), findsNothing);
+    await tester.tap(find.text('Highlights  1'));
+    await tester.pumpAndSettle();
+    expect(find.text('was green'), findsOneWidget);
+    expect(find.text('The gate was green.'), findsNothing);
+    final both = await tester.runAsync(() => quotesToExport(store));
+    String said(MarkKind? kind) => exportText(marksOf(both!, kind), spare: true);
+    expect(said(MarkKind.highlight), '# Gates\n\n> was green\n');
+    expect(said(MarkKind.quote), '# Gates\n\n> The gate was green.\n');
+    expect(said(null), allOf(contains('> was green'), contains('> The gate was green.')));
+    await tester.tap(find.byTooltip('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('Highlight removed.'), findsOneWidget);
+    expect(find.text('No highlights yet'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('a heading stays while its book has another quote', (tester) async {

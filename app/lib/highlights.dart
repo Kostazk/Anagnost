@@ -65,7 +65,7 @@ typedef QuoteOn = ({Mark mark, int start, int end});
 /// words, the newer one's colour shows.
 typedef QuotesOn = Map<int, List<QuoteOn>>;
 
-/// The quotes of [layout]'s book on its sentences, for every quote in one of
+/// The quotes and highlights of [layout]'s book on its sentences, for each in one of
 /// its chapters (a web novel's chapter not on the phone has none).
 QuotesOn highlightUnits(ReadingLayout layout, Iterable<Mark> marks) {
   final out = <int, List<QuoteOn>>{};
@@ -73,7 +73,7 @@ QuotesOn highlightUnits(ReadingLayout layout, Iterable<Mark> marks) {
   final chapters = layout.chapters.toSet();
   // Saved newest first: laid oldest first, so the newest is on top.
   for (final m in marks.toList().reversed) {
-    if (m.kind != MarkKind.quote || !chapters.contains(m.at.sectionIndex)) continue;
+    if (!m.ofWords || !chapters.contains(m.at.sectionIndex)) continue;
     _lay(out, layout, m, rangeOfMark(layout, m));
   }
   return out;
@@ -127,14 +127,16 @@ class Highlights extends ChangeNotifier implements ValueListenable<QuotesOn> {
     return first;
   }
 
-  /// The words a finger is being drawn over, washed as the quote they will
-  /// be; null for none.
-  void choose(WordRange? words) {
+  /// The words a finger is being drawn over, washed as they will be, [like]
+  /// this mark (a quote's wash without one); null for none.
+  void choose(WordRange? words, {Mark? like}) {
     _choosing = words;
+    _like = like;
     _update();
   }
 
   WordRange? _choosing;
+  Mark? _like;
 
   QuotesOn _found() {
     final quotes = highlightUnits(layout, MarkStore.instance.forBook(layout.book.id));
@@ -150,6 +152,8 @@ class Highlights extends ChangeNotifier implements ValueListenable<QuotesOn> {
           at: cursorOf(layout.units[r.first]),
           text: '',
           created: DateTime.fromMillisecondsSinceEpoch(0),
+          colour: _like?.colour ?? MarkColour.accent,
+          underline: _like?.underline ?? false,
         ),
         r,
       );
@@ -159,9 +163,10 @@ class Highlights extends ChangeNotifier implements ValueListenable<QuotesOn> {
 
   void _update() {
     final next = _found();
-    if (sameQuotes(next, _value)) return;
+    final same = sameQuotes(next, _value);
+    // Also when they look the same: a note changed is read from here.
     _value = next;
-    notifyListeners();
+    if (!same) notifyListeners();
   }
 
   @override
@@ -292,7 +297,7 @@ List<WashRun> washRuns({
   return out;
 }
 
-/// A tap on a saved quote on the page: its words and note, its colour, and
+/// A tap on a saved quote or a highlight on the page: its words and note, its colour, and
 /// what can be done with it. True when the reader chose to read from it.
 Future<bool> showQuoteActions(BuildContext context, Mark mark, {String? cover, String? author}) async {
   final store = MarkStore.instance;
@@ -365,12 +370,18 @@ Future<bool> showQuoteActions(BuildContext context, Mark mark, {String? cover, S
                   label: shown.note == null ? 'Add a note' : 'Change the note',
                   onTap: () => Navigator.pop(ctx, 'note'),
                 ),
+                if (shown.kind == MarkKind.highlight)
+                  SheetAction(
+                    icon: Icons.format_quote_rounded,
+                    label: 'Save as a quote',
+                    onTap: () => Navigator.pop(ctx, 'quote'),
+                  ),
                 SheetAction(
                     icon: Icons.ios_share_rounded, label: 'Share as a picture', onTap: () => Navigator.pop(ctx, 'share')),
                 SheetAction(icon: Icons.play_arrow_rounded, label: 'Read from here', onTap: () => Navigator.pop(ctx, 'read')),
                 SheetAction(
                   icon: Icons.delete_outline_rounded,
-                  label: 'Remove the quote',
+                  label: 'Remove the ${shown.kind.name}',
                   onTap: () => Navigator.pop(ctx, 'remove'),
                 ),
                 const SizedBox(height: Gap.s),
@@ -386,6 +397,12 @@ Future<bool> showQuoteActions(BuildContext context, Mark mark, {String? cover, S
     case 'note':
       final note = await askNote(context, initial: shown.note ?? '');
       if (note != null) await store.update(shown.withNote(note));
+    case 'quote':
+      await store.update(shown.asQuote());
+      if (context.mounted) {
+        showSnack(context, 'Saved to your quotes.',
+            actionLabel: 'Undo', onAction: () => unawaited(store.update(shown)));
+      }
     case 'share':
       await showQuoteShare(context, shown, cover: cover, author: author);
     case 'read':
@@ -393,7 +410,7 @@ Future<bool> showQuoteActions(BuildContext context, Mark mark, {String? cover, S
     case 'remove':
       await store.remove(shown.id);
       if (context.mounted) {
-        showSnack(context, 'Quote removed.', actionLabel: 'Undo', onAction: () => unawaited(store.restore(shown)));
+        showSnack(context, '${shown.kind.label} removed.', actionLabel: 'Undo', onAction: () => unawaited(store.restore(shown)));
       }
   }
   return false;

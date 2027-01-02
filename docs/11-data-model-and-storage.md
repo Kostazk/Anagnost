@@ -57,7 +57,8 @@ books/<id>/             one folder per book (id: 16 hex digits, or web- and 16 m
   cover.<ext>           an audiobook's cover
   tracks/               an audiobook's audio files; tracks-new/ while they are copied in;
                         never backed up (11.5)
-marks.json              quotes (with colour and note) and bookmarks, for every book; "left"
+marks.json              quotes (with colour and note), bookmarks and, since 1.7.0, highlights
+                        ("kind"), for every book; "left"
                         on those of a book removed from an open shelf (see 11.6); highlights
                         imported from other apps land here too (11.10); since 2.15.0 the
                         colours red and violet, and "underline": true on an underlined quote

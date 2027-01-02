@@ -235,7 +235,7 @@ void main() {
     expect(RegExp(r'^(#|>|- |\*)', multiLine: true).hasMatch(text), isFalse);
     expect(text, isNot(contains('**')));
     // Only the marks asked for.
-    final onlyBookmarks = exportText(marksOf(books, ExportMarks.bookmarks), plain: true);
+    final onlyBookmarks = exportText(marksOf(books, MarkKind.bookmark), plain: true);
     expect(onlyBookmarks, contains('Back here.'));
     expect(onlyBookmarks, isNot(contains('Not a heading')));
     expect(onlyBookmarks, isNot(contains('Persuasion')), reason: 'a book with nothing to export is left out');

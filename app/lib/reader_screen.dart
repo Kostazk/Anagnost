@@ -626,17 +626,17 @@ class _ReaderScreenState extends State<ReaderScreen>
   final _markedUnits = ValueNotifier<Set<int>>(const {});
   final _bookmarkedHere = ValueNotifier<bool>(false);
 
-  /// Saved quotes, washed on the page in their colours.
+  /// Saved quotes and highlights, washed on the page in their colours.
   late final _highlights = Highlights(_l);
 
-  /// A few words held and drawn over, washed as they are, to be kept.
+  /// Words held and drawn over, washed as they are, to be highlighted.
   late final _drag = WordDrag(
     layout: () => _l,
     onShow: (words) {
       if (words != null) unawaited(HapticFeedback.selectionClick());
-      _highlights.choose(words);
+      _highlights.choose(words, like: _likeLast);
     },
-    onPicked: (words) => unawaited(_keepWords(words)),
+    onPicked: (words) => unawaited(_highlight(words)),
   );
 
   /// Pages: turned from outside, and the reader's bars shown over them.
@@ -2327,8 +2327,78 @@ class _ReaderScreenState extends State<ReaderScreen>
     return url == null ? null : (at: clockTime(seconds!), url: url);
   }
 
-  /// A finger drawn over [words]: kept as a quote once looked at, with a note
-  /// if one is written. They stay lit meanwhile.
+  /// What the next highlight looks like: the last one made, in any book;
+  /// yellow before there is one.
+  Mark get _likeLast =>
+      MarkStore.instance.all.where((m) => m.kind == MarkKind.highlight).firstOrNull ??
+      Mark(
+        id: '',
+        bookId: '',
+        bookTitle: '',
+        kind: MarkKind.highlight,
+        at: cursorOf(_l.units.first),
+        text: '',
+        created: DateTime.fromMillisecondsSinceEpoch(0),
+        colour: MarkColour.yellow,
+      );
+
+  /// A finger drawn over [words]: highlighted there and then, and no quote.
+  /// Drawn on from a highlight or across one, the two become one, in the
+  /// colour and with the note it had.
+  Future<void> _highlight(WordRange words) async {
+    if (!mounted || _l.isEmpty) return;
+    final store = MarkStore.instance;
+    final first = !store.all.any((m) => m.kind == MarkKind.highlight);
+    final under = <Mark>[];
+    var all = words;
+    for (final m in store.forBook(_book.id)) {
+      if (m.kind != MarkKind.highlight || !_l.chapters.contains(m.at.sectionIndex)) continue;
+      final there = rangeOfMark(_l, m);
+      if (!overlap(there, words)) continue;
+      under.add(m);
+      all = joined(all, there);
+    }
+    final like = under.firstOrNull ?? _likeLast;
+    final mark = await store.add(
+      bookId: _book.id,
+      bookTitle: _book.metadata.title,
+      kind: MarkKind.highlight,
+      at: cursorOf(_l.units[all.first]),
+      span: all.last - all.first + 1,
+      from: isWhole(_l, all) ? null : all.start,
+      text: wordsIn(_l, all),
+      chapter: _l.chapterTitle(_l.chapterOfUnit(all.first)),
+      note: [for (final m in under) if (m.note != null) m.note!].join('\n'),
+      colour: like.colour,
+      underline: like.underline,
+    );
+    if (under.isNotEmpty) await store.removeAll({for (final m in under) m.id});
+    if (!mounted) return;
+    _highlights.choose(null);
+    showSnack(
+      context,
+      // Said once: how to do more with it.
+      first ? 'Highlighted. Hold it to change its colour, add a note or save it as a quote.' : 'Highlighted.',
+      long: first,
+      actionLabel: 'Undo',
+      onAction: () => unawaited(store.removeAll({mark.id}).then((_) => store.restoreAll(under))),
+    );
+  }
+
+  /// The quote or highlight that [word], held in sentence [unit], is in.
+  Mark? _markOn(int unit, String word) => _highlights.value[unit]
+      ?.where((q) => _l.units[unit].text.substring(q.start, q.end).contains(word))
+      .lastOrNull
+      ?.mark;
+
+  /// What can be done with quote or highlight [m].
+  Future<void> _openMark(Mark m) async {
+    final read = await showQuoteActions(context, m, cover: _cover, author: _book.metadata.authorLine);
+    if (read && mounted) await _reader.goTo(_highlights.startOf(m) ?? unitOfMark(_l, m), play: true);
+  }
+
+  /// [words] kept as a quote once looked at, with a note if one is written.
+  /// They stay lit meanwhile.
   Future<void> _keepWords(WordRange words) async {
     if (!mounted || _l.isEmpty) return;
     _highlights.choose(words);
@@ -2360,6 +2430,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     // ("the guild"): the menu opens at once, its index is asked meanwhile,
     // and the row comes in if so.
     final watch = _videoFrom(unit);
+    final mark = _markOn(unit, word);
     final ask = NameAsk(memoryPath != null &&
             memory &&
             word.isNotEmpty &&
@@ -2376,6 +2447,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       around: around,
       known: ask.known,
       watchAt: watch?.at,
+      on: mark?.kind,
       onSaveAsAudio: () => unawaited(showSaveAsAudio(
         context,
         layout: _l,
@@ -2413,6 +2485,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           onAsk: _talkable ? (q) => unawaited(_talk(first: q)) : null,
           openUrl: _svc.openUrl,
         );
+      case 'highlight':
+        await _highlight(wholeSentences(_l, unit, unit));
+      case 'mark':
+        await _openMark(mark!);
       case 'quote':
         // Widen it to the sentences around, or keep a few of its words; add
         // a note, then keep it.
@@ -3402,9 +3478,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _scrollBars.value = !_scrollBars.value;
       return;
     }
-    unawaited(showQuoteActions(context, m, cover: _cover, author: _book.metadata.authorLine).then((read) {
-      if (read && mounted) unawaited(_reader.goTo(_highlights.startOf(m) ?? unitOfMark(_l, m), play: true));
-    }));
+    unawaited(_openMark(m));
   }
 
   /// This article, as where another was found; null for a book of any other

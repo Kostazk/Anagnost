@@ -254,6 +254,7 @@ void main() {
     await quote('Rice came first. ', note: 'So it did.');
     await quote('Not from there.', book: '00000000000000c1');
     await quote('A place.', kind: MarkKind.bookmark);
+    await quote('Only highlighted.', kind: MarkKind.highlight);
     await paper.sendHighlights(store);
     expect(site.lit, [(7, 'Rice came first.', 'So it did.')]);
     await paper.syncNow(store);

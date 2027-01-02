@@ -634,7 +634,7 @@ void main() {
           .state<ScrollableState>(find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first)
           .position;
       expect(scroll.maxScrollExtent > 0, scrolls, reason: 'the sheet as tall as the screen, or not');
-      final rows = ['Read from here', 'Save as a quote', 'Bookmark here', 'Copy', 'More'];
+      final rows = ['Read from here', 'Highlight', 'Save as a quote', 'Bookmark here', 'Copy', 'More'];
       final before = {for (final r in rows) r: tester.getRect(find.text(r))};
 
       known.value = true;
