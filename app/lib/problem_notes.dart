@@ -95,7 +95,7 @@ class ProblemNote {
   }
 }
 
-/// The reader's own notes on the app (Settings, About, App notes):
+/// The reader's own notes on the app (Settings, About, Report a problem):
 /// kept on the phone, each with a picture of the screen it was written on,
 /// until they copy them out or delete them. Nothing is sent from the app
 /// unless the reader has named a project of theirs for it (note_queue.dart).

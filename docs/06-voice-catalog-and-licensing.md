@@ -295,9 +295,9 @@ What the app says, and its Google Play listing should:
 - Voices on the reader's own key (both builds) send each sentence to the service the
   reader chose, with their key, and to nobody else (§6.9).
 - TomeVoice collects nothing about listening: no account, no analytics. The voice log
-  stays on the phone until the reader shares it. "Report a problem" shows exactly what it
-  would send and opens a GitHub issue (an email in the Play build) for the reader to send
-  themselves.
+  stays on the phone until the reader shares it. "Report a problem" shows the app's log
+  word for word, and shares it with the reader's notes as a file (an email in the Play build)
+  for them to send, or sends them to a private GitHub project of theirs.
 
 ## 6.9 Voices on the reader's own key
 

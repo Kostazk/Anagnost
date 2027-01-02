@@ -133,11 +133,11 @@ errors.jsonl            the local error log (about 50 entries), scrubbed of titl
 work-log.jsonl          what an AI service answered or why it did not, who wrote a summary,
                         books read again and what moved with them; always kept, last 200;
                         no title, text or key; never in a backup
-voice-log.jsonl         2.6.1: the voice log (About > Voice log; off unless voice-log.on is
+voice-log.jsonl         2.6.1: the voice log (About > Report a problem; off unless voice-log.on is
                         there): timings, engine errors and voices, a sentence only as its
                         length and alphabet; last 4000 notes; shared by the reader as a text
                         file; never in a backup
-tap-log.jsonl           2.6.4: the tap log (About > Tap log; off unless tap-log.on is there):
+tap-log.jsonl           2.6.4: the tap log (About > Report a problem; off unless tap-log.on is there):
                         each tap's place in dp, how long held, the app's own button under it
                         (by its name, or a plain name for the reader's own words) and whether
                         it answered, stuck frames; last 3000 notes; shared as a text file;

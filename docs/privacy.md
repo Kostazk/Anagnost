@@ -49,9 +49,9 @@ GitHub, Hugging Face and the sites above see your phone's internet address, as e
 ## Problems
 
 Notes on the app, which you write yourself (by shaking the phone, if you turn that on), stay in the app's own folder with
-a picture of the page each was written on, until you copy their words out or delete them. Nothing of a secret shelf goes in.
-If you name a private project of yours on GitHub for them, in App notes, each is sent there too; deleting one on the phone
+a picture of the page each was written on, until you delete them. Nothing of a secret shelf goes in.
+If you name a private project of yours on GitHub for them, in About, Report a problem, each is sent there too; deleting one on the phone
 does not delete it there.
 
-A problem report is a file you share yourself, with whom you like, or send to that same project. It has the app's errors with titles
+You can also share them as a file, with whom you like. With your notes' words it has the app's log: its errors with titles
 and personal details taken out, your phone's model and its Android version.

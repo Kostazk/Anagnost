@@ -588,7 +588,7 @@ reading aloud.
 
 ## 4.13 The voice log
 
-About → **Voice log** (2.6.1, `voice_log.dart`): for a reader whose voice lags, stops or
+About → Report a problem → **Voice log** (2.6.1, `voice_log.dart`): for a reader whose voice lags, stops or
 goes wrong to share. Off unless turned on; nothing is sent by the app, the reader shares
 it as a text file. It notes how long each start took to be heard (Play, a skip, a change
 of speed or voice), how long each sentence and each piece took to make against how long it

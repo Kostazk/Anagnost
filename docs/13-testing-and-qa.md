@@ -338,8 +338,8 @@ was read wrong" to a fixture:
   gesture, so they get an immediate fix whether or not we ever ship one.
 
 **As built.** The local fix exists (press and hold a word, "Fix how it's said"); the report
-does not. About → Report a problem shows the recent errors from the phone's error log (no
-titles, no text) and opens a filled-in GitHub issue for the reader to send; the Play
+does not. About → Report a problem keeps what the reader writes about the app and shares it
+with the recent errors from the phone's error log (no titles, no text) as a file; the Play
 build opens it as an email instead (`play_build_test`).
 
 ## 13.11 Device flows and the emulator job

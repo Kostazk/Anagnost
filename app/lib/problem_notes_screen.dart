@@ -2,20 +2,22 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'error_log.dart';
 import 'note_queue.dart';
 import 'note_queue_screen.dart';
 import 'prefs.dart';
 import 'problem_notes.dart';
-import 'problem_report.dart' show currentReport, logOf;
+import 'problem_report.dart';
 import 'secret_shelf.dart';
 import 'speech_service.dart';
 import 'store_build.dart';
 import 'tap_log.dart';
+import 'tap_log_sheet.dart';
 import 'theme.dart';
 import 'ui.dart';
+import 'voice_log_sheet.dart';
 
 /// "Reader", "Reading lists", "Listen": a page by its name in the code.
 String pageWords(String name) {
@@ -30,7 +32,7 @@ String pageWords(String name) {
 bool _writing = false;
 
 /// The window to note something about the app in, over whatever is shown: the
-/// phone was shaken, or App notes asked for it. What is being read
+/// phone was shaken, or Report a problem asked for it. What is being read
 /// reads on.
 Future<void> writeProblemNote(BuildContext context) async {
   if (_writing) return;
@@ -76,7 +78,8 @@ Future<void> writeProblemNote(BuildContext context) async {
     );
     if (queue.connected) unawaited(queue.send());
     if (context.mounted) {
-      showSnack(context, queue.connected ? 'Kept, and on its way to GitHub' : 'Note kept, with the others in Settings, About');
+      showSnack(
+          context, queue.connected ? 'Kept, and on its way to GitHub' : 'Note kept, in Settings, About, Report a problem');
     }
   } finally {
     _writing = false;
@@ -247,14 +250,11 @@ class _Thumb extends StatelessWidget {
       );
 }
 
-/// Settings, About, App notes.
+/// Settings, About, Report a problem: what the reader noticed about the app,
+/// written here or wherever they were, where it goes, and the logs that help
+/// to find out why.
 class ProblemNotesScreen extends StatelessWidget {
   const ProblemNotesScreen({super.key});
-
-  Future<void> _copy(BuildContext context, List<ProblemNote> notes) async {
-    await Clipboard.setData(ClipboardData(text: ProblemNotes.asText(notes)));
-    if (context.mounted) showSnack(context, notes.length == 1 ? 'Copied' : '${notes.length} notes copied');
-  }
 
   Future<void> _clear(BuildContext context, int many) async {
     final yes = await showDialog<bool>(
@@ -285,21 +285,15 @@ class ProblemNotesScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ScreenTopBar(
-                      title: 'App notes',
+                      title: 'Report a problem',
                       onBack: () => Navigator.of(context).maybePop(),
                       actions: [
-                        if (notes.isNotEmpty) ...[
-                          IconButton(
-                            tooltip: 'Copy all',
-                            onPressed: () => unawaited(_copy(context, notes)),
-                            icon: const Icon(Icons.copy_rounded),
-                          ),
+                        if (notes.isNotEmpty)
                           IconButton(
                             tooltip: 'Delete all',
                             onPressed: () => unawaited(_clear(context, notes.length)),
                             icon: const Icon(Icons.delete_outline_rounded),
                           ),
-                        ],
                       ],
                     ),
                     Expanded(
@@ -311,19 +305,47 @@ class ProblemNotesScreen extends StatelessWidget {
                             padding: EdgeInsets.fromLTRB(
                                 Gap.page, 0, Gap.page, Gap.xxl + MediaQuery.viewPaddingOf(context).bottom),
                             children: [
-                              const _ShakeSwitch(),
-                              if (!playBuild) const _Sending(),
                               const SizedBox(height: Gap.s),
                               Align(
                                 alignment: Alignment.centerLeft,
-                                child: TextButton.icon(
+                                child: FilledButton.icon(
                                   onPressed: () => unawaited(writeProblemNote(context)),
                                   icon: const Icon(Icons.edit_outlined, size: 18),
-                                  label: const Text('Write one now'),
+                                  label: const Text('Write a note'),
                                 ),
                               ),
                               const SizedBox(height: Gap.m),
-                              for (final n in notes) _row(context, n),
+                              const _ShakeSwitch(),
+                              if (!playBuild) const _Sending(),
+                              _Row(
+                                title: playBuild ? 'Open as an email' : 'Share as a file',
+                                subtitle: notes.isEmpty
+                                    ? 'The app’s log, to whoever you choose'
+                                    : 'Your notes and the app’s log, to whoever you choose',
+                                onTap: () => unawaited(shareReport(context, notes)),
+                              ),
+                              if (notes.isNotEmpty) ...[
+                                const SizedBox(height: Gap.l),
+                                const SectionTitle('Your notes'),
+                                for (final n in notes) _row(context, n),
+                              ],
+                              const SizedBox(height: Gap.l),
+                              const SectionTitle('Logs'),
+                              _Row(
+                                title: 'The app’s log',
+                                subtitle: 'Errors, and what it did lately: what goes with your notes',
+                                onTap: () => unawaited(_see(context)),
+                              ),
+                              _Row(
+                                title: 'Voice log',
+                                subtitle: 'To turn on for a voice that lags or goes wrong',
+                                onTap: () => unawaited(showVoiceLog(context)),
+                              ),
+                              _Row(
+                                title: 'Tap log',
+                                subtitle: 'To turn on for buttons that need tapping again and again',
+                                onTap: () => unawaited(showTapLog(context)),
+                              ),
                             ],
                           ),
                         ),
@@ -336,6 +358,11 @@ class ProblemNotesScreen extends StatelessWidget {
           ),
         ),
       );
+
+  Future<void> _see(BuildContext context) async {
+    final log = logOf(await currentReport());
+    if (context.mounted) await _showLog(context, log);
+  }
 
   Widget _row(BuildContext context, ProblemNote n) {
     final file = ProblemNotes.instance.fileOf(n);
@@ -385,6 +412,38 @@ class ProblemNotesScreen extends StatelessWidget {
   }
 }
 
+/// A line of the page that leads on.
+class _Row extends StatelessWidget {
+  const _Row({required this.title, required this.subtitle, required this.onTap});
+
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.m),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Skin.ui(size: 16, color: Skin.inkOn(context))),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: Skin.ui(size: 13.5, color: Skin.inkSoftOn(context))),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Skin.inkSoftOn(context)),
+            ],
+          ),
+        ),
+      );
+}
+
 /// Where they are sent, and what has not gone; or that they can be.
 class _Sending extends StatelessWidget {
   const _Sending();
@@ -398,37 +457,18 @@ class _Sending extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        _Row(
+          title: 'Send them to GitHub',
+          subtitle: queue.connected
+              ? [
+                  'To ${queue.project}',
+                  if (waiting > 0) queue.sending ? 'Sending…' : '$waiting waiting',
+                ].join(' · ')
+              : 'To a private project of yours, each as an issue',
           onTap: root == null
               ? null
-              : () => unawaited(Navigator.of(context)
-                  .push(MaterialPageRoute<void>(builder: (_) => NoteQueueScreen(root: root)))),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gap.m),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Send them to GitHub', style: Skin.ui(size: 16, color: Skin.inkOn(context))),
-                      const SizedBox(height: 2),
-                      Text(
-                        queue.connected
-                            ? [
-                                'To ${queue.project}',
-                                if (waiting > 0) queue.sending ? 'Sending…' : '$waiting waiting',
-                              ].join(' · ')
-                            : 'To a private project of yours, each as an issue',
-                        style: Skin.ui(size: 13.5, color: Skin.inkSoftOn(context)),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right_rounded, color: Skin.inkSoftOn(context)),
-              ],
-            ),
-          ),
+              : () => unawaited(
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NoteQueueScreen(root: root)))),
         ),
         if (queue.connected && problem != null)
           Text(problem, style: Skin.ui(size: 13.5, color: Skin.dangerOn(context))),

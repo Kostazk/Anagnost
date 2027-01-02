@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_spike/ai/ai_client.dart';
 import 'package:tomevoice_spike/ai/ai_keys.dart';
 import 'package:tomevoice_spike/error_log.dart';
+import 'package:tomevoice_spike/problem_notes.dart';
 import 'package:tomevoice_spike/problem_report.dart';
 import 'package:tomevoice_spike/settings_screen.dart';
 import 'package:tomevoice_spike/work_log.dart';
@@ -321,7 +322,7 @@ void main() {
       expect(deviceName((android: '14', sdk: 34, maker: 'Xiaomi', model: 'Xiaomi 13')), 'Xiaomi 13');
     });
 
-    testWidgets('About shows the report word for word, and only shares it', (tester) async {
+    testWidgets('Report a problem shows the log word for word, and shares it with the notes, nothing else', (tester) async {
       final dir = Directory.systemTemp.createTempSync('tv_report');
       addTearDown(() => dir.deleteSync(recursive: true));
       final calls = <MethodCall>[];
@@ -344,27 +345,52 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Privacy'), findsOneWidget);
 
+      for (final moved in ['App notes', 'Voice log', 'Tap log']) {
+        expect(find.text(moved), findsNothing, reason: 'on the one page');
+      }
+
+      final notes = ProblemNotes.instance;
+      addTearDown(notes.reset);
       await tester.scrollUntilVisible(find.text('Report a problem'), 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Report a problem'));
       await tester.pumpAndSettle();
-      final shown = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+      final page = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Tap log'), 100, scrollable: page);
+      expect(find.text('Voice log'), findsOneWidget);
+      await tester.tap(find.text('The app’s log'));
+      await tester.pumpAndSettle();
       final report = problemReport(
         version: '1.3.0',
         device: (android: '14', sdk: 34, maker: 'Nothing', model: 'A059'),
         errors: log.entries,
       );
-      expect(shown, '${report.title}\n\n${report.body}');
+      final shown = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+      expect(shown, logOf(report));
       expect(shown, contains('Bad state: the last one'));
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
       // Nothing has gone anywhere yet.
       expect(calls.where((c) => c.method == 'openUrl' || c.method == 'shareFile'), isEmpty);
 
-      await tester.tap(find.text('Share'));
+      Future<String> share() async {
+        calls.clear();
+        await tester.scrollUntilVisible(find.text('Share as a file'), -100, scrollable: page);
+        await tester.tap(find.text('Share as a file'));
+        await tester.pumpAndSettle();
+        expect(calls.where((c) => c.method == 'openUrl'), isEmpty);
+        return File((calls.singleWhere((c) => c.method == 'shareFile').arguments as Map)['path'] as String)
+            .readAsStringSync();
+      }
+
+      expect(await share(), allOf(startsWith('Problem in Anagnost 1.3.0\n\n### What happened\n\nNo note was written.'),
+          endsWith(shown)));
+      await notes.add('The bar covers the last line.', where: 'Reader');
       await tester.pumpAndSettle();
-      final shared = calls.singleWhere((c) => c.method == 'shareFile').arguments as Map;
-      expect(File(shared['path'] as String).readAsStringSync(), shown);
-      expect(calls.where((c) => c.method == 'openUrl'), isEmpty);
-      expect(find.byType(SelectableText), findsNothing);
+      expect(find.text('Your notes'), findsOneWidget);
+      expect(await share(), allOf(contains('### What happened\n\nThe bar covers the last line.\n('), endsWith(shown)));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
     });
   });
 }

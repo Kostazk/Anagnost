@@ -40,7 +40,6 @@ import 'play_update.dart';
 import 'premium.dart';
 import 'prefs.dart';
 import 'problem_notes_screen.dart';
-import 'problem_report.dart';
 import 'quote_files_sheet.dart';
 import 'reading_lists_screen.dart';
 import 'relayout.dart';
@@ -60,8 +59,6 @@ import 'voice_settings_screen.dart';
 import 'ui.dart';
 import 'updates.dart';
 import 'update_flow.dart';
-import 'tap_log_sheet.dart';
-import 'voice_log_sheet.dart';
 import 'voices.dart';
 import 'wallpaper_colours.dart';
 import 'store_build.dart';
@@ -2270,30 +2267,10 @@ class _AboutScreenState extends State<AboutScreen> {
                       _Link(
                         icon: Icons.bug_report_outlined,
                         title: 'Report a problem',
-                        subtitle: playBuild
-                            ? 'See every word it would say, then send it yourself by email'
-                            : 'See every word it would say, then share it yourself',
-                        onTap: () => unawaited(showProblemReport(context)),
-                      ),
-                      _Link(
-                        icon: Icons.edit_note_rounded,
-                        title: 'App notes',
-                        subtitle: 'Write down what you notice as you notice it, by shaking the phone',
+                        subtitle: 'Write down what you notice, and send it if you like',
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(builder: (_) => const ProblemNotesScreen()),
                         ),
-                      ),
-                      _Link(
-                        icon: Icons.graphic_eq_rounded,
-                        title: 'Voice log',
-                        subtitle: 'For a voice that lags or goes wrong: notes what it does, for you to share',
-                        onTap: () => unawaited(showVoiceLog(context)),
-                      ),
-                      _Link(
-                        icon: Icons.touch_app_outlined,
-                        title: 'Tap log',
-                        subtitle: 'For buttons that need tapping again and again: notes your taps, for you to share',
-                        onTap: () => unawaited(showTapLog(context)),
                       ),
                       // Every ad format with Google's test ads: the Play
                       // build as the test app only (ads/ads_lab_screen.dart).

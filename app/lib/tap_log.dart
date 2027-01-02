@@ -10,7 +10,7 @@ export 'note_log.dart' show LogEvent;
 
 /// The tap log: where the reader's finger came down, how long it stayed,
 /// what was under it and whether that answered, for a reader whose taps go
-/// unanswered to share (About > Tap log). Off unless they turn it on;
+/// unanswered to share (About > Report a problem > Tap log). Off unless they turn it on;
 /// nothing is ever sent from the app.
 ///
 /// The app's own buttons (rows, sheet actions, round buttons, pills, Play)

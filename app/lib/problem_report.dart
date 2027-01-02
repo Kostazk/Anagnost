@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,12 +5,10 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'error_log.dart';
 import 'note_log.dart';
-import 'note_queue.dart';
 import 'our_app.dart';
 import 'problem_notes.dart';
 import 'speech_service.dart';
 import 'store_build.dart';
-import 'theme.dart';
 import 'ui.dart';
 import 'work_log.dart';
 
@@ -193,218 +190,47 @@ Future<ProblemReport> currentReport() async {
   return playBuild ? errors : withWork(errors, WorkLog.instance.events);
 }
 
-/// About > Report a problem: the whole report, word for word as it would be
-/// sent, and a button that shares it, for the reader to send wherever they
-/// choose (the Play version opens it as an email), or sends it where their
-/// notes on the app go (note_queue.dart). Nothing is sent unless they send it.
-Future<void> showProblemReport(BuildContext context) async {
-  final report = await currentReport();
-  if (!context.mounted) return;
-  await showModalBottomSheet<void>(
-    context: context,
-    sheetAnimationStyle: sheetMotion(context),
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => ProblemReportSheet(report: report),
-  );
+/// [report] with [notes] for what happened, the newest first, as many as are
+/// within [most] letters: an email's address holds no more.
+ProblemReport withNotes(ProblemReport report, List<ProblemNote> notes, {int? most}) {
+  var some = notes;
+  var said = ProblemNotes.asText(some);
+  while (most != null && said.length > most && some.length > 1) {
+    some = some.sublist(0, some.length - 1);
+    said = ProblemNotes.asText(some);
+  }
+  if (most != null && said.length > most) said = '${said.substring(0, most)}…';
+  return (title: report.title, body: report.body.replaceFirst(_sayWhat, said.isEmpty ? 'No note was written.' : said));
 }
 
-/// The report as it would be sent, with Copy and Share, and Send for a reader
-/// whose notes go to a project of theirs.
-class ProblemReportSheet extends StatefulWidget {
-  const ProblemReportSheet({super.key, required this.report, this.queue});
-
-  final ProblemReport report;
-
-  /// One of a test's own.
-  final NoteQueue? queue;
-
-  @override
-  State<ProblemReportSheet> createState() => _ProblemReportSheetState();
-}
-
-class _ProblemReportSheetState extends State<ProblemReportSheet> {
-  late final _queue = widget.queue ?? NoteQueue.instance;
-  final _words = TextEditingController();
-  late bool _others = _queue.unsent > 0;
-
-  ProblemReport get report => widget.report;
-
-  @override
-  void dispose() {
-    _words.dispose();
-    super.dispose();
-  }
-
-  String get _text {
-    final said = _words.text.trim();
-    return '${report.title}\n\n${said.isEmpty ? report.body : report.body.replaceFirst(_sayWhat, said)}';
-  }
-
-  Future<void> _send(BuildContext context) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final said = _words.text.trim();
-    Navigator.of(context).pop();
-    await ProblemNotes.instance.add(
-      said.isEmpty ? report.title : said,
-      version: ErrorLog.instance.version,
-      log: logOf(report),
-      waiting: true,
-    );
-    unawaited(_others ? _queue.sendAll() : _queue.send());
-    showSnackOn(messenger, 'On its way to GitHub. App notes shows when it is there.');
-  }
-
-  Future<void> _copy(BuildContext context) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    await Clipboard.setData(ClipboardData(text: _text));
-    if (!context.mounted) return;
-    Navigator.of(context).pop();
-    showSnackOn(messenger, 'Copied. Paste it wherever you like to send it.');
-  }
-
-  Future<void> _share(BuildContext context) async {
-    const svc = SpeechService();
-    try {
-      final dir = await svc.shareDir();
-      if (dir == null) throw const FileSystemException('there is nowhere to put the file');
-      final file = File('$dir/${report.title}.txt')..writeAsStringSync(_text, flush: true);
+/// Report a problem > Share as a file: the reader's notes and the app's log,
+/// to whoever they choose (the Play version opens them as an email). Nothing
+/// is sent unless they send it.
+Future<void> shareReport(BuildContext context, List<ProblemNote> notes) async {
+  const svc = SpeechService();
+  final now = await currentReport();
+  final report = playBuild && notes.isEmpty ? now : withNotes(now, notes, most: playBuild ? 1500 : null);
+  final text = '${report.title}\n\n${report.body}';
+  var gone = false;
+  try {
+    if (playBuild) {
+      gone = await svc.openUrl(reportLink(report).toString());
+    } else if (await svc.shareDir() case final dir?) {
+      final file = File('$dir/${report.title}.txt')..writeAsStringSync(text, flush: true);
       await svc.shareFile(file.path, mime: 'text/plain', text: report.title);
-      if (context.mounted) Navigator.of(context).pop();
-    } on Object {
-      if (context.mounted) showSnack(context, 'The phone could not share it. Copy the report instead.');
+      gone = true;
     }
+  } on Object {
+    // Said below.
   }
-
-  Future<void> _open(BuildContext context) async {
-    final opened = await const SpeechService().openUrl(reportLink(report).toString());
-    if (!context.mounted) return;
-    if (opened) {
-      Navigator.of(context).pop();
-    } else {
-      showSnack(context, 'No email app on this phone would open it. Copy the report and send it to $reportEmail.');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sends = !playBuild && _queue.connected;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SheetHeader('Report a problem', subtitle: sends ? null : 'Nothing is sent from here'),
-              // All but the buttons scrolls: there is a keyboard under them.
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-                        child: Text(
-                          playBuild
-                              ? 'This is the whole report, word for word. Open it as an email and it is filled '
-                                  'in there, for you to read, change and send yourself.'
-                              : sends
-                                  ? 'What happened, and under it the app’s log, word for word. '
-                                      'Send puts both in ${_queue.project}.'
-                                  : 'This is the whole report, word for word. Share it with whoever can help, '
-                                      'or copy it to change it first.',
-                          style: Skin.ui(size: 14, weight: FontWeight.w400, color: Skin.inkSoftOn(context))
-                              .copyWith(height: 1.4),
-                        ),
-                      ),
-                      const SizedBox(height: Gap.m),
-                      if (sends)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-                          child: TextField(
-                            key: const Key('report-words'),
-                            autofillHints: null,
-                            controller: _words,
-                            minLines: 2,
-                            maxLines: 4,
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: InputDecoration(
-                              hintText: 'What were you doing, and what went wrong?',
-                              enabledBorder: linesBox(Theme.of(context).inputDecorationTheme.enabledBorder),
-                              focusedBorder: linesBox(Theme.of(context).inputDecorationTheme.focusedBorder),
-                            ),
-                          ),
-                        ),
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: Gap.l),
-                        padding: const EdgeInsets.all(Gap.m),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(Radii.row),
-                          border: Border.all(color: Skin.outlineOn(context)),
-                        ),
-                        child: SelectableText(
-                          sends ? logOf(report) : _text,
-                          style: Skin.ui(size: 12.5, weight: FontWeight.w400, color: Skin.inkOn(context), tabular: true)
-                              .copyWith(height: 1.45),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (sends && _queue.unsent > 0)
-                CheckboxListTile(
-                  value: _others,
-                  onChanged: (on) => setState(() => _others = on ?? false),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(_queue.unsent == 1
-                      ? 'With the app note not sent yet'
-                      : 'With the ${_queue.unsent} app notes not sent yet'),
-                ),
-              if (sends)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, 0),
-                  child: FilledButton.icon(
-                    onPressed: () => unawaited(_send(context)),
-                    icon: const Icon(Icons.upload_rounded, size: 18),
-                    label: const Text('Send'),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.m),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => unawaited(_copy(context)),
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        label: const Text('Copy'),
-                      ),
-                    ),
-                    const SizedBox(width: Gap.m),
-                    Expanded(
-                      child: sends
-                          ? OutlinedButton.icon(
-                              onPressed: () => unawaited(_share(context)),
-                              icon: const Icon(Icons.share_rounded, size: 18),
-                              label: const Text('Share'),
-                            )
-                          : FilledButton.icon(
-                              onPressed: () => unawaited(playBuild ? _open(context) : _share(context)),
-                              icon: const Icon(playBuild ? Icons.mail_outline_rounded : Icons.share_rounded, size: 18),
-                              label: const Text(playBuild ? 'Open as email' : 'Share'),
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  if (gone) return;
+  await Clipboard.setData(ClipboardData(text: text));
+  if (!context.mounted) return;
+  showSnack(
+    context,
+    playBuild
+        ? 'No email app on this phone would open it, so it is copied. Send it to $reportEmail.'
+        : 'The phone could not share it, so it is copied. Paste it wherever you like.',
+    long: true,
+  );
 }

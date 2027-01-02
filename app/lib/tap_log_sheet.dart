@@ -6,7 +6,7 @@ import 'tap_log.dart';
 import 'ui.dart' show sheetMotion;
 import 'voice_log_sheet.dart' show voiceLogHeader;
 
-/// About > Tap log: turn it on, see what it says so far, share it as a file
+/// About > Report a problem > Tap log: turn it on, see what it says so far, share it as a file
 /// (to whoever is helping with buttons that do not answer), or clear it.
 /// Nothing is sent from the app.
 Future<void> showTapLog(BuildContext context) {

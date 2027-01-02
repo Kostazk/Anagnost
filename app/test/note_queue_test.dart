@@ -1,6 +1,6 @@
 // Notes on the app sent on as issues of the reader's own private project: what
 // is sent, never to a public one, never twice, waiting while it cannot go; and
-// the pages that set it up and send a report. GitHub is a server on this
+// the page that sets it up. GitHub is a server on this
 // machine.
 
 import 'dart:convert';
@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tomevoice_spike/note_queue.dart';
 import 'package:tomevoice_spike/note_queue_screen.dart';
 import 'package:tomevoice_spike/problem_notes.dart';
-import 'package:tomevoice_spike/problem_report.dart';
 import 'package:tomevoice_spike/secrets.dart';
 
 const _madeUp = 'made-up-key-for-tests-0123456789';
@@ -238,43 +237,5 @@ void main() {
     await io(tester, () => queue.connected);
     expect(find.text('ada/gate-notes'), findsOneWidget);
     expect(find.byKey(const Key('notes-key')), findsNothing);
-  });
-
-  testWidgets('a report is sent from its own page, with the notes from before', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 780);
-    addTearDown(tester.view.reset);
-    final report = problemReport(version: '1.6.0', errors: const []);
-    await tester.runAsync(() async {
-      await notes.add('From before.');
-      await connect();
-    });
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showModalBottomSheet<void>(
-                context: context, isScrollControlled: true, builder: (_) => ProblemReportSheet(report: report, queue: queue)),
-            child: const Text('open'),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Send puts both in ada/gate-notes.'), findsOneWidget);
-    expect(find.text('With the app note not sent yet'), findsOneWidget);
-    // With the keyboard up there is still room for all of it.
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await tester.enterText(find.byKey(const Key('report-words')), 'It closed by itself.');
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Send'));
-    await io(tester, () => hub.issues.length == 2 && queue.waiting == 0 && !queue.sending);
-    expect({for (final i in hub.issues) i['title']}, {'From before.', 'It closed by itself.'});
-    final sent = hub.issues.firstWhere((i) => i['title'] == 'It closed by itself.');
-    expect(sent['body'], contains('### This phone'));
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 12));
   });
 }

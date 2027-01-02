@@ -8,7 +8,7 @@ import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
 
-/// A log's sheet (About > Voice log, About > Tap log): turn it on, see what
+/// A log's sheet (About > Report a problem > Voice log, Tap log): turn it on, see what
 /// it says so far, share it as a file (to whoever is helping), or clear it.
 /// Nothing is sent from the app.
 class NoteLogSheet extends StatefulWidget {

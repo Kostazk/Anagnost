@@ -14,6 +14,7 @@ import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/neural_voices.dart';
 import 'package:tomevoice_spike/our_app.dart' show repository;
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/problem_notes.dart';
 import 'package:tomevoice_spike/problem_report.dart';
 import 'package:tomevoice_spike/settings_screen.dart';
 import 'package:tomevoice_spike/sources/source_store.dart';
@@ -143,7 +144,7 @@ void main() {
       expect(texts, isNot(contains('Source code')));
       expect(texts.where((t) => t.contains('GitHub') || t.contains('github')), isEmpty);
       expect(texts, contains('Privacy'));
-      expect(texts, contains('See every word it would say, then send it yourself by email'));
+      expect(texts, contains('Report a problem'));
       expect(privacyUrl, isNot(contains('github')));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
@@ -178,6 +179,17 @@ void main() {
     expect(mail, startsWith('mailto:$reportEmail?subject=Problem%20in%20Anagnost%202.2.0&body='));
     expect(mail, contains('Line%20one%0AA%20%26%20B%20%2B%20C'));
     expect(mail, isNot(contains('+')));
+  });
+
+  test('an email takes the newest of the notes, as many as it has room for', () {
+    final report = problemReport(version: '2.2.0', errors: const []);
+    final notes = [
+      for (var i = 9; i > 0; i--) ProblemNote(at: DateTime(2027, 1, i), words: 'Note $i ${'about the bar ' * 20}'),
+    ];
+    final body = withNotes(report, notes, most: 1500).body;
+    expect(body, allOf(contains('Note 9 '), contains('Note 8 '), isNot(contains('Note 1 '))));
+    expect(body.length, lessThan(report.body.length + 1500));
+    expect(withNotes(report, notes).body, contains('Note 1 '));
   });
 
   test("the source code of this version, for the Play version's licences page", () {

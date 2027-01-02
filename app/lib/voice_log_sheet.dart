@@ -8,7 +8,7 @@ import 'speech_service.dart';
 import 'ui.dart' show sheetMotion;
 import 'voice_log.dart';
 
-/// About > Voice log: turn it on, see what it says so far, share it as a
+/// About > Report a problem > Voice log: turn it on, see what it says so far, share it as a
 /// file (to whoever is helping with a voice that lags or goes wrong), or
 /// clear it. Nothing is sent from the app.
 Future<void> showVoiceLog(BuildContext context) => showModalBottomSheet<void>(

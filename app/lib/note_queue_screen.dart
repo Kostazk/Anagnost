@@ -8,7 +8,7 @@ import 'speech_service.dart';
 import 'theme.dart';
 import 'ui.dart';
 
-/// App notes > Send them to GitHub: the reader's own project there, and the
+/// Report a problem > Send them to GitHub: the reader's own project there, and the
 /// key they made for it.
 class NoteQueueScreen extends StatefulWidget {
   const NoteQueueScreen({super.key, required this.root, this.queue});
