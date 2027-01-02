@@ -120,7 +120,8 @@ listener ([Whisper](https://github.com/openai/whisper) tiny, 42 MB) hears the re
 little ahead of you, and what it hears is lined up with the text. It need not hear every word right, only
 enough of them in order.
 
-So the recording is lit as it is read, can be tapped, sped up and left at a sentence, like any voice. It
+So the recording is lit as it is read, can be tapped, sped up and left at a sentence, like any voice. Music
+the site has put before the first word or after the last is passed over. It
 plays before all of it has arrived, and is deleted when the article is finished.
 
 *Where it stops:* a recording that says something else than the text (an interview about it, say) plays,

@@ -69,6 +69,64 @@ void main() {
     expect(m.following.stretches[1]!.from / 1000, closeTo(read.starts[1]!, .6));
   });
 
+  group("a site's own music", () {
+    Future<(RecordingMatch, MadeReading, Following?)> heardOf(List<String> sentences,
+        {Set<int> leftOut = const {}, String before = '', bool drawnBack = true}) async {
+      final read = MadeReading(sentences,
+          leftOut: leftOut, before: before, music: (before: 3.3, after: 6), drawnBack: drawnBack);
+      final m = matchOf(sentences, read);
+      Following? first;
+      while (await m.step(early: (now) => first ??= now)) {}
+      return (m, read, first);
+    }
+
+    test('before the first word and after the last is not played', () async {
+      final sentences = madeSentences(50);
+      final (m, read, first) = await heardOf(sentences);
+      final f = m.following;
+      expect(f.known, everyElement(isTrue));
+      expectPlaced(f, read);
+      expect(f.stretches.first!.from / 1000, inInclusiveRange(read.starts[0]! - .2, read.starts[0]! + .01));
+      // All of the last word, and little after it.
+      final over = read.words.last.end;
+      expect(f.stretches.last!.to / 1000, inInclusiveRange(over, over + .5));
+      // Whoever waits for the first sentence has it without them too.
+      expect(first!.stretches[0]!.from, f.stretches[0]!.from);
+
+      // And so it is when it is opened again, with nothing listened to.
+      final kept = Heard.fromJson(jsonDecode(jsonEncode(m.heard.toJson())), read.seconds)!;
+      final again = matchOf(sentences, read, heard: kept);
+      expect(again.following.stretches, f.stretches);
+    });
+
+    test('is passed over before what it says ahead of the text', () async {
+      final sentences = madeSentences(40);
+      for (final back in [true, false]) {
+        final (m, read, _) = await heardOf(sentences,
+            leftOut: {0}, before: madeSentences(1, other: true).single, drawnBack: back);
+        final said = read.words.first.start;
+        expect(m.following.stretches[0]!.from / 1000, inInclusiveRange(said - .2, said + .01), reason: '$back');
+        expect(m.following.stretches[1]!.from / 1000, closeTo(read.starts[1]!, .6));
+      }
+    });
+
+    test('takes no last word with it that is short and comes after a pause', () async {
+      final sentences = [...madeSentences(40), 'Derish.'];
+      final (m, read, _) = await heardOf(sentences);
+      final over = read.words.last.end;
+      expect(m.following.stretches.last!.to / 1000, inInclusiveRange(over, over + .5));
+    });
+  });
+
+  test('a recording that only ends with a long silence, or begins after one, is played whole', () async {
+    final sentences = madeSentences(30);
+    final read = MadeReading(sentences);
+    final m = matchOf(sentences, read);
+    while (await m.step()) {}
+    expect(m.following.stretches.last!.to, (read.seconds * 1000).round());
+    expect(m.heard.toJson().keys, isNot(anyOf(contains('opens'), contains('closes'))));
+  });
+
   for (final drawn in [false, true]) {
     group(drawn ? 'the same, heard late and drawn out:' : 'what it says beside the text:', () {
       const asks = [

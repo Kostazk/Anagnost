@@ -78,6 +78,8 @@ class Heard {
       now.turns[t] = turns[t] && !(moved && (t == turns.length - 1 || t == now.turns.length - 1));
     }
     now._levels.setRange(0, math.min(_levels.length, now._levels.length), _levels);
+    now._opens = _opens;
+    if (now.turns.last) now._closes = math.min(_closes, seconds);
     return now;
   }
 
@@ -88,6 +90,11 @@ class Heard {
 
   /// In the order they were said.
   List<HeardWord> words = [];
+
+  /// Where what is said begins and is over, with a site's music before and
+  /// after it ([RecordingMatch._passMusic]); the two ends, with none.
+  double _opens = 0;
+  late double _closes = seconds;
 
   /// How loud each hundredth of a second is, in decibels above -120.
   final Uint8List _levels;
@@ -165,6 +172,17 @@ class Heard {
     return n > (b - a) * .3;
   }
 
+  /// For how many seconds of [from]..[to] something sounds.
+  double _sounds(double from, double to) {
+    final quiet = _spoken() - _quieter;
+    final a = (from * 100).round().clamp(0, _levels.length), b = (to * 100).round().clamp(a, _levels.length);
+    var n = 0;
+    for (var i = a; i < b; i++) {
+      if (_levels[i] > quiet) n++;
+    }
+    return n / 100;
+  }
+
   /// The pauses of [from]..[to] of .15 s and more.
   List<(double, double)> _pauses(double from, double to) {
     final quiet = _spoken() - _quieter;
@@ -195,6 +213,8 @@ class Heard {
         'seconds': seconds,
         'turns': [for (final t in turns) t ? 1 : 0],
         'levels': base64Encode(_levels),
+        if (_opens > 0) 'opens': _opens,
+        if (_closes < seconds) 'closes': _closes,
         'words': [
           for (final w in words) [w.text, (w.start * 100).round(), (w.end * 100).round()],
         ],
@@ -215,6 +235,8 @@ class Heard {
         for (final w in m['words'] as List)
           (text: (w as List)[0] as String, start: (w[1] as int) / 100, end: (w[2] as int) / 100),
       ]);
+      if (m['opens'] case final num at) read._opens = at.toDouble();
+      if (m['closes'] case final num at) read._closes = at.toDouble();
       return was == seconds ? read : read.at(seconds);
     } on Object {
       return null;
@@ -318,7 +340,8 @@ class Following {
   /// Sentence -> its stretch in milliseconds, to where the next one begins:
   /// what the recording says beyond the text is heard with the sentence
   /// before it, unless that is the site asking for something ([_asking]):
-  /// it then ends before that. Null when the recording does not say it, or it is not
+  /// it then ends before that. Music before the first word and after the last
+  /// is no part of any. Null when the recording does not say it, or it is not
   /// [known] yet.
   final List<({int from, int to})?> stretches;
 
@@ -421,6 +444,7 @@ class RecordingMatch {
     heard._note(at, pcm);
     heard._take(from, to, _within(await hear(pcm), at, from, to));
     heard.turns[turn] = true;
+    if (turn == 0) await _passMusic();
     final unit = wanted;
     var waited = early != null && unit < text.length && !following.known[unit];
     void tell() {
@@ -436,7 +460,8 @@ class RecordingMatch {
     }
 
     tell();
-    await _hearGaps(from, to, tell);
+    await _hearGaps(math.max(from, heard._opens), to, tell);
+    if (turn == heard.turns.length - 1) await _passMusic(after: true);
     following = _follow();
     if (await _hearAgain()) following = _follow();
     if (!heard.all && heard.turns.where((t) => t).length >= _giveUpAfter) {
@@ -447,6 +472,75 @@ class RecordingMatch {
       }
     }
     return !done;
+  }
+
+  /// A site's own few notes before the first word, or [after] the last, are
+  /// passed over. Nothing is said in them, but the listener draws the word
+  /// beside them out over them. So it listens again from where the sound has
+  /// stopped and begins anew: what comes before that is music when the first
+  /// word is heard there as well, and what comes after it when nobody speaks
+  /// there: of music it makes a "you" or a "thank you", and no more.
+  Future<void> _passMusic({bool after = false}) async {
+    final words = heard.words;
+    if (words.isEmpty) return;
+    const still = .3, notes = .8;
+    // Nobody speaks in what [said] was made of, sounding for [sounds] seconds:
+    // that takes ten letters a second and more.
+    bool nobody(List<HeardWord> said, double sounds) =>
+        said.fold<int>(0, (n, w) => n + soundOf(w.text).length) <= sounds * 2.5;
+    if (after) {
+      final pauses = [
+        for (final p in heard._pauses(math.max(0, words.last.start - .5), heard.seconds))
+          if (p.$2 - p.$1 >= still && heard._sounds(p.$2, heard.seconds) >= notes) p,
+      ];
+      for (var k = 0; k < math.min(4, pauses.length); k++) {
+        final to = pauses[k].$2;
+        final said = await _listen(math.max(0, to - still), heard.seconds);
+        if (!nobody(said, heard._sounds(to, heard.seconds))) continue;
+        // A short sound and another pause may be the last word, said after one.
+        while (k + 1 < pauses.length && pauses[k + 1].$1 - pauses[k].$2 < 1.5) {
+          k++;
+        }
+        heard._closes = math.min(pauses[k].$1 + still, pauses[k].$2);
+        return;
+      }
+      return;
+    }
+    // More than a few notes long, it is speech that was not made out.
+    if (words.first.start > 10) return;
+    final next = words.length > 1 ? words[1].start : words.first.end;
+    final pauses = [
+      for (final p in heard._pauses(0, next).reversed)
+        if (p.$2 < next && p.$2 - p.$1 >= still && heard._sounds(0, p.$1) >= notes) p,
+    ];
+    if (words.first.start > 1) {
+      // Not drawn out: it begins where it is said.
+      for (final (from, to) in pauses) {
+        if ((words.first.start - to).abs() > .5) continue;
+        if (nobody(await _listen(0, to - .15), heard._sounds(0, from))) heard._opens = to - .05;
+        return;
+      }
+      return;
+    }
+    List<String> opening(Iterable<HeardWord> of) => [for (final w in of.take(4)) soundOf(w.text)];
+    for (final (_, to) in pauses.take(3)) {
+      final at = to - still;
+      final again = await _listen(at, at + 6);
+      final had = opening(words), has = opening(again);
+      final n = math.min(had.length, has.length);
+      var alike = 0;
+      for (var i = 0; i < n; i++) {
+        if (had[i] == has[i]) alike++;
+      }
+      if (n == 0 || alike < math.max(1, n ~/ 2)) continue;
+      heard
+        .._opens = to - .05
+        ..words = [
+          (text: words.first.text, start: math.max(heard._opens, at + again.first.start), end: next),
+          ...words.skip(1),
+        ];
+      return;
+    }
   }
 
   Iterable<HeardWord> _within(List<HeardWord> words, double at, double from, double to) => [
@@ -650,7 +744,7 @@ class RecordingMatch {
   /// When each sentence found begins: where a pause ends, between the last
   /// sure letter of the one before and the first of its own.
   void _begin() {
-    var last = 0.0;
+    var last = heard._opens;
     for (var i = 0; i < _found.length; i++) {
       final f = _found[i];
       final time = f.time;
@@ -667,7 +761,7 @@ class RecordingMatch {
         final v = math.min(b - a, .7) - (((first ?? time) - .2 - b) - f.missed * .065).abs();
         if (v > most) (most, best) = (v, b);
       }
-      last = f.start = math.max(best == null ? time - .2 : best - .05, i == 0 ? 0 : last);
+      last = f.start = math.max(best == null ? time - .2 : best - .05, i == 0 ? heard._opens : last);
     }
     final late = [
       for (final f in _found)
@@ -731,8 +825,8 @@ class RecordingMatch {
     // Those not found, between one that was and the next: read out all the
     // same when there is time for them.
     void between(int a, int b) {
-      final from = a < 0 ? 0.0 : at[a]!, to = b >= n ? heard.seconds : at[b]!;
-      if (!heard._knows(from, to)) return;
+      final from = a < 0 ? heard._opens : at[a]!, to = b >= n ? heard._closes : at[b]!;
+      if (!heard._knows(from, b >= n ? heard.seconds : to)) return;
       known.fillRange(a + 1, b, true);
       if (a >= 0) known[a] = heard._knows(math.max(0, _found[a].time! - 1), from);
       final own = a < 0 ? 0 : text._letters(a);
@@ -743,11 +837,11 @@ class RecordingMatch {
           if (text._letters(i) == 0) continue;
           final share = (text._before(i) - text._before(math.max(a, 0))) / (own + missing);
           final guess = from + (to - from) * share;
-          at[i] = i == 0 && a < 0 ? 0 : _pauseNear(guess, from, to);
+          at[i] = i == 0 && a < 0 ? from : _pauseNear(guess, from, to);
         }
-      } else if (a < 0 && b > 0 && to > .3) {
+      } else if (a < 0 && b > 0 && to - from > .3) {
         // What it says before the text begins, with the title.
-        at[0] = 0;
+        at[0] = from;
       }
     }
 
@@ -815,7 +909,7 @@ class RecordingMatch {
   Following _close(List<double?> at, List<bool> known, {required bool follows, required double found}) {
     final out = List<({int from, int to})?>.filled(at.length, null);
     final words = <int, Int32List>{};
-    var next = heard.seconds;
+    var next = follows ? heard._closes : heard.seconds;
     for (var i = at.length - 1; i >= 0; i--) {
       final from = at[i];
       if (from == null || !known[i]) {

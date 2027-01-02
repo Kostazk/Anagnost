@@ -9,6 +9,9 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 
 - **"Mark as finished" looks like the rest of the page**: a pill in the look of the round buttons above it, by day and by
   night, with the accent on its tick alone. Anthology, beside it once you have finished, is the same.
+- **A site's recording without its jingle.** Substack opens and closes its recordings with music of its own, and that was
+  played with the first and the last sentence. Reading now begins at the first word and ends after the last, in the
+  recordings of any site, and begins sooner: the app no longer listens to the music for words.
 - **Call a reading list what you like.** Hold its name on the Reading lists page. It goes by yours everywhere in the
   app; the list itself, where it is kept, is not changed.
 

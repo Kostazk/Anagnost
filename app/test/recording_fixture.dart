@@ -28,14 +28,21 @@ List<String> madeSentences(int n, {int seed = 7, bool other = false}) {
 /// [sentences] read out, but for those [leftOut], after [before]; and after
 /// each of [beside] what that says, which is not in the text. [drawn]: heard
 /// as the phone's listener hears, each word a little late, and drawn out to
-/// where the next begins, over the pause between them.
+/// where the next begins, over the pause between them. [music]: for how many
+/// seconds a site's own notes sound before the first word and after the last;
+/// the listener then draws the first word back over them, unless not
+/// [drawnBack], and where there is nothing else it hears a "you", as the
+/// phone's does.
 class MadeReading {
   MadeReading(List<String> sentences,
       {Set<int> leftOut = const {},
       String before = '',
       Map<int, List<String>> beside = const {},
+      this.music = (before: 0, after: 0),
+      this.drawnBack = true,
       this.drawn = false}) {
     var at = .5;
+    if (music.before > 0) at = .2 + music.before + 1;
     void say(String s) {
       for (final w in s.split(' ')) {
         words.add((text: w, start: at, end: at + .3));
@@ -53,8 +60,17 @@ class MadeReading {
         say(s);
       }
     }
-    seconds = at + .5;
+    final over = at;
+    seconds = at + .5 + music.after;
     pcm = Int16List((seconds * earRate).ceil());
+    void play(double from, double long) {
+      for (var i = (from * earRate).round(); i < ((from + long) * earRate).round(); i++) {
+        pcm[i] = i % 64 < 32 ? 2600 : -2600;
+      }
+    }
+
+    play(.2, music.before);
+    play(over, music.after);
     for (var k = 0; k < words.length; k++) {
       final from = (words[k].start * earRate).round();
       for (var i = 0; i < .3 * earRate; i++) {
@@ -70,6 +86,8 @@ class MadeReading {
   static const _mark = 31000;
 
   final bool drawn;
+  final ({double before, double after}) music;
+  final bool drawnBack;
   final words = <HeardWord>[];
 
   /// When each sentence begins; null for one left out.
@@ -118,17 +136,20 @@ class MadeReading {
     );
   }
 
-  List<HeardWord> Function(Float32List pcm) get ear => _earOf([for (final w in words) w.text], drawn);
+  List<HeardWord> Function(Float32List pcm) get ear =>
+      _earOf([for (final w in words) w.text], drawn, music.before + music.after > 0, drawnBack);
 }
 
 /// Hears [said]; it takes only them to the isolate it hears on.
-List<HeardWord> Function(Float32List pcm) _earOf(List<String> said, bool drawn) => (pcm) {
+List<HeardWord> Function(Float32List pcm) _earOf(List<String> said, bool drawn, bool music, bool drawnBack) => (pcm) {
       final out = <HeardWord>[];
       for (var i = 0; i + 2 < pcm.length; i++) {
         if (pcm[i] < .94 || pcm[i + 2] < .94) continue;
         final k = (pcm[i + 1] * 32768).round() - 1;
         if (k >= 0 && k < said.length) out.add((text: said[k], start: i / earRate, end: i / earRate + .3));
       }
+      if (music && out.isEmpty && pcm.isNotEmpty) return [(text: 'you', start: 0, end: pcm.length / earRate)];
+      if (music && drawnBack && out.first.start > 1) out[0] = (text: out[0].text, start: 0, end: out[0].end);
       if (!drawn) return out;
       return [
         for (var i = 0; i < out.length; i++)
