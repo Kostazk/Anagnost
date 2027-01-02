@@ -187,7 +187,7 @@ class _MergeSheetState extends State<_MergeSheet> {
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.s),
                       child: Text(
-                        'You have ticked the short one: ${_howLong(kept)}, where the longest is ${_howLong(longest)}. '
+                        'You have ticked the short one: ${_words(kept)} words, where the longest has ${_words(longest)}. '
                         'The long text would go.',
                         style: Skin.label(context, size: 14, color: Skin.dangerOn(context)).copyWith(height: 1.4),
                       ),
@@ -224,6 +224,10 @@ class _MergeSheetState extends State<_MergeSheet> {
       ),
     );
   }
+
+  /// 12400 -> 12,400
+  String _words(LibraryEntry e) =>
+      '${e.wordCount}'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
   String _howLong(LibraryEntry e) =>
       tileTime(math.max(1, e.wordCount), speed: ListeningPrefs.loaded?.speedFor(null) ?? 1);

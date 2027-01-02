@@ -313,7 +313,7 @@ void main() {
       expect(find.textContaining('You have ticked the short one'), findsNothing);
       await tester.tap(find.byIcon(Icons.radio_button_unchecked_rounded));
       await tester.pumpAndSettle();
-      expect(find.textContaining('You have ticked the short one'), findsOneWidget);
+      expect(find.textContaining('You have ticked the short one: ${a.wordCount} words'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
