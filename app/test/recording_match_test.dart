@@ -95,6 +95,32 @@ void main() {
       expect(f.stretches[9]!.to, f.stretches[10]!.from);
     });
 
+    test('so is a line of it that was not made out', () async {
+      for (final line in ['The Gate Post is a red-supported publication.', 'The Gate Post is a reed are sported pub.']) {
+        final (f, read) = await heardWith({10: [line, asks.last], 49: ['Tanks four reeding.', thanks.last]});
+        for (final i in [10, 49]) {
+          expect(f.stretches[i]!.to / 1000, inInclusiveRange(read.besideAt[i]! - .5, read.besideAt[i]! - .1), reason: line);
+        }
+      }
+    });
+
+    test('but not the end of the sentence before it, unclear and after a pause', () async {
+      final sentences = madeSentences(50);
+      final words = sentences[10].split(' ');
+      final cut = words.length - 2, lost = 'zehjop xiquo';
+      final read = MadeReading([...sentences]..[10] = words.take(cut).join(' '), beside: {10: [lost, ...asks]});
+      final m = matchOf(sentences, read);
+      while (await m.step()) {}
+      final to = m.following.stretches[10]!.to / 1000;
+      expect(to, inInclusiveRange(read.besideAt[10]! + .7, read.besideAt[10]! + 1.3));
+    });
+
+    test('nor more than a line: it may be a part of the article', () async {
+      final (f, read) = await heardWith({10: [...madeSentences(4, other: true), ...asks]});
+      expect(f.stretches[10]!.to / 1000, greaterThan(read.besideAt[10]! + 5));
+      expect(f.stretches[10]!.to, lessThan(f.stretches[11]!.from));
+    });
+
     test('anything else is heard', () async {
       final other = madeSentences(3, other: true);
       final (f, _) = await heardWith({10: other});

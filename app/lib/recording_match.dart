@@ -281,7 +281,7 @@ Map<String, int> _single(String s, int from, int to, int k) {
 
 /// One sentence as it was found.
 class _Found {
-  _Found(this.share, this.time, this.first, this.last, this.missed);
+  _Found(this.share, this.time, this.first, this.last, this.missed, this.unheard);
 
   /// How much of it was made out.
   final double share;
@@ -294,6 +294,9 @@ class _Found {
   final double? first;
   final double? last;
   final int missed;
+
+  /// How many letters come after the last of those.
+  final int unheard;
 
   /// When it begins, once the pauses have been looked at.
   double start = 0;
@@ -350,7 +353,7 @@ const _longest = 120.0;
 /// share. Its recording is often a machine's reading of the whole page, its
 /// boxes and buttons with it, and those are no part of the article. As it
 /// sounds ([soundOf]). Only ever looked for in what the text does not say.
-final _asking = RegExp('subscri|readersupported|supportmywork|supportourwork|receivenewposts|'
+final _asking = RegExp('subscri|readersupported|supportedpublication|supportmywork|supportourwork|receivenewposts|'
     'thank(?:syou|s|you)for(?:reading|listening)|thispostispublic|freetoshare|sharethis(?:post|article|story)|'
     'newsletter|leaveacomment|becomea(?:paid|free)?(?:member|supporter|patron)|patreon');
 
@@ -597,7 +600,7 @@ class RecordingMatch {
   static _Found _sentence(int from, int to, Int32List m, List<double> times) {
     final hit = [for (var p = from; p < to; p++) if (m[p] >= 0) p];
     final share = hit.length / math.max(1, to - from);
-    if (hit.isEmpty || share < .35) return _Found(share, null, null, null, 0);
+    if (hit.isEmpty || share < .35) return _Found(share, null, null, null, 0, 0);
     bool together(int p, int by) => p + by >= 0 && p + by < m.length && m[p + by] >= 0 && m[p + by] == m[p] + by;
     // From the first of it that was surely heard, less what comes before
     // that, at the pace it goes there.
@@ -614,6 +617,7 @@ class RecordingMatch {
       sure.isEmpty ? null : times[m[sure.first]],
       sure.isEmpty ? null : times[m[sure.last]],
       sure.isEmpty ? 0 : sure.first - from,
+      sure.isEmpty ? 0 : to - 1 - sure.last,
     );
   }
 
@@ -735,8 +739,10 @@ class RecordingMatch {
 
   /// Where sentence [a] is to end, and where what follows it is over, when the
   /// recording goes on to ask for something before sentence [b]; null when it
-  /// does not. What is asked stands between pauses, and with little after it:
-  /// more may be a part of the article that the text has lost.
+  /// does not. What is asked stands between pauses. A line before it goes
+  /// with it, as not every word of the asking is made out ("a red-supported
+  /// publication"); more, before it or after, may be a part of the article
+  /// that the text has lost.
   (double, double)? _askedAfter(int a, int b, List<double?> at) {
     final last = _found[a].last;
     final to = b < at.length ? at[b] : heard.seconds;
@@ -753,10 +759,18 @@ class RecordingMatch {
       final said = soundOf([for (final w in words) if (w.start >= from && w.start < until) w.text].join());
       if (said.isNotEmpty) parts.add((end: pauses[k].$1, said: said));
     }
-    final first = parts.indexWhere((p) => _asking.hasMatch(p.said));
+    var first = parts.indexWhere((p) => _asking.hasMatch(p.said));
     if (first < 0) return null;
     final after = parts.skip(parts.lastIndexWhere((p) => _asking.hasMatch(p.said)) + 1);
-    if (after.fold<int>(0, (n, p) => n + p.said.length) > 60) return null;
+    int letters(Iterable<({double end, String said})> of) => of.fold(0, (n, p) => n + p.said.length);
+    if (letters(after) > 60) return null;
+    // The last of the sentence itself may be unclear, and after a pause.
+    final begun = pauses.isEmpty ? to : (pauses.first.$1 + pauses.first.$2) / 2;
+    var rest = _found[a].unheard - soundOf([for (final w in words) if (w.start < begun) w.text].join()).length, own = 0;
+    while (own < first && rest > 2) {
+      rest -= parts[own++].said.length;
+    }
+    if (own < first && letters(parts.getRange(own, first)) <= 60) first = own;
     // With some of the pause before it, for the next to begin after.
     return (math.min(parts[first].end + .3, to), to);
   }
