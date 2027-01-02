@@ -49,6 +49,7 @@ import 'neural_voices.dart';
 import 'own_fonts.dart';
 import 'prefs.dart';
 import 'premium_store.dart';
+import 'note_queue.dart';
 import 'problem_notes.dart';
 import 'quote_files.dart';
 import 'reader_screen.dart';
@@ -646,6 +647,8 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
       BookSync.instance.start(store);
       // Articles saved to Instapaper since.
       Instapaper.instance.start(store);
+      // Notes on the app that have not gone to the reader's project yet.
+      if (!playBuild) unawaited(NoteQueue.instance.start(store.root));
       // What is new on the reading lists.
       ReadingLists.instance.start(store);
       // The quotes as files, where the reader keeps them so.

@@ -64,6 +64,10 @@ class _RenderTapBand extends RenderProxyBox {
 }
 
 /// A section heading in Bodoni, with an optional quiet note on the right.
+/// The app's [pill] round a field, as a box for one of several lines.
+InputBorder? linesBox(InputBorder? pill) =>
+    pill is OutlineInputBorder ? pill.copyWith(borderRadius: BorderRadius.circular(18)) : pill;
+
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key, this.note, this.size = 21, this.premium = false});
 

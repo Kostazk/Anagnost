@@ -5,9 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 
 import 'error_log.dart';
+import 'note_queue.dart';
+import 'note_queue_screen.dart';
 import 'prefs.dart';
 import 'problem_notes.dart';
+import 'problem_report.dart' show currentReport, logOf;
 import 'secret_shelf.dart';
+import 'speech_service.dart';
+import 'store_build.dart';
 import 'tap_log.dart';
 import 'theme.dart';
 import 'ui.dart';
@@ -38,6 +43,9 @@ Future<void> writeProblemNote(BuildContext context) async {
     final reading = secret ? '' : notes.nowReading;
     final where = [pageWords(TapLog.instance.screen), if (reading.isNotEmpty) reading].join(', ');
     final picture = secret ? null : await ProblemNotes.picture();
+    // What goes with it, when it is sent on: as it is now, not when it goes.
+    final queue = NoteQueue.instance;
+    final log = queue.connected ? logOf(await currentReport()) : '';
     if (!context.mounted) return;
     unawaited(HapticFeedback.mediumImpact());
     final keep = await showModalBottomSheet<bool>(
@@ -45,15 +53,31 @@ Future<void> writeProblemNote(BuildContext context) async {
       sheetAnimationStyle: sheetMotion(context),
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => ProblemNoteSheet(words: words, where: where, picture: picture),
+      builder: (_) => ProblemNoteSheet(
+        words: words,
+        where: where,
+        picture: picture,
+        goesTo: queue.connected ? queue.project : null,
+        log: log,
+      ),
     );
     if (keep == null || words.text.trim().isEmpty) {
       notes.draft = words.text;
       return;
     }
     notes.draft = '';
-    await notes.add(words.text, where: where, version: ErrorLog.instance.version, picture: keep ? picture : null);
-    if (context.mounted) showSnack(context, 'Note kept, with the others in Settings, About');
+    await notes.add(
+      words.text,
+      where: where,
+      version: ErrorLog.instance.version,
+      picture: keep ? picture : null,
+      log: log,
+      waiting: queue.connected,
+    );
+    if (queue.connected) unawaited(queue.send());
+    if (context.mounted) {
+      showSnack(context, queue.connected ? 'Kept, and on its way to GitHub' : 'Note kept, with the others in Settings, About');
+    }
   } finally {
     _writing = false;
     // The sheet still shows them as it slides away.
@@ -64,11 +88,16 @@ Future<void> writeProblemNote(BuildContext context) async {
 /// Gives whether the picture is to be kept with the note, or nothing when it
 /// was closed without saving.
 class ProblemNoteSheet extends StatefulWidget {
-  const ProblemNoteSheet({super.key, required this.words, required this.where, this.picture});
+  const ProblemNoteSheet({super.key, required this.words, required this.where, this.picture, this.goesTo, this.log = ''});
 
   final TextEditingController words;
   final String where;
   final Uint8List? picture;
+
+  /// The project it is sent to, and the log that goes with it; null when it
+  /// stays on the phone.
+  final String? goesTo;
+  final String log;
 
   @override
   State<ProblemNoteSheet> createState() => _ProblemNoteSheetState();
@@ -84,9 +113,6 @@ class _ProblemNoteSheetState extends State<ProblemNoteSheet> {
     _writing = false;
     super.dispose();
   }
-
-  static InputBorder? _box(InputBorder? pill) =>
-      pill is OutlineInputBorder ? pill.copyWith(borderRadius: BorderRadius.circular(18)) : pill;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -110,8 +136,8 @@ class _ProblemNoteSheetState extends State<ProblemNoteSheet> {
                   // A box of several lines: the app's pill is for one.
                   decoration: InputDecoration(
                     hintText: 'A fault, a wish, anything about Anagnost',
-                    enabledBorder: _box(Theme.of(context).inputDecorationTheme.enabledBorder),
-                    focusedBorder: _box(Theme.of(context).inputDecorationTheme.focusedBorder),
+                    enabledBorder: linesBox(Theme.of(context).inputDecorationTheme.enabledBorder),
+                    focusedBorder: linesBox(Theme.of(context).inputDecorationTheme.focusedBorder),
                   ),
                 ),
                 const SizedBox(height: Gap.m),
@@ -137,6 +163,23 @@ class _ProblemNoteSheetState extends State<ProblemNoteSheet> {
                       ),
                   ],
                 ),
+                if (widget.goesTo case final project?) ...[
+                  const SizedBox(height: Gap.s),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Goes to $project, with the app’s log',
+                          style: Skin.ui(size: 13.5, color: Skin.inkSoftOn(context)),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => unawaited(_showLog(context, widget.log)),
+                        child: const Text('See the log'),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: Gap.m),
                 ValueListenableBuilder<TextEditingValue>(
                   valueListenable: widget.words,
@@ -151,6 +194,21 @@ class _ProblemNoteSheetState extends State<ProblemNoteSheet> {
         ),
       );
 }
+
+/// Every word of [log], as it goes.
+Future<void> _showLog(BuildContext context, String log) => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('The app’s log'),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            log,
+            style: Skin.ui(size: 12.5, weight: FontWeight.w400, color: Skin.inkOn(ctx), tabular: true).copyWith(height: 1.45),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
 
 /// A small picture of the screen; a tap shows it whole.
 class _Thumb extends StatelessWidget {
@@ -219,9 +277,9 @@ class ProblemNotesScreen extends StatelessWidget {
           decoration: Skin.groundDecoration(context),
           child: SafeArea(
             bottom: false,
-            child: ValueListenableBuilder<int>(
-              valueListenable: ProblemNotes.instance.changes,
-              builder: (context, _, __) {
+            child: ListenableBuilder(
+              listenable: Listenable.merge([ProblemNotes.instance.changes, NoteQueue.instance]),
+              builder: (context, _) {
                 final notes = ProblemNotes.instance.notes;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -254,6 +312,7 @@ class ProblemNotesScreen extends StatelessWidget {
                                 Gap.page, 0, Gap.page, Gap.xxl + MediaQuery.viewPaddingOf(context).bottom),
                             children: [
                               const _ShakeSwitch(),
+                              if (!playBuild) const _Sending(),
                               const SizedBox(height: Gap.s),
                               Align(
                                 alignment: Alignment.centerLeft,
@@ -294,9 +353,24 @@ class ProblemNotesScreen extends StatelessWidget {
                 SelectableText(n.words, style: Skin.ui(size: 15.5, color: Skin.inkOn(context))),
                 const SizedBox(height: Gap.xs),
                 Text(
-                  [ProblemNotes.day(n.at), if (n.where.isNotEmpty) n.where].join('\n'),
+                  [
+                    ProblemNotes.day(n.at),
+                    if (n.where.isNotEmpty) n.where,
+                    if (n.waiting) 'Waiting to go to GitHub',
+                  ].join('\n'),
                   style: Skin.ui(size: 12.5, color: Skin.inkSoftOn(context)),
                 ),
+                if (n.issue case final issue? when NoteQueue.instance.connected)
+                  InkWell(
+                    onTap: () => unawaited(const SpeechService().openUrl(NoteQueue.instance.issueAt(issue))),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: Gap.s),
+                      child: Text(
+                        'On GitHub, number $issue',
+                        style: Skin.ui(size: 12.5, color: Theme.of(context).colorScheme.primary),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -307,6 +381,68 @@ class ProblemNotesScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Where they are sent, and what has not gone; or that they can be.
+class _Sending extends StatelessWidget {
+  const _Sending();
+
+  @override
+  Widget build(BuildContext context) {
+    final queue = NoteQueue.instance;
+    final root = ProblemNotes.instance.root;
+    final waiting = queue.waiting, unsent = queue.unsent;
+    final problem = queue.problem?.message;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: root == null
+              ? null
+              : () => unawaited(Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => NoteQueueScreen(root: root)))),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Gap.m),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Send them to GitHub', style: Skin.ui(size: 16, color: Skin.inkOn(context))),
+                      const SizedBox(height: 2),
+                      Text(
+                        queue.connected
+                            ? [
+                                'To ${queue.project}',
+                                if (waiting > 0) queue.sending ? 'Sending…' : '$waiting waiting',
+                              ].join(' · ')
+                            : 'To a private project of yours, each as an issue',
+                        style: Skin.ui(size: 13.5, color: Skin.inkSoftOn(context)),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: Skin.inkSoftOn(context)),
+              ],
+            ),
+          ),
+        ),
+        if (queue.connected && problem != null)
+          Text(problem, style: Skin.ui(size: 13.5, color: Skin.dangerOn(context))),
+        if (queue.connected && !queue.sending && (unsent > 0 || waiting > 0 && problem != null))
+          TextButton.icon(
+            onPressed: () => unawaited(unsent > 0 ? queue.sendAll() : queue.send()),
+            icon: const Icon(Icons.upload_rounded, size: 18),
+            label: Text(unsent == 0
+                ? 'Try again now'
+                : unsent == 1
+                    ? 'Send the one from before too'
+                    : 'Send the $unsent from before too'),
+          ),
+      ],
     );
   }
 }
@@ -322,8 +458,8 @@ class _ShakeSwitchState extends State<_ShakeSwitch> {
   @override
   Widget build(BuildContext context) => SwitchRow(
         title: 'Shake the phone to write one',
-        subtitle: 'On any page, with a picture of it. It feels for a shake only while Anagnost is on the screen. '
-            'The notes stay on this phone',
+        subtitle: 'On any page, with a picture of it. It feels for a shake only while Anagnost is on the screen'
+            '${NoteQueue.instance.connected ? '' : '. The notes stay on this phone'}',
         value: ListeningPrefs.loaded?.shakeToNote ?? false,
         padding: EdgeInsets.zero,
         onChanged: (on) {

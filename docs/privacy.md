@@ -18,6 +18,7 @@ Something leaves the phone only when a feature needs it. This is all of it.
 | play a site's own recording | a request for the sound file | that site, or whoever keeps its recordings |
 | open a page in the browser inside the app | what any browser sends. What you sign in to stays signed in, on the phone | that site |
 | follow reading lists | a request for the lists at the address you gave, every few hours while you use the app. Not what you add or read | whoever keeps them online |
+| have your notes on the app sent to GitHub, to a private project of yours with a key you made for it (off until you set it up) | each note you write: its words, the page you were on and what you were reading there, a picture of the screen unless you leave it out, and the app's log of errors. Nothing of a secret shelf | GitHub, into that project. One that is not private is refused |
 | connect Instapaper | your access token, which articles have come, what you archive and what you highlight | Instapaper |
 | have something translated | that article's words and its title, with the key of your account | DeepL. Its terms say what it keeps, which can differ between a free and a paid plan |
 | have summaries written online, on a key of your own (off until you choose it) | each long article you add, its words and title, and text you paste. Never what is on a secret shelf | the AI service whose key it is, or, when that one fails and you gave keys for more, the next of them. Its terms say what it keeps, and some learn from what is sent on a free plan |
@@ -49,6 +50,8 @@ GitHub, Hugging Face and the sites above see your phone's internet address, as e
 
 Notes on the app, which you write yourself (by shaking the phone, if you turn that on), stay in the app's own folder with
 a picture of the page each was written on, until you copy their words out or delete them. Nothing of a secret shelf goes in.
+If you name a private project of yours on GitHub for them, in App notes, each is sent there too; deleting one on the phone
+does not delete it there.
 
-A problem report is a file you share yourself, with whom you like. It has the app's errors with titles
+A problem report is a file you share yourself, with whom you like, or send to that same project. It has the app's errors with titles
 and personal details taken out, your phone's model and its Android version.

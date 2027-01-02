@@ -13,7 +13,17 @@ import 'safe_file.dart';
 /// noticed it.
 @immutable
 class ProblemNote {
-  const ProblemNote({required this.at, required this.words, this.where = '', this.version = '', this.picture});
+  const ProblemNote({
+    required this.at,
+    required this.words,
+    this.where = '',
+    this.version = '',
+    this.picture,
+    this.log = '',
+    this.waiting = false,
+    this.tried = false,
+    this.issue,
+  });
 
   final DateTime at;
   final String words;
@@ -28,12 +38,42 @@ class ProblemNote {
   /// [ProblemNotes.dir].
   final String? picture;
 
+  /// The app's own log as it was then, while the note is still to be sent.
+  final String log;
+
+  /// Whether it is to go to the reader's project on GitHub (note_queue.dart)
+  /// and has not yet; whether that was tried, and how it ended is not known;
+  /// and its number there once it has.
+  final bool waiting;
+  final bool tried;
+  final int? issue;
+
+  ProblemNote copyWith({bool? waiting, bool? tried}) => ProblemNote(
+        at: at,
+        words: words,
+        where: where,
+        version: version,
+        picture: picture,
+        log: log,
+        waiting: waiting ?? this.waiting,
+        tried: tried ?? this.tried,
+        issue: issue,
+      );
+
+  /// This, gone as issue [number].
+  ProblemNote sent(int number) =>
+      ProblemNote(at: at, words: words, where: where, version: version, picture: picture, issue: number);
+
   Map<String, Object?> toJson() => {
         'at': at.toIso8601String(),
         'words': words,
         if (where.isNotEmpty) 'where': where,
         if (version.isNotEmpty) 'version': version,
         if (picture != null) 'picture': picture,
+        if (log.isNotEmpty) 'log': log,
+        if (waiting) 'waiting': true,
+        if (tried) 'tried': true,
+        if (issue != null) 'issue': issue,
       };
 
   static ProblemNote? fromJson(Object? json) {
@@ -47,13 +87,18 @@ class ProblemNote {
       where: json['where'] as String? ?? '',
       version: json['version'] as String? ?? '',
       picture: json['picture'] as String?,
+      log: json['log'] as String? ?? '',
+      waiting: json['waiting'] == true,
+      tried: json['tried'] == true,
+      issue: json['issue'] as int?,
     );
   }
 }
 
 /// The reader's own notes on the app (Settings, About, App notes):
 /// kept on the phone, each with a picture of the screen it was written on,
-/// until they copy them out or delete them. Nothing is sent from the app.
+/// until they copy them out or delete them. Nothing is sent from the app
+/// unless the reader has named a project of theirs for it (note_queue.dart).
 class ProblemNotes {
   ProblemNotes._();
 
@@ -65,6 +110,9 @@ class ProblemNotes {
   static final frame = GlobalKey();
 
   Directory? _root;
+
+  /// The library's folder.
+  Directory? get root => _root;
 
   /// Where they are kept: notes.json, and the pictures.
   Directory? get dir => _root == null ? null : Directory('${_root!.path}/app-notes');
@@ -87,7 +135,12 @@ class ProblemNotes {
   /// The phone was shaken.
   void Function()? onShake;
 
-  Future<void> attach(Directory root) async {
+  /// Once those of the library opened last have been read.
+  Future<void> ready = Future.value();
+
+  Future<void> attach(Directory root) => ready = _attach(root);
+
+  Future<void> _attach(Directory root) async {
     _root = root;
     try {
       final file = File('${dir!.path}/notes.json');
@@ -147,7 +200,9 @@ class ProblemNotes {
     }
   }
 
-  Future<void> add(String words, {String where = '', String version = '', Uint8List? picture}) async {
+  /// [log]: the app's own, to go with it; [waiting]: it is to be sent.
+  Future<void> add(String words,
+      {String where = '', String version = '', Uint8List? picture, String log = '', bool waiting = false}) async {
     final at = DateTime.now();
     String? name;
     final to = dir;
@@ -162,7 +217,23 @@ class ProblemNotes {
         }
       }
     }
-    _notes = [ProblemNote(at: at, words: words.trim(), where: where, version: version, picture: name), ..._notes];
+    _notes = [
+      ProblemNote(
+          at: at,
+          words: words.trim(),
+          where: where,
+          version: version,
+          picture: name,
+          log: waiting ? log : '',
+          waiting: waiting),
+      ..._notes,
+    ];
+    await _save();
+  }
+
+  /// The note of [at], if it is still here, as [now] makes it.
+  Future<void> change(DateTime at, ProblemNote Function(ProblemNote) now) async {
+    _notes = [for (final n in _notes) n.at == at ? now(n) : n];
     await _save();
   }
 
@@ -172,9 +243,10 @@ class ProblemNotes {
   Future<void> clear() => _removeAll(_notes);
 
   Future<void> _removeAll(List<ProblemNote> gone) async {
+    final at = {for (final n in gone) n.at};
     _notes = [
       for (final n in _notes)
-        if (!gone.contains(n)) n,
+        if (!at.contains(n.at)) n,
     ];
     await _save();
     for (final n in gone) {

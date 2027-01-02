@@ -21,6 +21,14 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   only, and only where the list of references makes out who it is.
 - **Papers saved from the web keep their references**, shown small at the end and not read, so that a tap on "[12]"
   shows the entry there too. What you have saved already gets them with "Get it again from the site", in its menu.
+- **What you note about the app can go to GitHub.** In App notes, name a private project of yours and a key made for it,
+  and each note becomes an issue there: your words, the page, its picture unless you leave it out, and the app's log.
+  With no connection it waits and goes later, and none goes twice. A project that is not private is refused. "Report a
+  problem" can send there too. Until you set it up, notes stay on the phone as before.
+- **A site's own recording without its asking.** Where a recording says what the article does not, and that is "consider
+  becoming a paid subscriber" or the like, it is passed over. Such lines also go from the text of copies that came
+  through Instapaper.
+- **Merging says when you have ticked the short copy** and the long text would go.
 - **Notes have their numbers.** At the end of an article from the web, notes and references stood without the numbers
   the text calls them by; now each has its own. Where paragraphs are only indented, there is some room over the first.
 
