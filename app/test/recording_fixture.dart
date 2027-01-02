@@ -26,10 +26,15 @@ List<String> madeSentences(int n, {int seed = 7, bool other = false}) {
 }
 
 /// [sentences] read out, but for those [leftOut], after [before]; and after
-/// each of [beside] what that says, which is not in the text.
+/// each of [beside] what that says, which is not in the text. [drawn]: heard
+/// as the phone's listener hears, each word a little late, and drawn out to
+/// where the next begins, over the pause between them.
 class MadeReading {
   MadeReading(List<String> sentences,
-      {Set<int> leftOut = const {}, String before = '', Map<int, List<String>> beside = const {}}) {
+      {Set<int> leftOut = const {},
+      String before = '',
+      Map<int, List<String>> beside = const {},
+      this.drawn = false}) {
     var at = .5;
     void say(String s) {
       for (final w in s.split(' ')) {
@@ -64,6 +69,7 @@ class MadeReading {
 
   static const _mark = 31000;
 
+  final bool drawn;
   final words = <HeardWord>[];
 
   /// When each sentence begins; null for one left out.
@@ -112,16 +118,24 @@ class MadeReading {
     );
   }
 
-  List<HeardWord> Function(Float32List pcm) get ear => _earOf([for (final w in words) w.text]);
+  List<HeardWord> Function(Float32List pcm) get ear => _earOf([for (final w in words) w.text], drawn);
 }
 
 /// Hears [said]; it takes only them to the isolate it hears on.
-List<HeardWord> Function(Float32List pcm) _earOf(List<String> said) => (pcm) {
+List<HeardWord> Function(Float32List pcm) _earOf(List<String> said, bool drawn) => (pcm) {
       final out = <HeardWord>[];
       for (var i = 0; i + 2 < pcm.length; i++) {
         if (pcm[i] < .94 || pcm[i + 2] < .94) continue;
         final k = (pcm[i + 1] * 32768).round() - 1;
         if (k >= 0 && k < said.length) out.add((text: said[k], start: i / earRate, end: i / earRate + .3));
       }
-      return out;
+      if (!drawn) return out;
+      return [
+        for (var i = 0; i < out.length; i++)
+          (
+            text: out[i].text,
+            start: out[i].start + .24,
+            end: (i + 1 < out.length ? out[i + 1].start : out[i].end + .9) + .24,
+          ),
+      ];
     };

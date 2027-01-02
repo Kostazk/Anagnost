@@ -752,7 +752,10 @@ class RecordingMatch {
     if (words.isEmpty || !_asking.hasMatch(soundOf(words.map((w) => w.text).join()))) return null;
     // What is said between one pause and the next.
     final parts = <({double end, String said})>[];
-    final pauses = [for (final p in heard._pauses(last, to)) if (p.$2 - p.$1 >= .2) p];
+    // From where its last word begins: the listener draws that out over the
+    // pause after it.
+    final ends = math.max(0.0, heard.words.lastWhere((w) => w.start <= last).start - _late);
+    final pauses = [for (final p in heard._pauses(ends, to)) if (p.$2 - p.$1 >= .2) p];
     for (var k = 0; k < pauses.length; k++) {
       final from = (pauses[k].$1 + pauses[k].$2) / 2;
       final until = k + 1 < pauses.length ? (pauses[k + 1].$1 + pauses[k + 1].$2) / 2 : to;

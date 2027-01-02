@@ -69,92 +69,94 @@ void main() {
     expect(m.following.stretches[1]!.from / 1000, closeTo(read.starts[1]!, .6));
   });
 
-  group('what it says beside the text:', () {
-    const asks = [
-      'The Gate Post is a reader-supported publication.',
-      'To receive new posts and support my work, consider becoming a free or paid subscriber.',
-    ];
-    const thanks = ['Thanks for reading The Gate Post!', 'This post is public so feel free to share it.'];
+  for (final drawn in [false, true]) {
+    group(drawn ? 'the same, heard late and drawn out:' : 'what it says beside the text:', () {
+      const asks = [
+        'The Gate Post is a reader-supported publication.',
+        'To receive new posts and support my work, consider becoming a free or paid subscriber.',
+      ];
+      const thanks = ['Thanks for reading The Gate Post!', 'This post is public so feel free to share it.'];
 
-    Future<(Following, MadeReading)> heardWith(Map<int, List<String>> beside, {Set<int> leftOut = const {}}) async {
-      final sentences = madeSentences(50);
-      final read = MadeReading(sentences, beside: beside, leftOut: leftOut);
-      final m = matchOf(sentences, read);
-      while (await m.step()) {}
-      expectPlaced(m.following, read);
-      return (m.following, read);
-    }
-
-    test('the site asking for something is passed over, in the middle and at the end', () async {
-      final (f, read) = await heardWith({10: asks, 25: asks, 49: thanks});
-      for (final i in [10, 25, 49]) {
-        // All of the sentence, and some of the pause after it.
-        expect(f.stretches[i]!.to / 1000, inInclusiveRange(read.besideAt[i]! - .5, read.besideAt[i]! - .1), reason: '$i');
+      Future<(Following, MadeReading)> heardWith(Map<int, List<String>> beside, {Set<int> leftOut = const {}}) async {
+        final sentences = madeSentences(50);
+        final read = MadeReading(sentences, beside: beside, leftOut: leftOut, drawn: drawn);
+        final m = matchOf(sentences, read);
+        while (await m.step()) {}
+        expectPlaced(m.following, read);
+        return (m.following, read);
       }
-      expect(f.stretches[11]!.from / 1000, closeTo(read.starts[11]!, .6));
-      expect(f.stretches[9]!.to, f.stretches[10]!.from);
-    });
 
-    test('so is a line of it that was not made out', () async {
-      for (final line in ['The Gate Post is a red-supported publication.', 'The Gate Post is a reed are sported pub.']) {
-        final (f, read) = await heardWith({10: [line, asks.last], 49: ['Tanks four reeding.', thanks.last]});
-        for (final i in [10, 49]) {
-          expect(f.stretches[i]!.to / 1000, inInclusiveRange(read.besideAt[i]! - .5, read.besideAt[i]! - .1), reason: line);
+      test('the site asking for something is passed over, in the middle and at the end', () async {
+        final (f, read) = await heardWith({10: asks, 25: asks, 49: thanks});
+        for (final i in [10, 25, 49]) {
+          // All of the sentence, and some of the pause after it.
+          expect(f.stretches[i]!.to / 1000, inInclusiveRange(read.besideAt[i]! - .5, read.besideAt[i]! - .1), reason: '$i');
         }
-      }
-    });
+        expect(f.stretches[11]!.from / 1000, closeTo(read.starts[11]!, .6));
+        expect(f.stretches[9]!.to, f.stretches[10]!.from);
+      });
 
-    test('but not the end of the sentence before it, unclear and after a pause', () async {
-      final sentences = madeSentences(50);
-      final words = sentences[10].split(' ');
-      final cut = words.length - 2, lost = 'zehjop xiquo';
-      final read = MadeReading([...sentences]..[10] = words.take(cut).join(' '), beside: {10: [lost, ...asks]});
-      final m = matchOf(sentences, read);
-      while (await m.step()) {}
-      final to = m.following.stretches[10]!.to / 1000;
-      expect(to, inInclusiveRange(read.besideAt[10]! + .7, read.besideAt[10]! + 1.3));
-    });
+      test('so is a line of it that was not made out', () async {
+        for (final line in ['The Gate Post is a red-supported publication.', 'The Gate Post is a reed are sported pub.']) {
+          final (f, read) = await heardWith({10: [line, asks.last], 49: ['Tanks four reeding.', thanks.last]});
+          for (final i in [10, 49]) {
+            expect(f.stretches[i]!.to / 1000, inInclusiveRange(read.besideAt[i]! - .5, read.besideAt[i]! - .1), reason: line);
+          }
+        }
+      });
 
-    test('nor more than a line: it may be a part of the article', () async {
-      final (f, read) = await heardWith({10: [...madeSentences(4, other: true), ...asks]});
-      expect(f.stretches[10]!.to / 1000, greaterThan(read.besideAt[10]! + 5));
-      expect(f.stretches[10]!.to, lessThan(f.stretches[11]!.from));
-    });
+      test('but not the end of the sentence before it, unclear and after a pause', () async {
+        final sentences = madeSentences(50);
+        final words = sentences[10].split(' ');
+        final cut = words.length - 2, lost = 'zehjop xiquo';
+        final read = MadeReading([...sentences]..[10] = words.take(cut).join(' '), beside: {10: [lost, ...asks]}, drawn: drawn);
+        final m = matchOf(sentences, read);
+        while (await m.step()) {}
+        final to = m.following.stretches[10]!.to / 1000;
+        expect(to, inInclusiveRange(read.besideAt[10]! + .7, read.besideAt[10]! + 1.3));
+      });
 
-    test('anything else is heard', () async {
-      final other = madeSentences(3, other: true);
-      final (f, _) = await heardWith({10: other});
-      expect(f.stretches[10]!.to, f.stretches[11]!.from);
-    });
+      test('nor more than a line: it may be a part of the article', () async {
+        final (f, read) = await heardWith({10: [...madeSentences(4, other: true), ...asks]});
+        expect(f.stretches[10]!.to / 1000, greaterThan(read.besideAt[10]! + 5));
+        expect(f.stretches[10]!.to, lessThan(f.stretches[11]!.from));
+      });
 
-    test('so is what may be a part of the article, with the asking before it', () async {
-      final (f, _) = await heardWith({10: [...asks, ...madeSentences(4, other: true)]});
-      expect(f.stretches[10]!.to, f.stretches[11]!.from);
-    });
+      test('anything else is heard', () async {
+        final other = madeSentences(3, other: true);
+        final (f, _) = await heardWith({10: other});
+        expect(f.stretches[10]!.to, f.stretches[11]!.from);
+      });
 
-    test('a sentence of the article that says such a thing is the article', () async {
-      final sentences = [...madeSentences(20), ...asks, ...madeSentences(20, seed: 9)];
-      final read = MadeReading(sentences);
-      final m = matchOf(sentences, read);
-      while (await m.step()) {}
-      for (var i = 0; i + 1 < sentences.length; i++) {
-        expect(m.following.stretches[i]!.to, m.following.stretches[i + 1]!.from);
-      }
-    });
+      test('so is what may be a part of the article, with the asking before it', () async {
+        final (f, _) = await heardWith({10: [...asks, ...madeSentences(4, other: true)]});
+        expect(f.stretches[10]!.to, f.stretches[11]!.from);
+      });
 
-    test('told of early, the sentence before it ends there, and the next begins after it', () async {
-      final sentences = madeSentences(50);
-      final read = MadeReading(sentences, beside: {3: asks});
-      final m = matchOf(sentences, read)..wanted = 3;
-      final early = <Following>[];
-      while (await m.step(early: early.add)) {}
-      expect(early, isNotEmpty);
-      final told = early.first.stretches[3]!;
-      expect(told.to / 1000, lessThan(read.besideAt[3]!));
-      expect(m.following.stretches[3], told);
-      expect(m.following.stretches[4]!.from / 1000, closeTo(read.starts[4]!, .6));
+      test('a sentence of the article that says such a thing is the article', () async {
+        final sentences = [...madeSentences(20), ...asks, ...madeSentences(20, seed: 9)];
+        final read = MadeReading(sentences, drawn: drawn);
+        final m = matchOf(sentences, read);
+        while (await m.step()) {}
+        for (var i = 0; i + 1 < sentences.length; i++) {
+          expect(m.following.stretches[i]!.to, m.following.stretches[i + 1]!.from);
+        }
+      });
+
+      test('told of early, the sentence before it ends there, and the next begins after it', () async {
+        final sentences = madeSentences(50);
+        final read = MadeReading(sentences, beside: {3: asks}, drawn: drawn);
+        final m = matchOf(sentences, read)..wanted = 3;
+        final early = <Following>[];
+        while (await m.step(early: early.add)) {}
+        expect(early, isNotEmpty);
+        final told = early.first.stretches[3]!;
+        expect(told.to / 1000, lessThan(read.besideAt[3]!));
+        expect(m.following.stretches[3], told);
+        expect(m.following.stretches[4]!.from / 1000, closeTo(read.starts[4]!, .6));
+      });
     });
-  });
+  }
 
   test('it listens first where the reader is', () async {
     final sentences = madeSentences(150);
