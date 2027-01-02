@@ -1494,7 +1494,8 @@ void _signsToText(HtmlNode root) {
 /// - the site's own ("Current Issue"): a heading, and under it nothing but
 ///   such links, be they words or a picture;
 /// - an appeal: what it opens with is a link to a page that asks for money,
-///   or it asks its reader to give to this very site.
+///   or it asks its reader to give, to this very site or in the words all
+///   such letters are made of (see [_begs]).
 ///
 /// Where they hold many of the page's words they are what it is for: a list
 /// of stories, an issue's contents.
@@ -1534,9 +1535,27 @@ void _dropStoryBoxes(HtmlNode root, Uri url, String? site, bool Function(HtmlNod
 
   const boxes = {'div', 'section', 'aside', 'article', 'ul', 'ol'};
   bool appeals(HtmlNode box, int words) {
-    if (forSite == null || words >= 400) return false;
+    if (words >= 400) return false;
     final says = _clean(box.textContent).toLowerCase();
-    return forSite.hasMatch(says) && _weToYou.hasMatch(says);
+    if (!_weToYou.hasMatch(says)) return false;
+    return (forSite?.hasMatch(says) ?? false) || _begs(box, says, words);
+  }
+
+  // All of an appeal, of which [box] is the heart: what it opens with
+  // ("Dear Reader,"), its button and whom to ask stand around it.
+  HtmlNode wholeOf(HtmlNode box) {
+    var all = box;
+    for (var p = box.parent; p != null && !identical(p, root) && boxes.contains(p.tag) && !kept(p); p = p.parent) {
+      final more = countWords(p.textContent) - countWords(all.textContent);
+      if (!_moneyBox.hasMatch(_named(p))) {
+        // A paragraph beside it is the writer's, be it a line long.
+        if (more > 12 || p.elements.any((e) => e.tag == 'p' && !all.contains(e) && _clean(e.textContent).isNotEmpty)) break;
+      } else if (more > 80) {
+        break;
+      }
+      all = p;
+    }
+    return all;
   }
 
   bool leadsAway(HtmlNode box, int words) {
@@ -1558,17 +1577,30 @@ void _dropStoryBoxes(HtmlNode root, Uri url, String? site, bool Function(HtmlNod
         box.elements.any((e) => e.tag == 'a' && !heads.first.contains(e) && elsewhere(e));
   }
 
-  final off = <HtmlNode>[];
-  var words = 0;
+  final off = <HtmlNode>[], asking = <HtmlNode>[];
+  var words = 0, asked = 0;
   for (final box in root.elements) {
     if (!boxes.contains(box.tag) || kept(box)) continue;
-    if (off.isNotEmpty && off.last.contains(box)) continue;
+    if ([...off, ...asking].any((o) => o.contains(box))) continue;
     final n = countWords(box.textContent);
     if (n > total ~/ 2 || !leadsAway(box, n)) continue;
-    off.add(box);
-    words += n;
+    if (appeals(box, n)) {
+      final all = wholeOf(box);
+      asking.add(all);
+      asked += countWords(all.textContent);
+    } else {
+      off.add(box);
+      words += n;
+    }
   }
-  if (total - words < 100 || words * 3 > (total - words) * 2) return;
+  // An appeal may be as long as what a closed article shows of itself.
+  final left = total - asked;
+  if (left >= 100 && asked < left) {
+    for (final box in asking) {
+      box.remove();
+    }
+  }
+  if (left - words < 100 || words * 3 > (left - words) * 2) return;
   for (final box in off) {
     box.remove();
   }
@@ -1577,6 +1609,77 @@ void _dropStoryBoxes(HtmlNode root, Uri url, String? site, bool Function(HtmlNod
 final _pictureFile = RegExp(r'\.(jpe?g|png|webp|gif|avif)$', caseSensitive: false);
 final _weToYou = RegExp(r'(?<!\p{L})(you|your|εσείς|εσύ|σας|σου)(?!\p{L})', unicode: true);
 final _asksMoney = RegExp(r'\b(donat(e|ions?)|subscribe|membership)\b', caseSensitive: false);
+
+/// What a page calls the box it asks for money in.
+final _moneyBox = RegExp(
+  r'(?<![a-z])(cta|call-?to-?action|donat(e|ion|ions)|support(-us)?|membership|appeal|fund-?rais(er|ing)|campaign|contribut(e|ion)|promo|subscri(be|ption))(?![a-z])',
+);
+String _named(HtmlNode e) => '${e.attr('class') ?? ''} ${e.attr('id') ?? ''}'.toLowerCase();
+
+/// The words of giving, each told by how it begins: a letter that asks for
+/// money has several of them, whatever the site and whatever the season.
+final _giving = [
+  r'donat', r'gifts?(?!\p{L})', r'(give|giving)(?!\p{L})', r'generos|generous', r'contribut', r'support', r'campaign',
+  r'match(ed|ing)(?!\p{L})', r'pledg', r'fundrais', r'tax-deductible', r'(become|sustaining) (a )?(member|supporter|patron)',
+  r'subscri', r'non-?profit', r'δωρε', r'στ[ηή]ρ[ιί]', r'εν[ιί]σχ[υύ]', r'συνεισφ', r'συνδρομ', r'εκστρατε[ιί]α',
+].map((p) => RegExp('(?<!\\p{L})(?:$p)', unicode: true)).toList();
+final _sum = RegExp(r'[$€£]\s?\d|(?<!\d)\d+\s?(€|ευρώ|dollars|euros)(?!\p{L})', unicode: true);
+final _hurry = RegExp(
+  r'(?<!\p{L})(today|right now|midnight|deadline|expires|limited time|button below|click (here|below)|before it.s too late|σήμερα|τώρα|πατήστε)(?!\p{L})',
+  unicode: true,
+);
+final _ours = RegExp(r'(?<!\p{L})(we|our|us|my|εμείς|μας)(?!\p{L})', unicode: true);
+
+/// Whether what [box] [says] (in small letters) asks its reader for money,
+/// told by what an appeal cannot do without, whatever the site: words of
+/// giving, and a button to do it with; the site's own name for the box; a
+/// sum; a day to do it by; "we" who ask. An article may be about giving, so
+/// a box with no such button or name has to have all the rest, in few words.
+bool _begs(HtmlNode box, String says, int words) {
+  final giving = _giving.where((w) => w.hasMatch(says)).length;
+  if (giving < 2) return false;
+  final button = box.elements.any(_isGiveButton);
+  var named = _moneyBox.hasMatch(_named(box));
+  for (var p = box.parent, n = 0; !named && p != null && n < 3 && countWords(p.textContent) < 400; p = p.parent, n++) {
+    named = _moneyBox.hasMatch(_named(p));
+  }
+  final signs = (button ? 2 : 0) +
+      (named ? 2 : 0) +
+      (_sum.hasMatch(says) ? 1 : 0) +
+      (_hurry.hasMatch(says) ? 1 : 0) +
+      (_ours.hasMatch(says) ? 1 : 0);
+  return signs >= 3 && (button || named || (giving >= 4 && words < 250));
+}
+
+/// Whether [e] is a link to where money is given, alone in its line: one in
+/// the middle of a sentence is the writer's.
+bool _isGiveButton(HtmlNode e) {
+  if (e.tag != 'a' && e.tag != 'button') return false;
+  final says = _clean(e.textContent);
+  final words = countWords(says);
+  if (words == 0 || words > 14) return false;
+  if (!_giveNow.hasMatch(says) && !_givePage.hasMatch(e.attr('href') ?? '')) return false;
+  HtmlNode? line = e.parent;
+  while (line != null && !_blockTags.contains(line.tag)) {
+    line = line.parent;
+  }
+  return line != null && _norm(line.textContent) == _norm(says);
+}
+
+final _giveNow = RegExp(
+  r'^((double|make|send|give) )?(an? |my |your )?((monthly|one-time|tax-deductible|year-end) )?(donate|donation|give|gift|contribute|contribution|'
+  r'subscribe|support (us|our (work|journalism|mission|newsroom))|become an? \p{L}+|'
+  r'δωρεά|κάνε μια δωρεά|κάντε μια δωρεά|στηρίξτε μας|στήριξέ μας|ενισχύστε μας)'
+  r'( (now|today|here|online|monthly|once|τώρα|σήμερα|εδώ))?[.!»→›]*$',
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// The address of a page to give at, and not of one about giving.
+final _givePage = RegExp(
+  r'[/.](donat(e|ions?)|give|giving|support-?us|membership|subscribe)(-(now|today|online|website|page))?/?([?#].*)?$',
+  caseSensitive: false,
+);
 
 /// The first large pictures [doc] shows, for a page that names none to be
 /// shared with: not in its menus or its foot, nor one that leads to another
@@ -2369,6 +2472,8 @@ final _plugs = [
   r'if you( have|’ve|\x27ve)? (enjoy(ed)?|like[ds]?|love[ds]?|value) (this|our|my|what) .{0,60}\b(you should|please|consider|why not)\b.{0,40}\b(subscrib|donat|support|becom)e?\b.*',
   r'we welcome your (comments|letters|thoughts)\b.*',
   r'(sign|log) in or (subscribe|register|sign up|create)\b.{0,60}',
+  // "Support The Pier! Donate by card, or become a patron."
+  r'support [^.!?:]{2,40}[!.:] (?=.*\b(donat|patreon|patron|become a (member|supporter|subscriber)))(donate|give|become|join|subscribe|you can)\b.*',
   r'follow .{2,50} on (google news|facebook|twitter|x|instagram|bluesky|threads|linkedin|whatsapp|youtube|tiktok)\b.{0,60}',
   r'(add|make|choose|set) .{2,60}\bpreferred source\b.*',
   // Greek: follow, add to Google, sign up, read all the news.

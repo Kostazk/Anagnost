@@ -5,7 +5,7 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## Unreleased
+## 1.5.0 (2027-01-02)
 
 - **Papers in PDF read as papers.** What is on a page beside its text is no longer in the middle of it: notes at the
   foot of a column, authors and where they work, keywords, licences and how to cite. A table is shown as a table and
@@ -46,8 +46,11 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **Mark as finished** is a button you can see, is there for papers in PDF too, and stands where the text ends, over
   the references, as well as at the very end. Once something is finished the phone may sleep again, even with "Keep
   the screen on".
-- **The daily goal** is said on a card under the top bar, for seven seconds or until you touch it. Reached with the
-  phone away, it waits until you are back.
+- **The daily goal** is said on a card under the top bar, for seven seconds or until you touch it, in the library as
+  well when a book reads on from there. Reached with the phone away, it waits until you are back.
+- **A site's letter asking for money** is no longer taken for the last part of an article, with its "Dear Reader," as a
+  chapter. It is known by what such a letter cannot do without, a button to give with above all, not by the site's name.
+  For an article that has one already: Get it again from the site, in its menu.
 - **Reading lists follow what you read.** Each part says how many of its pieces are read. A piece you have read as
   another copy (the PDF of a paper whose page is on the list) counts, and is not suggested again. A digest kept inside
   another list is shown as a list of its own.

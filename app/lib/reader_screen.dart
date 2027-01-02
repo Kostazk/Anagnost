@@ -800,29 +800,14 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// auto-scroll part below).
   late final _auto = AutoScroll(() => _prefs);
 
-  /// Today's reading reached the goal while this page was open: said once,
-  /// with the streak it makes. Reached with the phone away, or its screen
-  /// off, it is said when the app is next looked at that day.
-  void _goalMet() {
-    if (!mounted) return;
-    final life = WidgetsBinding.instance.lifecycleState;
-    if (life != null && life != AppLifecycleState.resumed) {
-      _goalDay = DateUtils.dateOnly(DateTime.now());
-      return;
-    }
-    _goalDay = null;
-    final stats = StatsStore.instance;
-    showGoalCard(context, minutes: stats.goal.inMinutes, streak: stats.streak());
-  }
-
-  /// The day whose goal is still to be said.
-  DateTime? _goalDay;
+  /// Says it when today's reading reaches its goal.
+  late final GoalWatch _goal;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    StatsStore.instance.goalMet.addListener(_goalMet);
+    _goal = GoalWatch(this);
     ProblemNotes.instance.reading(this, _readingNow);
     // The place and the voice: this book's reading in the background taken
     // back if it reads on there, else a voice of its own.
@@ -1417,7 +1402,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     // would ask this page to be built again.
     _watched?.layouts.removeListener(_voiceMoved);
     BackgroundReading.current.removeListener(_voiceMoved);
-    StatsStore.instance.goalMet.removeListener(_goalMet);
+    _goal.dispose();
     _pdfTap?.cancel();
     _aiLater?.cancel();
     // The dictionaries held open for Look up are let go with the page.
@@ -1512,7 +1497,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     for (final wish in [_screenOn, _windowFull, _windowKeys]) {
       wish.again(this);
     }
-    if (_goalDay case final day? when day == DateUtils.dateOnly(DateTime.now())) _goalMet();
     // Back in front: the phone's bars a system sheet brought go again in a
     // moment. Insets still changed after that are followed.
     _backTimer = Timer(const Duration(milliseconds: 600), () {

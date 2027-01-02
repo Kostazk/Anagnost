@@ -634,6 +634,51 @@ void main() {
           contains('nobody knew'));
     });
 
+    test('a letter asking for money, whatever it calls the site, with all that is round it', () {
+      Article from(String box) => extractArticle(
+          '<html><head><title>Garden</title><meta property="og:site_name" content="The Pier"></head><body><article>'
+          '<div class="x1">${'<p>$body</p>' * 4}$box</div></article></body></html>',
+          url: Uri.parse('https://example.org/story'));
+      final plain = from('').text;
+      // Named as the site's own, with sums and a last day, its button's link gone.
+      expect(
+          from('<div class="post__cta"><div class="post__cta--inner"><h3>Dear Reader,</h3><div class="editor"><div class="box">'
+                  '<p>Your support keeps the lamps lit. A generous friend will match every gift until midnight on Friday.</p>'
+                  '<ul><li>\$5 becomes \$10</li><li>\$10 becomes \$20</li></ul></div></div>DOUBLE MY GIFT'
+                  '<div><p>If you have any questions, write to Ada Brook at the office.</p></div></div></div>')
+              .text,
+          plain);
+      // Called nothing, with a button that leads to where one gives.
+      expect(
+          from('<div class="columns"><div class="column"><h2>This story is paid for by readers</h2>'
+                  '<p>Our small newsroom is free to read. Your donations support the work we do.</p>'
+                  '<div><a href="https://example.org/donations/">Donate now</a></div></div></div>')
+              .text,
+          plain);
+      expect(from('<p>Support The Lamp! Donate by card, or become a patron of ours.</p>').text, plain);
+    });
+
+    test('but not what an article about giving says', () {
+      Article from(String box) => extractArticle(
+          '<html><head><title>Garden</title><meta property="og:site_name" content="The Pier"></head><body><article>'
+          '<div class="x1">${'<p>$body</p>' * 4}$box</div></article></body></html>',
+          url: Uri.parse('https://example.org/story'));
+      for (final (part, says) in [
+        (
+          '<div><h2>How much to give</h2><p>If you give \$50 to a charity today, your donation may be matched by your employer.</p>'
+              '<p>Ask whether the gift is tax-deductible.</p></div>',
+          'matched by your employer'
+        ),
+        (
+          '<ul><li><a href="/blog/donate-furniture">Donate what you do not need</a></li><li>Give your plants to a friend, or support a shop.</li></ul>',
+          'Give your plants'
+        ),
+        ('<section><p>She wrote: "Your support and your gifts kept us alive that winter."</p></section>', 'that winter'),
+      ]) {
+        expect(from(part).text, contains(says));
+      }
+    });
+
     test('but not a part of the article, nor a page that is a list of stories', () {
       for (final (part, says) in [
         ('<section><h2>What grows there</h2><p>Beans, and <a href="/peas">peas</a>, and a little corn.</p></section>', 'What grows there'),

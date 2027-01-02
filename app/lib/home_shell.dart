@@ -34,6 +34,7 @@ import 'comic_reader.dart' show playInOpenComic;
 import 'download_queue.dart';
 import 'error_log.dart';
 import 'export_audio_sheet.dart';
+import 'goal_card.dart';
 import 'guide.dart';
 import 'history_screen.dart';
 import 'instapaper.dart';
@@ -387,6 +388,10 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
   StreamSubscription<Map<String, Object?>>? _widgetEvents;
   StreamSubscription<Map<String, Object?>>? _shownEvents;
   AppLifecycleListener? _lifecycle;
+
+  /// Says it when a book read from the background, or an audiobook, brings
+  /// the day to its goal.
+  late final GoalWatch _goal;
   bool _offering = false;
 
   /// The version offered since the app started: once a run is enough, even
@@ -470,6 +475,7 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
   @override
   void dispose() {
     PlayUpdates.ready.removeListener(_playReady);
+    _goal.dispose();
     _followTimer?.cancel();
     _widgetTimer?.cancel();
     _aheadTimer?.cancel();
@@ -567,6 +573,7 @@ class _HomeShellState extends State<HomeShell> with WhenShown<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _goal = GoalWatch(this);
     unawaited(_init());
   }
 

@@ -47,7 +47,10 @@ browser may install apps. After that the app says when there is a newer one.
 - **From your computer**, through a free Instapaper account and its browser button.
 - **Reading lists** kept online, by you or by others: a weekly digest, a syllabus. You see why each piece
   is on it, and add what you want. What is next on each waits at the end of To read.
-- **Books and documents** as well: EPUB, PDF, Word, Kindle files without DRM, comics and more.
+- **Papers in PDF**, without what stands round their text: page headers, footnotes in mid-sentence, tables
+  and references are shown in their place and not read out.
+- **Books and documents** as well: EPUB, Word, Kindle files without DRM, comics and more.
+- **Two copies of one piece**, its abstract and then its PDF, become one, with your notes and quotes.
 
 ### Reads it to you
 
@@ -60,7 +63,8 @@ browser may install apps. After that the app says when there is a newer one.
   fails, the next you have starred reads on.
 - **The site's own recording** when it has one (The New Yorker, Aeon, Kathimerini and others), with
   the text still lit in step and every sentence a tap away.
-- **Captions, notes, source numbers and emoji** are shown and not read out.
+- **On a PDF's own pages** too: the sentence is lit where it was printed, and the page goes with the voice.
+- **Captions, notes, source numbers and emoji** are shown and not read out. Tap a number to see its note.
 - **Careful and Quick**: two speeds a tap apart, and a speed for each language.
 
 ### Tells you what it is
@@ -78,7 +82,9 @@ browser may install apps. After that the app says when there is a newer one.
 
 Tags, summaries and contents are made by models that run on the phone, and nothing is sent anywhere for
 them. Summaries take the most from the battery, so they are written while the phone charges, or at once
-when you ask. To be translated, an article is sent to DeepL.
+when you ask. If you would rather have them in seconds, an online AI service can write them, on a key of
+your own: off until you choose it, and then long articles are sent there. To be translated, an article is
+sent to DeepL.
 
 ### Is good to read from
 

@@ -4,7 +4,49 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'book_tint.dart';
+import 'stats.dart';
 import 'theme.dart';
+
+/// Says that today's reading has reached its goal, for the page it stands
+/// on: of several open, the last does. The library has one as the reader
+/// does, since a book may read on with its own page closed, when the goal
+/// went by unsaid. Reached with the phone away, or its screen off, it is
+/// said when the app is next looked at that day.
+class GoalWatch {
+  GoalWatch(this._page) {
+    _open.add(this);
+    StatsStore.instance.goalMet.addListener(_met);
+    _life = AppLifecycleListener(onResume: () {
+      if (_waits == dayKey(DateTime.now())) _met();
+    });
+  }
+
+  final State _page;
+  late final AppLifecycleListener _life;
+
+  static final _open = <GoalWatch>[];
+
+  /// The day whose goal is still to be said.
+  static String? _waits;
+
+  void _met() {
+    if (!identical(_open.last, this) || !_page.mounted) return;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) {
+      _waits = dayKey(DateTime.now());
+      return;
+    }
+    _waits = null;
+    final stats = StatsStore.instance;
+    showGoalCard(_page.context, minutes: stats.goal.inMinutes, streak: stats.streak());
+  }
+
+  void dispose() {
+    _open.remove(this);
+    StatsStore.instance.goalMet.removeListener(_met);
+    _life.dispose();
+  }
+}
 
 /// Today's reading reached its goal: a card that comes down under the top
 /// bar for a few seconds, over whatever is open, and goes by itself, or at a
