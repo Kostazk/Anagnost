@@ -21,6 +21,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
   only, and only where the list of references makes out who it is.
 - **Papers saved from the web keep their references**, shown small at the end and not read, so that a tap on "[12]"
   shows the entry there too. What you have saved already gets them with "Get it again from the site", in its menu.
+- **Notes have their numbers.** At the end of an article from the web, notes and references stood without the numbers
+  the text calls them by; now each has its own. Where paragraphs are only indented, there is some room over the first.
 
 ## 1.5.0 (2027-01-02)
 

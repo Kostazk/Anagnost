@@ -94,6 +94,18 @@ void main() {
       expect(of('Wind ', on: close)!.over, greaterThan(0));
       expect(indentedAt(layout, itemOf('Old millers')), isTrue);
     });
+
+    test('notes after paragraphs with no space between them have some over the first', () {
+      const page = '<p>The gate was old.</p><p>It was never opened.</p>'
+          '<div role="doc-endnotes"><h2>Notes</h2><ol><li>1. So the baker says.</li><li>2. So does his son.</li></ol></div>';
+      final l = ReadingLayout.build(parseTextString(page, id: 'g', filename: 'g.html', kind: SourceKind.html), displayOnly: true);
+      Apart? at(String start, {bool indent = true}) =>
+          apartOf(l, l.items.indexWhere((i) => i.block?.text.startsWith(start) ?? false), _look(indent: indent), 360);
+      expect(at('Notes')!.over, greaterThan(10));
+      expect(at('1. So'), isNull);
+      expect(at('It was never'), isNull);
+      expect(at('Notes', indent: false), isNull, reason: 'the paragraphs have space between them already');
+    });
   });
 
   test('a table fits its column, its numbers under one another', () {

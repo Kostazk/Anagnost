@@ -1130,7 +1130,7 @@ void main() {
       expect(linked.html, isNot(contains('Mills of the valley')));
       final book = bookOf(linked);
       final silent = [for (final s in book.sections) for (final b in s.blocks) if (b.role == BlockRole.footnote) b.text];
-      expect(silent, containsAll(['Notes', contains('The parish book is silent here.')]));
+      expect(silent, ['Notes', '1. The parish book is silent here.'], reason: 'with its number, for who looks for it');
       expect([for (final s in book.sections) for (final b in s.blocks) if (b.role == BlockRole.heading) b.text], isNot(contains('Notes')));
 
       final raised = extractArticle(page('<sup>1</sup>', '<h2>Footnotes</h2><ol><li>The parish book is silent here.</li></ol>'), url: url);
@@ -1149,7 +1149,7 @@ void main() {
           '<li id="r2"><p>O. Stone (2020) Hinges. Journal of Gates.</p></li></ol></article></body></html>';
       final url = Uri.parse('https://journal.example/gates');
       final paper = extractArticle(page('<meta name="citation_journal_title" content="Journal of Gates">'), url: url);
-      expect(paper.html, allOf(contains('The open gate'), isNot(contains('Google Scholar'))));
+      expect(paper.html, allOf(contains('1. A. Brook'), contains('2. O. Stone'), isNot(contains('Google Scholar'))));
       expect(paper.text, isNot(contains('The open gate')));
       final book = ReadingLayout.build(bookOf(paper)).book;
       expect(citationsSaid(book).values.single.single.say, 'Brook and Mill, “The open gate”');

@@ -121,8 +121,8 @@ List<_Place?> _placesIn(ReadingLayout l) => _places[l] ??= () {
 /// a plain paragraph, heading or picture.
 Apart? apartOf(ReadingLayout l, int i, PageLook look, double width) {
   final p = _placesIn(l)[i];
-  if (p == null) return null;
   final em = look.textScaler.scale(look.text.fontSize ?? 19);
+  if (p == null) return _firstNote(l, i, look, em);
   final block = l.items[i].block!;
   final grid = block.role == BlockRole.grid;
   final plain = paragraphGap(look);
@@ -186,6 +186,21 @@ Apart? apartOf(ReadingLayout l, int i, PageLook look, double width) {
     quoteOn: p.quoteOn,
     title: p.look.boxTitle,
   );
+}
+
+/// Room over the notes, or the references, that follow the text, where its
+/// paragraphs leave none between them: "References" stood right under the last
+/// line. Null for anything else.
+Apart? _firstNote(ReadingLayout l, int i, PageLook look, double em) {
+  bool note(int j) => l.items[j].displayOnly && l.items[j].block?.role == BlockRole.footnote;
+  final plain = paragraphGap(look);
+  if (plain >= em * 0.5 || i == 0 || !note(i) || note(i - 1) || l.items[i - 1].chapter != l.items[i].chapter) return null;
+  final had = l.items[i - 1].block?.role == BlockRole.heading || l.items[i - 1].isTitle
+      ? headingBelow(look)
+      : _placesIn(l)[i - 1] == null
+          ? plain
+          : math.max(plain, em * 0.6);
+  return Apart(start: 0, end: 0, over: math.max(0, em - had), top: 0, bottom: 0, gap: em * 0.5);
 }
 
 /// What a box is called, in it: small, in the page's soft ink.

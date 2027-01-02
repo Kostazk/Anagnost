@@ -2765,6 +2765,7 @@ HtmlNode? _dropBackMatter(HtmlNode root, Uri url, {bool paper = false}) {
     }
     if (own.isEmpty) return;
     if (cites) own.forEach(_onlyTheEntries);
+    _numberEntries(root, own, url);
     final box = kept ??= HtmlNode.element('div', {'role': 'doc-endnotes'});
     own.forEach(box.append);
   }
@@ -2806,6 +2807,43 @@ HtmlNode? _dropBackMatter(HtmlNode root, Uri url, {bool paper = false}) {
   }
   return kept;
 }
+
+/// [lists], the notes or the references of the text in [root], with each one's
+/// number before it where the page leaves that to its list: what is shown small
+/// has no list's numbers, and "[12]" could not be found by looking. Not where
+/// the text goes by names and years.
+void _numberEntries(HtmlNode root, List<HtmlNode> lists, Uri url) {
+  final byNumber = {
+    for (final a in root.elements)
+      if (a.tag == 'a' && _bareNumber.hasMatch(_clean(a.textContent))) _inPage(a.attr('href'), url)?.substring(1),
+  };
+  for (final list in [for (final l in lists) if (l.isElement) ...[l, ...l.elements]]) {
+    if (list.tag != 'ol') continue;
+    final entries = [for (final e in list.children) if (e.tag == 'li') e];
+    bool cited(HtmlNode e) => [e, ...e.elements].any((d) => byNumber.contains(d.attr('id') ?? d.attr('name')));
+    if (!entries.any(cited)) continue;
+    var n = int.tryParse(list.attr('start') ?? '') ?? 1;
+    for (final e in entries) {
+      n = int.tryParse(e.attr('value') ?? '') ?? n;
+      if (!_ownNumber.hasMatch(_clean(e.textContent))) {
+        // In its first paragraph, if it has any.
+        var into = e;
+        for (HtmlNode? c = e; c != null;) {
+          into = c;
+          final first = c.children.where((d) => d.isElement || d.text.trim().isNotEmpty).firstOrNull;
+          c = first != null && first.isElement && _blockTags.contains(first.tag) ? first : null;
+        }
+        into.children.insert(0, HtmlNode.text('$n. ')..parent = into);
+      }
+      n++;
+    }
+  }
+}
+
+final _bareNumber = RegExp(r'^[\[(]?\d{1,3}[\])]?$');
+
+/// The number, or the label, an entry begins with as it is written.
+final _ownNumber = RegExp(r'^(?:\[[^\]]{1,20}\]|\(?\d{1,3}[.):]?(?=\s))');
 
 /// What stands under each entry of a list of references that is none of it:
 /// "Article · PubMed · Google Scholar", "Cited by: §2".
