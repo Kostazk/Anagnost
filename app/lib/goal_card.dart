@@ -12,22 +12,24 @@ import 'theme.dart';
 /// does, since a book may read on with its own page closed, when the goal
 /// went by unsaid. Reached with the phone away, or its screen off, it is
 /// said when the app is next looked at that day.
-class GoalWatch {
+class GoalWatch with WidgetsBindingObserver {
   GoalWatch(this._page) {
     _open.add(this);
     StatsStore.instance.goalMet.addListener(_met);
-    _life = AppLifecycleListener(onResume: () {
-      if (_waits == dayKey(DateTime.now())) _met();
-    });
+    WidgetsBinding.instance.addObserver(this);
   }
 
   final State _page;
-  late final AppLifecycleListener _life;
 
   static final _open = <GoalWatch>[];
 
   /// The day whose goal is still to be said.
   static String? _waits;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _waits == dayKey(DateTime.now())) _met();
+  }
 
   void _met() {
     if (!identical(_open.last, this) || !_page.mounted) return;
@@ -44,7 +46,7 @@ class GoalWatch {
   void dispose() {
     _open.remove(this);
     StatsStore.instance.goalMet.removeListener(_met);
-    _life.dispose();
+    WidgetsBinding.instance.removeObserver(this);
   }
 }
 
