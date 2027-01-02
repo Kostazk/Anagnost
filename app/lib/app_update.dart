@@ -202,7 +202,9 @@ String? _ours(Object? url) =>
         : null;
 
 /// Compare "0.10.1" with "0.9" as versions: negative, zero or positive.
-/// Anything after a "+" or "-" (build numbers, "-beta") is ignored.
+/// A build number ("+7") is ignored, and so is which test of a version it is;
+/// but the version itself comes after its tests ("1.7.0-test.2"), or a phone
+/// with one of them would never be offered it.
 @visibleForTesting
 int compareVersions(String a, String b) {
   List<int> parts(String v) =>
@@ -213,5 +215,6 @@ int compareVersions(String a, String b) {
     final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
     if (d != 0) return d;
   }
-  return 0;
+  int test(String v) => v.split('+').first.contains('-') ? 1 : 0;
+  return test(b) - test(a);
 }

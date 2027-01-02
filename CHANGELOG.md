@@ -5,7 +5,7 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## 1.6.0 (2027-01-02)
+## 1.6.1 (2027-01-02)
 
 - **Keep just a few words.** Hold a word and draw across to the last one you want: they light up as you go, and Save
   keeps those alone, in the text, in pages and on a PDF's own pages. Held still, a sentence offers what it always did,
@@ -34,6 +34,8 @@ there, are [further down](#before-anagnost-tomevoices-releases).
 - **A site's recording no longer jumps ahead.** When it said something the article does not, a few words of that could be
   taken for a sentence much further on, and all between was passed over the first time it was played.
 - **Merging says when you have ticked the short copy** and the long text would go.
+- **A phone with a test build is offered the finished version.** The two counted as the same, so it never was. 1.6.0 was
+  only ever a test, which is why this one is 1.6.1.
 - **Notes have their numbers.** At the end of an article from the web, notes and references stood without the numbers
   the text calls them by; now each has its own. Where paragraphs are only indented, there is some room over the first.
 

@@ -769,6 +769,17 @@ void main() {
     expect(newer('v1.0.1')!.version, '1.0.1');
   });
 
+  test('a phone with a test build is offered the version it was a test of', () {
+    AppUpdate? newer(String tag, String installed) => AppUpdates.newer({'tag': tag}, installed);
+    expect(newer('v1.7.0', '1.7.0-test.5')!.version, '1.7.0');
+    expect(newer('v1.7.0', '1.7.0-test.5+160')!.version, '1.7.0');
+    expect(newer('v1.7.0', '1.7.0'), isNull);
+    expect(newer('v1.7.0', '1.7.0+161'), isNull);
+    expect(newer('v1.6.9', '1.7.0-test.1'), isNull);
+    expect(newer('v1.7.0-test.5', '1.7.0'), isNull);
+    expect(newer('v1.7.0-test.6', '1.7.0-test.5'), isNull, reason: 'tests are not offered over each other');
+  });
+
   test('a new version is offered until skipped, and Later waits three days', () async {
     const v5 = AppUpdate(version: '1.0.5', url: 'u', title: 't');
     const v6 = AppUpdate(version: '1.0.6', url: 'u', title: 't');
