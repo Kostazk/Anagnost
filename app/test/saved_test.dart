@@ -6,10 +6,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tomevoice_document/tomevoice_document.dart' show ReadingCursor;
+import 'package:tomevoice_document/tomevoice_document.dart' show ReadingCursor, SourceKind;
 import 'package:tomevoice_spike/library_store.dart';
 import 'package:tomevoice_spike/marks.dart';
 import 'package:tomevoice_spike/prefs.dart';
+import 'package:tomevoice_spike/quote_topics.dart';
 import 'package:tomevoice_spike/saved_screen.dart';
 import 'package:tomevoice_spike/speech_service.dart';
 
@@ -72,6 +73,79 @@ void main() {
     expect(find.text('Emma'), findsOneWidget);
     expect(fold(tester, 'Emma'), 1);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  test('the topics of the quotes, by their articles and their own words, across the articles', () {
+    LibraryEntry entry(String id, List<String> tags) => LibraryEntry(
+        id: id,
+        title: 'Article $id',
+        authors: const [],
+        source: SourceKind.html,
+        wordCount: 900,
+        sourcePath: '',
+        addedAt: DateTime(2027),
+        tags: tags);
+    final books = {
+      'a': entry('a', ['Gardens', 'Work']),
+      'b': entry('b', ['Work']),
+      'c': entry('c', ['IT']),
+      'd': entry('d', const []),
+    };
+    Mark mark(String id, String book, String text, {String? note}) => Mark(
+        id: id,
+        bookId: book,
+        bookTitle: book,
+        kind: MarkKind.quote,
+        at: ReadingCursor.zero,
+        text: text,
+        note: note,
+        created: DateTime(2027));
+    final about = topicsOfMarks([
+      mark('1', 'a', 'The gate was green.'),
+      mark('2', 'b', 'All of it is left to the gardens of the rich.'),
+      mark('3', 'c', 'Nobody knew what it was for.'),
+      mark('4', 'd', 'It was shut.', note: 'on work, again'),
+      mark('5', 'd', 'It was shut.'),
+    ], books);
+    expect(about, {
+      '1': {'gardens', 'work'},
+      '2': {'work', 'gardens'},
+      '3': {'it'},
+      '4': {'work'},
+      '5': <String>{},
+    });
+    expect([for (final t in topicsCounted(about, books.values)) (t.name, t.count)], [('Work', 3), ('Gardens', 2), ('IT', 1)]);
+  });
+
+  testWidgets('a topic picked shows what is on it, across the articles; picked again, all of it', (tester) async {
+    final ids = <String>[];
+    await tester.runAsync(() async {
+      for (final (title, tags) in [
+        ('Gates', ['Gardens', 'Work']),
+        ('Walls', ['Work']),
+        ('Ditches', ['Water']),
+      ]) {
+        final file = File('${tmp.path}/$title.txt')..writeAsStringSync('$title\n\nThe one of this town is old. ' * 30);
+        final entry = await store.importFile(PickedFile(path: file.path, name: '$title.txt'));
+        await store.setTags(entry.id, tags);
+        ids.add(entry.id);
+      }
+    });
+    await quote(ids[0], 'Gates', 'The gate was green.');
+    await quote(ids[1], 'Walls', 'The wall was white.');
+    await quote(ids[2], 'Ditches', 'The ditch was dry.');
+    await pumpSaved(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(find.text('Work 2'), findsOneWidget);
+    await tester.tap(find.text('Work 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('The gate was green.'), findsOneWidget);
+    expect(find.text('The wall was white.'), findsOneWidget);
+    expect(find.text('The ditch was dry.'), findsNothing);
+    await tester.tap(find.text('Work 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('The ditch was dry.'), findsOneWidget);
   });
 
   testWidgets('a heading stays while its book has another quote', (tester) async {

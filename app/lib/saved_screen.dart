@@ -8,16 +8,20 @@ import 'greek_text.dart';
 import 'highlights.dart';
 import 'library_store.dart';
 import 'marks.dart';
+import 'organise.dart' show tagKey;
 import 'quote_export.dart';
 import 'quote_sheet.dart';
+import 'quote_topics.dart';
 import 'reader_screen.dart';
 import 'share_card.dart';
 import 'theme.dart';
+import 'topic_row.dart';
 import 'ui.dart';
 
 /// Everything saved from the books: quotes to read again or share, and
-/// bookmarks to come back to, by book, newest first. With [bookId], only
-/// what was saved from that book (See all, from its page).
+/// bookmarks to come back to, by book, newest first; those on one topic
+/// alone, across the books, when it is picked. With [bookId], only what was
+/// saved from that book (See all, from its page).
 class SavedScreen extends StatefulWidget {
   const SavedScreen({super.key, required this.store, this.bookId});
 
@@ -44,6 +48,9 @@ class _SavedScreenState extends State<SavedScreen> {
   Set<String> _present = const {};
   bool _loaded = false;
   String _query = '';
+
+  /// The topic picked (a tag's key): only what is on it shows.
+  String? _topic;
 
   /// The mark last brought back with Undo: it opens into its place again
   /// instead of popping back.
@@ -162,7 +169,18 @@ class _SavedScreenState extends State<SavedScreen> {
         m.text.toLowerCase().contains(q) ||
         m.bookTitle.toLowerCase().contains(q) ||
         (m.note?.toLowerCase().contains(q) ?? false);
-    final marks = [for (final m in mine) if (m.kind == _kind && matches(m)) m];
+    // What they are about, across the books: nothing to pick from in one
+    // book's, nor where all are of one topic.
+    final about = widget.bookId != null
+        ? const <String, Set<String>>{}
+        : topicsOfMarks([for (final m in mine) if (m.kind == _kind) m], _books);
+    final topics = topicsCounted(about, _books.values);
+    // One whose last quote has gone is let go of.
+    final topic = topics.any((t) => tagKey(t.name) == _topic) ? _topic : null;
+    final marks = [
+      for (final m in mine)
+        if (m.kind == _kind && matches(m) && (topic == null || about[m.id]!.contains(topic))) m,
+    ];
     final byBook = <String, List<Mark>>{};
     for (final m in marks) {
       byBook.putIfAbsent(m.bookId, () => []).add(m);
@@ -207,10 +225,20 @@ class _SavedScreenState extends State<SavedScreen> {
                   padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.m),
                   child: SearchField(hint: 'Search what you saved', onChanged: (v) => setState(() => _query = v)),
                 ),
+              if (topics.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Gap.s),
+                  child: TopicRow(
+                    topics: topics,
+                    chosen: topic,
+                    onPick: (key) => setState(() => _topic = key == topic ? null : key),
+                  ),
+                ),
               Expanded(
-                // Quotes and bookmarks fade into each other's place.
+                // Quotes and bookmarks fade into each other's place, and one
+                // topic into another's.
                 child: FadeIn(
-                  trigger: _kind,
+                  trigger: (_kind, topic),
                   child: !_loaded
                       ? const SizedBox.shrink()
                       : marks.isEmpty
@@ -228,7 +256,7 @@ class _SavedScreenState extends State<SavedScreen> {
                           padding: EdgeInsets.fromLTRB(
                               Gap.page, 0, Gap.page, Gap.xxl + MediaQuery.viewPaddingOf(context).bottom),
                           children: [
-                            if (gone.isNotEmpty && q.isEmpty) _goneRow(context, gone),
+                            if (gone.isNotEmpty && q.isEmpty && topic == null) _goneRow(context, gone),
                             for (final entry in byBook.entries) ..._group(context, entry.key, entry.value),
                           ],
                         ),

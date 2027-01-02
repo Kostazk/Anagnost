@@ -5,6 +5,23 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
+## Unreleased
+
+- **Keep just a few words.** Hold a word and draw across to the last one you want: they light up as you go, and Save
+  keeps those alone, in the text, in pages and on a PDF's own pages. Held still, a sentence offers what it always did,
+  once you let go. On the sheet you save a quote from, draw across the words to keep, or move either end. The page shows
+  the words you kept and not the whole sentence, and two such in one sentence; highlights brought from Instapaper or
+  another app show as they were made there.
+- **Quotes by topic.** Saved has a row of topics over the quotes, each with how many: pick one for everything you kept
+  on it, across your articles. Nothing to sort by hand: a quote is on its article's tags, and on any other of your tags
+  that its words or your note name.
+- **A paper's numbers, said when the sentence needs them.** "As shown in [34], a gate…" is read "As shown in Brook and
+  Mill, “The open gate”, a gate…": the writers and the title the first time, the writers alone after that, the title
+  alone where the sentence names the writer. A number that only backs a claim is passed over as before. English papers
+  only, and only where the list of references makes out who it is.
+- **Papers saved from the web keep their references**, shown small at the end and not read, so that a tap on "[12]"
+  shows the entry there too. What you have saved already gets them with "Get it again from the site", in its menu.
+
 ## 1.5.0 (2027-01-02)
 
 - **Papers in PDF read as papers.** What is on a page beside its text is no longer in the middle of it: notes at the
