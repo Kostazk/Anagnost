@@ -5,7 +5,7 @@ What has changed in Anagnost, newest first. Its APKs are on
 and counts its versions from 1.0.0; TomeVoice's own releases, which it has all the changes of up to
 there, are [further down](#before-anagnost-tomevoices-releases).
 
-## Unreleased
+## 1.6.0 (2027-01-02)
 
 - **Keep just a few words.** Hold a word and draw across to the last one you want: they light up as you go, and Save
   keeps those alone, in the text, in pages and on a PDF's own pages. Held still, a sentence offers what it always did,
